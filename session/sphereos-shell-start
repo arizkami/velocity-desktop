@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Starts sphere-shell in the SphereOS session: under Weston as its desktop-shell
+# client (inherits the privileged WAYLAND_SOCKET; Weston restarts it if it
+# crashes), under labwc from sphereos-shell-loop. The first time, it hands the
+# session's environment to D-Bus/systemd so apps started from there find the
+# display, and starts the login items.
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if [ -z "${SPHEREOS_ENV_DONE:-}" ] && [ -z "${SPHEREOS_NO_SYSTEMD:-}" ]; then   # (tests set SPHEREOS_NO_SYSTEMD)
+  export SPHEREOS_ENV_DONE=1
+  vars="WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE DESKTOP_SESSION XDG_DATA_DIRS
+        MOZ_ENABLE_WAYLAND QT_QPA_PLATFORM SDL_VIDEODRIVER ELECTRON_OZONE_PLATFORM_HINT XCURSOR_THEME XCURSOR_SIZE
+        SPHEREOS_COMPOSITOR SUDO_ASKPASS GTK_THEME DCONF_PROFILE"
+  # shellcheck disable=SC2086
+  dbus-update-activation-environment --systemd $vars 2>/dev/null || true
+  # Login items (XDG autostart; System Settings > General > Login Items), once per session
+  if [ -z "${SPHEREOS_NO_AUTOSTART:-}" ] && command -v systemctl >/dev/null; then
+    systemctl --user start xdg-desktop-autostart.target 2>/dev/null || true
+  fi
+fi
+# tests: scripted input (Weston splits the client= line on spaces, so it comes by environment)
+if [ -n "${SPHEREOS_SHELL_SCRIPT:-}" ]; then set -- "$@" --script "$SPHEREOS_SHELL_SCRIPT"; fi
+exec "$HERE/sphere-shell" "$@"

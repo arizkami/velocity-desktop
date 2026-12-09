@@ -1,0 +1,645 @@
+// The menu bar made real: the Sphere menu (Sleep / Restart / Shut Down / Lock /
+// Log Out through GNOME's session manager or logind, Recent Items, Force Quit,
+// App Store, Software Update), the desktop's menus (Empty Trash...), the
+// status-item menus (Wi-Fi networks, Bluetooth devices, battery and energy
+// mode, Focus), Notification Center under the clock (calendar + the
+// notifications received) and the alerts that confirm destructive commands.
+#include "shell/shell.h"
+#include "sphere/appindex.h"
+#include "sphere/sysinfo.h"
+#include "sphere/system.h"
+
+#include <xkbcommon/xkbcommon-keysyms.h>
+#include <algorithm>
+#include <cmath>
+#include <csignal>
+#include <ctime>
+#include <unistd.h>
+
+namespace shell {
+
+using namespace text;
+using namespace sphere;
+
+namespace {
+constexpr Color kInk = Color::white(0.92f);
+
+const apps::App* findApp(std::initializer_list<const char*> ids) {
+    for (const char* id : ids)
+        for (const auto& a : apps::all())
+            if (a.id == id) return &a;
+    return nullptr;
+}
+const apps::App* appStore() {
+    return findApp({"snap-store_snap-store.desktop", "io.snapcraft.Store.desktop", "org.gnome.Software.desktop",
+                    "org.kde.discover.desktop"});
+}
+const apps::App* updater() { return findApp({"update-manager.desktop", "org.gnome.Software.desktop"}); }
+const apps::App* activityMonitor() {
+    return findApp({"net.nokyan.Resources.desktop", "org.gnome.SystemMonitor.desktop", "gnome-system-monitor.desktop",
+                    "org.kde.plasma-systemmonitor.desktop"});
+}
+
+std::vector<std::string> wrapLines(TextSystem& ts, Font f, float size, const std::string& s, float maxW) {
+    std::vector<std::string> out;
+    std::string line, word;
+    auto flushWord = [&] {
+        if (word.empty()) return;
+        std::string t = line.empty() ? word : line + " " + word;
+        if (!line.empty() && ts.measure(f, size, t) > maxW) { out.push_back(line); line = word; }
+        else line = t;
+        word.clear();
+    };
+    for (char c : s) {
+        if (c == ' ') flushWord();
+        else if (c == '\n') { flushWord(); out.push_back(line); line.clear(); }
+        else word += c;
+    }
+    flushWord();
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
+} // namespace
+
+// ================================================================== menus
+std::vector<MenuEntry> Shell::sphereMenu() const {
+    auto sep = separator();
+    std::vector<MenuEntry> m = {{"About This Sphere", "", SAbout}, sep, {"System Settings…", "", SSettings}};
+    MenuEntry store{"App Store…", "", SAppStore};
+    store.disabled = !appStore();
+    m.push_back(store);
+    MenuEntry upd{"Software Update…", "", SSoftwareUpdate};
+    upd.disabled = !updater();
+    m.push_back(upd);
+    m.push_back(sep);
+    // Recent Items: the apps opened last (Launchpad / Dock)
+    auto rec = apps::recent();
+    MenuEntry hdr{"Recent Items"};
+    hdr.header = true;
+    m.push_back(hdr);
+    int n = 0;
+    for (const auto& id : rec) {
+        if (n >= 5) break;
+        for (const auto& a : apps::all())
+            if (a.id == id) { m.push_back({a.name, "", SRecent0 + n}); n++; break; }
+    }
+    if (n == 0) m.push_back({"No Recent Items", "", 0, false, true});
+    m.push_back(sep);
+    m.push_back({"Force Quit…", "⌥⌘⎋", SForceQuit});
+    m.push_back(sep);
+    m.push_back({"Sleep", "", SSleep});
+    m.push_back({"Restart…", "", SRestart});
+    m.push_back({"Shut Down…", "", SShutDown});
+    m.push_back(sep);
+    m.push_back({"Lock Screen", "⌃⌘Q", SLock});
+    const char* user = getenv("USER");
+    m.push_back({std::string("Log Out ") + (user ? user : "") + "…", "⇧⌘Q", SLogOut});
+    return m;
+}
+
+// What the menu bar shows when no app is focused (the desktop "is" Files).
+std::vector<Menu> Shell::desktopMenus() const {
+    auto sep = separator();
+    MenuEntry empty{"Empty Trash…", "⇧⌘⌫", SEmptyTrash};
+    empty.disabled = !trashFull_;
+    return {
+        {"Files", {{"About SphereOS", "", SAbout}, sep, {"Settings…", "⌘,", SSettings}, sep, empty, sep,
+                   {"Quit Sphere Shell", "⌘Q", SQuitShell}}},
+        {"File", {{"New Files Window", "⌘N", SNewFiles}, {"New Terminal", "⌘T", SNewTerminal}}},
+        {"Edit", {{"Undo", "⌘Z", 0, false, true}, {"Copy", "⌘C", 0, false, true}, {"Paste", "⌘V", 0, false, true}}},
+        {"View", {{"as Icons", "⌘1", 0, false, true}, {"as List", "⌘2", 0, false, true}}},
+        {"Go", {{"Home", "⇧⌘H", SGoHome}, {"Desktop", "⇧⌘D", SGoDesktop}, {"Documents", "⇧⌘O", SGoDocuments},
+                {"Downloads", "⌥⌘L", SGoDownloads}, {"Applications", "⇧⌘A", SLaunchpad}}},
+        {"Window", {{"Minimize", "⌘M", 0, false, true}, {"Zoom", "", 0, false, true}, sep,
+                    {"Mission Control", "F3", SMissionControl}}},
+        {"Help", {{"Sphere Help", "", SHelp}}},
+    };
+}
+
+void Shell::shellAction(int action) {
+    std::string home = sysinfo::homeDir();
+    auto failed = [this](const std::string& what) {
+        return [this, what](bool ok, const std::string& err) {
+            if (!ok && err.find("NotAuthorized") == std::string::npos && err.find("Cancel") == std::string::npos)
+                notify(what, err.empty() ? "The request failed." : err, 8, "Settings");
+        };
+    };
+    if (action >= SRecent0 && action < SRecent0 + 5) {
+        auto rec = apps::recent();
+        int k = action - SRecent0, n = 0;
+        for (const auto& id : rec)
+            for (const auto& a : apps::all())
+                if (a.id == id) {
+                    if (n++ == k) { launchApp(a); return; }
+                    break;
+                }
+        return;
+    }
+    switch (action) {
+    case SAbout: startApp("settings", "about"); break;
+    case SSettings: startApp("settings"); break;
+    case SNewFiles: startApp("files"); break;
+    case SNewTerminal: startApp("terminal"); break;
+    case SGoHome: startApp("files", home); break;
+    case SGoDesktop: startApp("files", home + "/Desktop"); break;
+    case SGoDocuments: startApp("files", home + "/Documents"); break;
+    case SGoDownloads: startApp("files", home + "/Downloads"); break;
+    case SGoApps: startApp("files", "/usr/share/applications"); break;
+    case SLaunchpad: openLaunchpad(); break;
+    case SMissionControl: openMissionControl(); break;
+    case SAppStore: if (auto* a = appStore()) launchApp(*a); break;
+    case SSoftwareUpdate: if (auto* a = updater()) launchApp(*a); break;
+    case SForceQuit: openStatusMenu("status:forcequit"); break;
+    case SSleep: sys::sessionAction(sys::SessionAction::Sleep, failed("Sleep")); break;
+    case SLock: sys::sessionAction(sys::SessionAction::Lock, failed("Lock Screen")); break;
+    case SRestart:
+    case SShutDown:
+    case SLogOut: {
+        auto act = action == SRestart ? sys::SessionAction::Restart
+                 : action == SShutDown ? sys::SessionAction::ShutDown : sys::SessionAction::LogOut;
+        const char* what = action == SRestart ? "Restart" : action == SShutDown ? "Shut Down" : "Log Out";
+        if (sys::hasSessionManager()) {   // GNOME shows its own confirmation (and a 60 s countdown)
+            sys::sessionAction(act, failed(what));
+        } else {
+            std::string q = action == SRestart ? "Are you sure you want to restart your computer now?"
+                          : action == SShutDown ? "Are you sure you want to shut down your computer now?"
+                          : "Are you sure you want to quit all applications and log out now?";
+            showAlert(q, "Applications that are open will be closed.", what, true,
+                      [act, f = failed(what)] { sys::sessionAction(act, f); });
+        }
+        break;
+    }
+    case SEmptyTrash: {
+        size_t n = sys::trashCount();
+        if (!n) break;
+        showAlert("Are you sure you want to permanently erase the " + std::to_string(n) + (n == 1 ? " item" : " items") +
+                      " in the Trash?",
+                  "You can’t undo this action.", "Empty Trash", true, [this] {
+                      sys::emptyTrash();
+                      trashChecked_ = -10;   // the Dock icon follows on the next tick
+                  });
+        break;
+    }
+    case SQuitShell: dpy_.quit(); break;
+    case SHelp: {
+        char exe[4096];
+        ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        std::string dir = k > 0 ? std::string(exe, (size_t)k) : "";
+        dir = dir.substr(0, dir.rfind('/'));
+        for (std::string p : {dir + "/../README.md", dir + "/README.md", dir + "/../share/doc/sphere/README.md"})
+            if (access(p.c_str(), R_OK) == 0) {
+                char* real = realpath(p.c_str(), nullptr);
+                std::string uri = "file://" + std::string(real ? real : p.c_str());
+                free(real);
+                platform::Surface* from = views_[single_ ? PWall : PBar].surf;
+                dpy_.activationToken(from, "org.sphere.help", [uri](std::string token) { apps::openUri(uri, token); });
+                return;
+            }
+        notify("Sphere Help", "The README wasn't found next to sphere-shell.", 8, "Settings");
+        break;
+    }
+    case SUnavailable: notify("Not in this preview", "That command isn't implemented yet.", 8, "Settings"); break;
+    }
+}
+
+// --------------------------------------------------------- status menus
+void Shell::statusClick(const std::string& h) {
+    if (h == "status:control") ccOpen_ = !ccOpen_;
+    else if (h == "status:clock") ncOpen_ = !ncOpen_;
+    else if (h == "status:search") openLaunchpad();
+    else openStatusMenu(h);
+}
+
+void Shell::openStatusMenu(const std::string& h) {
+    dockMenu_.clear();
+    dockMenuFns_.clear();
+    menuOpen_ = -1;
+    ccOpen_ = false;
+    ncOpen_ = false;
+    auto add = [&](const std::string& label, std::function<void()> fn, bool checked = false, const std::string& right = "") {
+        MenuEntry e{label, right, fn ? 1 : 0, false, !fn};
+        e.checked = checked;
+        dockMenu_.push_back(e);
+        dockMenuFns_.push_back(std::move(fn));
+    };
+    // a Wi-Fi network row: round badge with the signal, lock when secured
+    auto addNet = [&](const sys::WifiNet& n, std::function<void()> fn) {
+        MenuEntry e{n.ssid, "", 1};
+        e.icon = "wifi";
+        e.iconOn = n.active;
+        e.iconLevel = n.strength >= 67 ? 1.f : n.strength >= 34 ? 0.72f : 0.42f;
+        if (n.secure) e.trailing = "lock.fill";
+        dockMenu_.push_back(e);
+        dockMenuFns_.push_back(std::move(fn));
+    };
+    auto info = [&](const std::string& label) {   // grey, not clickable
+        add(label, nullptr);
+    };
+    auto header = [&](const std::string& label, const std::string& right = "") {
+        MenuEntry e{label, right};
+        e.header = true;
+        dockMenu_.push_back(e);
+        dockMenuFns_.push_back(nullptr);
+    };
+    auto sep = [&] { dockMenu_.push_back(separator()); dockMenuFns_.push_back(nullptr); };
+    auto settingsPane = [this](const char* pane) { return [this, pane] { startApp("settings", pane); }; };
+    auto report = [this](const std::string& what) {
+        return [this, what](bool ok, const std::string& err) {
+            if (!ok) notify(what, err.empty() ? "The request failed." : err, 101, "");
+            redrawAll();
+        };
+    };
+
+    if (h == "status:wifi") {
+        sys::refreshNetwork();
+        sys::wifiScan();
+        const sys::Wifi& w = sys::wifi();
+        if (!w.present) {
+            header("Wi-Fi");
+            info("No Wi-Fi hardware found");
+        } else {
+            header("Wi-Fi", w.enabled ? "On" : "Off");
+            add(w.enabled ? "Turn Wi-Fi Off" : "Turn Wi-Fi On", [this, on = !w.enabled] {
+                sys::setWifiEnabled(on);
+                statusChecked_ = -10;
+            });
+            if (w.enabled) {
+                std::vector<sys::WifiNet> known, other;
+                for (const auto& n : w.nets) (n.known || n.active ? known : other).push_back(n);
+                auto net = [&](const sys::WifiNet& n) {
+                    if (n.active) {
+                        addNet(n, settingsPane("wifi"));
+                    } else if (n.known || !n.secure) {
+                        std::string ssid = n.ssid;
+                        addNet(n, [this, ssid, report] {
+                            sys::wifiConnect(ssid, "", report("Wi-Fi"));
+                            statusChecked_ = -10;
+                        });
+                    } else {   // needs a password: System Settings asks for it
+                        addNet(n, settingsPane("wifi"));
+                    }
+                };
+                if (!known.empty()) {
+                    sep();
+                    header("Known Networks");
+                    for (size_t i = 0; i < known.size() && i < 6; i++) net(known[i]);
+                }
+                if (!other.empty()) {
+                    sep();
+                    header("Other Networks");
+                    for (size_t i = 0; i < other.size() && i < 6; i++) net(other[i]);
+                }
+                if (known.empty() && other.empty()) info("Looking for networks…");
+                if (!w.current.empty()) {
+                    sep();
+                    add("Disconnect from " + w.current, [] { sys::wifiDisconnect(); });
+                }
+            }
+        }
+        sep();
+        add("Wi-Fi Settings…", settingsPane("wifi"));
+    } else if (h == "status:bt") {
+        sys::refreshBluetooth();
+        const sys::Bluetooth& b = sys::bluetooth();
+        header("Bluetooth", b.present ? (b.powered ? "On" : "Off") : "");
+        if (!b.present) {
+            info("No Bluetooth hardware found");
+        } else {
+            add(b.powered ? "Turn Bluetooth Off" : "Turn Bluetooth On", [this, on = !b.powered] {
+                sys::setBluetoothPowered(on);
+                statusChecked_ = -10;
+            });
+            std::vector<sys::BtDev> paired;
+            for (const auto& d : b.devices)
+                if (d.paired) paired.push_back(d);
+            if (b.powered && !paired.empty()) {
+                sep();
+                header("Devices");
+                for (const auto& d : paired) {
+                    std::string right = d.battery >= 0 ? std::to_string(d.battery) + "%" : d.connected ? "Connected" : "";
+                    std::string path = d.path, name = d.name;
+                    bool conn = d.connected;
+                    add(d.name, [this, path, conn, report, name] { sys::btConnect(path, !conn, report(name)); }, conn, right);
+                }
+            }
+        }
+        sep();
+        add("Bluetooth Settings…", settingsPane("bluetooth"));
+    } else if (h == "status:battery") {
+        sys::refreshPower();
+        const sys::Power& p = sys::power();
+        header("Battery", p.hasBattery ? std::to_string((int)std::lround(p.percent)) + "%" : "");
+        if (p.hasBattery) {
+            std::string state;
+            if (p.full) state = "Fully Charged";
+            else if (p.secondsLeft > 0) {
+                int64_t m = p.secondsLeft / 60;
+                char buf[64];
+                snprintf(buf, sizeof buf, "%lld:%02lld %s", (long long)(m / 60), (long long)(m % 60),
+                         p.charging ? "until full" : "remaining");
+                state = buf;
+            } else state = p.charging ? "Charging" : "Calculating…";
+            info(state);
+            info(std::string("Power Source: ") + (p.onAC ? "Power Adapter" : "Battery"));
+        }
+        if (!p.profiles.empty()) {
+            sep();
+            header("Energy Mode");
+            auto mode = [&](const char* id, const char* label) {
+                if (std::find(p.profiles.begin(), p.profiles.end(), id) == p.profiles.end()) return;
+                std::string pid = id;
+                add(label, [this, pid] { sys::setPowerProfile(pid); redrawAll(); }, p.profile == id);
+            };
+            mode("power-saver", "Low Power");
+            mode("balanced", "Automatic");
+            mode("performance", "High Power");
+        }
+        sep();
+        add("Battery Settings…", settingsPane("battery"));
+    } else if (h == "status:focus") {
+        header("Focus");
+        add("Do Not Disturb", [this] { ccToggle("focus"); }, doNotDisturb());
+        sep();
+        add("Focus Settings…", settingsPane("focus"));
+    } else if (h == "status:forcequit") {
+        header("Force Quit Applications");
+        int n = 0;
+        for (auto& c : clients_) {
+            if (c.appId.empty() || c.pid <= 0) continue;
+            int pid = c.pid;
+            std::string name = c.name.empty() ? c.appId : c.name;
+            add(c.title.empty() || c.title == name ? name : name + " — " + c.title, [this, pid, name] {
+                showAlert("Do you want to force " + name + " to quit?", "You will lose any unsaved changes.",
+                          "Force Quit", true, [pid] { kill(pid, SIGKILL); });
+            });
+            n++;
+        }
+        if (!n) info("No SphereOS apps are open");
+        if (const apps::App* am = activityMonitor()) {
+            sep();
+            apps::App a = *am;
+            add("Open " + a.name + "…", [this, a] { launchApp(a); });
+        }
+    } else {
+        return;
+    }
+    dockMenuFor_ = h;
+    redrawAll();
+}
+
+// ==================================================== notification center
+void Shell::drawNotificationCenter() {
+    float target = ncOpen_ ? 1.f : 0.f;
+    if (ncAppear_ != target) {
+        float step = frameDt_ * 7;
+        ncAppear_ = target > ncAppear_ ? std::min(target, ncAppear_ + step) : std::max(target, ncAppear_ - step);
+        animating_ = true;
+    }
+    if (ncAppear_ <= 0) return;
+    float e = easeOut(ncAppear_);
+    const float PW = 344, x0 = W_ - PW - 10 + (1 - e) * 40, y0 = kMenuBarH + 8;
+    R().setOpacity(e);
+    auto& hits = cur_->hits;
+    float y = y0;
+
+    // ---- calendar widget
+    time_t now = time(nullptr);
+    tm lt{};
+    localtime_r(&now, &lt);
+    tm first = lt;
+    first.tm_mday = 1;
+    mktime(&first);
+    int lead = first.tm_wday;   // Sunday first, as macOS in en_US
+    tm nextm = first;
+    nextm.tm_mon += 1;
+    mktime(&nextm);
+    int days = (int)std::lround(difftime(mktime(&nextm), mktime(&first)) / 86400.0);
+    int rows = (lead + days + 6) / 7;
+    const float cell = (PW - 32) / 7, rowH = 24;
+    float ch = 16 + 20 + 20 + rows * rowH + 12;
+    Rect card{x0, y, PW, ch};
+    R().shadow(card.offset(0, 10), 24, 26, Color::black(0.35f));
+    R().glass(card, 24, menuGlass());
+    popoverBorder(R(), card, 24);
+    hits.push_back({"nc:card", card});
+    char month[32], year[16];
+    strftime(month, sizeof month, "%B", &lt);
+    strftime(year, sizeof year, "%Y", &lt);
+    float mw = ts_.measure(Bold, 15, month);
+    ts_.drawIn(R(), Bold, 15, {x0 + 16, y + 14, 200, 20}, month, Color::rgb(255, 69, 58), 0);
+    ts_.drawIn(R(), Bold, 15, {x0 + 16 + mw + 6, y + 14, 120, 20}, year, kInk, 0);
+    const char* wd[] = {"S", "M", "T", "W", "T", "F", "S"};
+    float gy = y + 16 + 22;
+    for (int i = 0; i < 7; i++)
+        ts_.drawIn(R(), Semibold, 10.5f, {x0 + 16 + i * cell, gy, cell, 16}, wd[i], Color::white(0.45f), 1);
+    gy += 20;
+    for (int d = 1; d <= days; d++) {
+        int k = lead + d - 1;
+        Rect c{x0 + 16 + (k % 7) * cell, gy + (k / 7) * rowH, cell, rowH};
+        bool today = d == lt.tm_mday;
+        if (today) R().rect({c.cx() - 11, c.cy() - 11, 22, 22}, 11, Color::rgb(255, 69, 58));
+        bool weekend = k % 7 == 0 || k % 7 == 6;
+        ts_.drawIn(R(), today ? Bold : Medium, 12, c, std::to_string(d),
+                   today ? Color::white() : weekend ? Color::white(0.55f) : kInk, 1);
+    }
+    y += ch + 10;
+
+    // ---- notifications
+    ts_.drawIn(R(), Bold, 13, {x0 + 6, y, 200, 22}, "Notifications", Color::white(0.95f), 0);
+    if (!history_.empty()) {
+        Rect clr{x0 + PW - 64, y, 64, 22};
+        bool hot = hover_ == "nc:clear";
+        R().rect(clr, 11, Color::white(hot ? 0.22f : 0.12f));
+        ts_.drawIn(R(), Semibold, 11.5f, clr, "Clear", kInk, 1);
+        hits.push_back({"nc:clear", clr});
+    }
+    y += 30;
+    if (history_.empty()) {
+        Rect empty{x0, y, PW, 56};
+        R().glass(empty, 20, menuGlass());
+        popoverBorder(R(), empty, 20);
+        ts_.drawIn(R(), Medium, 12.5f, empty, "No Notifications", Color::white(0.50f), 1);
+        hits.push_back({"nc:card", empty});
+    }
+    float maxY = H_ - dockRect_.h - 30;
+    for (size_t i = 0; i < history_.size() && y + 66 < maxY; i++) {
+        const Note& n = history_[history_.size() - 1 - i];
+        auto lines = wrapLines(ts_, Regular, 12, n.body, PW - 72);
+        if (lines.size() > 2) {
+            lines.resize(2);
+            lines[1] = ts_.ellipsize(Regular, 12, lines[1] + "…", PW - 72);
+        }
+        float h = 14 + 17 + lines.size() * 16 + 12;
+        Rect f{x0, y, PW, h};
+        R().shadow(f.offset(0, 6), 20, 16, Color::black(0.25f));
+        R().glass(f, 20, menuGlass());
+        popoverBorder(R(), f, 20);
+        appIcon({f.x + 12, f.y + 12, 34, 34}, n.icon, n.file);
+        char tm_[16];
+        tm when{};
+        localtime_r(&n.when, &when);
+        strftime(tm_, sizeof tm_, "%H:%M", &when);
+        ts_.drawIn(R(), Regular, 11, {f.x + f.w - 70, f.y + 12, 56, 16}, tm_, Color::white(0.45f), 2);
+        ts_.drawIn(R(), Semibold, 13, {f.x + 56, f.y + 12, f.w - 56 - 76, 17},
+                   ts_.ellipsize(Semibold, 13, n.title, f.w - 56 - 76), kInk, 0);
+        float ly = f.y + 12 + 18;
+        for (auto& l : lines) {
+            ts_.drawIn(R(), Regular, 12, {f.x + 56, ly, f.w - 70, 16}, l, Color::white(0.78f), 0);
+            ly += 16;
+        }
+        hits.push_back({"nc:card", f});
+        y += h + 8;
+    }
+    R().setOpacity(1);
+}
+
+// ================================================================ alerts
+void Shell::showAlert(const std::string& title, const std::string& message, const std::string& ok, bool destructive,
+                      std::function<void()> fn) {
+    alert_ = {true, title, message, ok, destructive, std::move(fn)};
+    menuOpen_ = -1;
+    dockMenuFor_.clear();
+    ccOpen_ = false;
+    ncOpen_ = false;
+    redrawAll();
+}
+
+void Shell::alertClick(const std::string& h) {
+    if (h == "alert:ok") {
+        auto fn = alert_.fn;
+        alert_.open = false;
+        if (fn) fn();
+    } else if (h == "alert:cancel") {
+        alert_.open = false;
+    }
+    redrawAll();
+}
+
+// macOS 26 alert: a glass card with the icon on top, bold title, the
+// message, and two capsule buttons side by side.
+void Shell::drawAlert() {
+    float target = alert_.open ? 1.f : 0.f;
+    if (alertAppear_ != target) {
+        float step = frameDt_ * 8;
+        alertAppear_ = target > alertAppear_ ? std::min(target, alertAppear_ + step) : std::max(target, alertAppear_ - step);
+        animating_ = true;
+    }
+    if (alertAppear_ <= 0) return;
+    float e = easeOut(alertAppear_);
+    const float AW = 272, pad = 18;
+    auto title = wrapLines(ts_, Bold, 13, alert_.title, AW - 2 * pad);
+    auto msg = wrapLines(ts_, Regular, 11.5f, alert_.message, AW - 2 * pad);
+    float h = pad + 60 + 10 + title.size() * 17 + 6 + msg.size() * 15 + 16 + 30 + pad;
+    Rect P{std::round((W_ - AW) / 2), std::round(H_ * 0.30f - (1 - e) * 8), AW, h};
+    auto& hits = cur_->hits;
+    hits.push_back({"alert:bg", {0, 0, W_, H_}});
+    R().setOpacity(e);
+    R().rect({0, 0, W_, H_}, 0, Color::black(0.18f));
+    R().shadow(P.offset(0, 18), 26, 40, Color::black(0.45f));
+    R().glass(P, 26, menuGlass());
+    popoverBorder(R(), P, 26);
+    hits.push_back({"alert:panel", P});
+    appIcon({P.cx() - 30, P.y + pad, 60, 60}, 8, "Settings");
+    float y = P.y + pad + 70;
+    for (auto& l : title) { ts_.drawIn(R(), Bold, 13, {P.x + pad, y, AW - 2 * pad, 17}, l, kInk, 1); y += 17; }
+    y += 6;
+    for (auto& l : msg) { ts_.drawIn(R(), Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, Color::white(0.80f), 1); y += 15; }
+    y += 16;
+    float bw = (AW - 2 * pad - 10) / 2;
+    Rect cancel{P.x + pad, y, bw, 30}, ok{P.x + pad + bw + 10, y, bw, 30};
+    R().rect(cancel, 15, Color::white(hover_ == "alert:cancel" ? 0.22f : 0.14f));
+    ts_.drawIn(R(), Medium, 13, cancel, "Cancel", kInk, 1);
+    R().rect(ok, 15, alert_.destructive ? Color::rgb(235, 64, 52) : kMenuAccent);
+    if (hover_ == "alert:ok") R().rect(ok, 15, Color::white(0.10f));
+    ts_.drawIn(R(), Semibold, 13, ok, alert_.ok, Color::white(), 1);
+    hits.push_back({"alert:cancel", cancel});
+    hits.push_back({"alert:ok", ok});
+    R().setOpacity(1);
+}
+
+// ============================================================ password prompt
+void Shell::drawAuth() {
+    float target = auth_.open ? 1.f : 0.f;
+    if (authAppear_ != target) {
+        float step = frameDt_ * 8;
+        authAppear_ = target > authAppear_ ? std::min(target, authAppear_ + step) : std::max(target, authAppear_ - step);
+        animating_ = true;
+    }
+    if (authAppear_ <= 0) return;
+    float e = easeOut(authAppear_);
+    const float AW = 300, pad = 20, fieldH = 28;
+    auto title = wrapLines(ts_, Bold, 13, auth_.title, AW - 2 * pad);
+    auto msg = wrapLines(ts_, Regular, 11.5f, auth_.message, AW - 2 * pad);
+    auto err = wrapLines(ts_, Regular, 11.5f, auth_.error, AW - 2 * pad);
+    float h = pad + 56 + 12 + title.size() * 17 + 4 + msg.size() * 15 + 14 + fieldH * 2 + 8 +
+              (err.empty() ? 0 : 8 + err.size() * 15) + 16 + 30 + pad;
+    float dx = 0;
+    if (auth_.shake >= 0) {   // wrong password: the panel shakes its head
+        auth_.shake += frameDt_;
+        dx = std::sin(auth_.shake * 45) * 9 * std::max(0.f, 1 - auth_.shake / 0.45f);
+        if (auth_.shake > 0.45f) auth_.shake = -1;
+        animating_ = true;
+    }
+    Rect P{std::round((W_ - AW) / 2 + dx), std::round(H_ * 0.26f - (1 - e) * 8), AW, h};
+    auto& hits = cur_->hits;
+    hits.push_back({"auth:bg", {0, 0, W_, H_}});
+    gfx::Renderer& r = R();
+    r.setOpacity(e);
+    r.rect({0, 0, W_, H_}, 0, Color::black(0.25f));
+    r.shadow(P.offset(0, 18), 26, 40, Color::black(0.45f));
+    r.glass(P, 26, menuGlass());
+    popoverBorder(r, P, 26);
+    hits.push_back({"auth:panel", P});
+
+    // the asking app's icon (or Settings) with a lock badge
+    Rect ic{P.cx() - 28, P.y + pad, 56, 56};
+    appIcon(ic, 8, auth_.icon.empty() ? "Settings" : auth_.icon);
+    Rect badge{ic.right() - 22, ic.bottom() - 22, 26, 26};
+    r.rect(badge, 13, Color{0.98f, 0.80f, 0.20f, 1});
+    symbol(badge.inset(6), "lock.fill", Color::black(0.75f), 0);
+    float y = ic.bottom() + 12;
+    for (auto& l : title) { ts_.drawIn(r, Bold, 13, {P.x + pad, y, AW - 2 * pad, 17}, l, kInk, 1); y += 17; }
+    y += 4;
+    for (auto& l : msg) { ts_.drawIn(r, Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, Color::white(0.78f), 1); y += 15; }
+    y += 14;
+
+    // User Name (fixed) and Password
+    Rect uf{P.x + pad, y, AW - 2 * pad, fieldH}, pf{P.x + pad, y + fieldH + 8, AW - 2 * pad, fieldH};
+    r.rect(uf, 8, Color::white(0.06f));
+    ts_.drawIn(r, Regular, 13, uf.inset(10, 0), auth_.user, Color::white(0.55f), 0);
+    r.rect(pf, 8, Color::white(0.10f));
+    r.rect(pf.inset(-2), 10, Color{0.04f, 0.52f, 1.f, 0.55f * (auth_.busy ? 0.4f : 1.f)});   // focus ring
+    r.rect(pf, 8, Color{0.17f, 0.17f, 0.18f, 1});
+    Rect text = pf.inset(10, 0);
+    if (auth_.password.empty()) {
+        ts_.drawIn(r, Regular, 13, text, "Password", Color::white(0.35f), 0);
+    } else {   // one dot per character
+        size_t n = 0;
+        for (unsigned char c : auth_.password) n += (c & 0xC0) != 0x80;
+        float x = text.x + 4;
+        for (size_t i = 0; i < n && x < text.right() - 6; i++, x += 10) r.rect({x - 3.5f, text.cy() - 3.5f, 7, 7}, 3.5f, Color::white(0.9f));
+        text.x = x - 6;
+    }
+    if (!auth_.busy && std::fmod(now(), 1.0f) < 0.55f)   // caret
+        r.rect({auth_.password.empty() ? text.x : text.x + 2, pf.cy() - 8, 1.5f, 16}, 0, Color::white(0.9f));
+    animating_ = animating_ || auth_.open;   // caret blink
+    y = pf.bottom() + 8;
+    if (!err.empty()) {
+        y += 8;
+        for (auto& l : err) { ts_.drawIn(r, Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, Color::rgb(255, 105, 97), 1); y += 15; }
+    }
+    y += 16;
+    float bw = (AW - 2 * pad - 10) / 2;
+    Rect cancel{P.x + pad, y, bw, 30}, ok{P.x + pad + bw + 10, y, bw, 30};
+    r.rect(cancel, 15, Color::white(hover_ == "auth:cancel" ? 0.22f : 0.14f));
+    ts_.drawIn(r, Medium, 13, cancel, "Cancel", kInk, 1);
+    bool canOk = !auth_.password.empty() && !auth_.busy;
+    r.rect(ok, 15, canOk ? kMenuAccent : Color::white(0.10f));
+    if (canOk && hover_ == "auth:ok") r.rect(ok, 15, Color::white(0.10f));
+    ts_.drawIn(r, Semibold, 13, ok, auth_.busy ? "Checking…" : "OK", canOk ? Color::white() : Color::white(0.40f), 1);
+    hits.push_back({"auth:cancel", cancel});
+    hits.push_back({"auth:ok", ok});
+    r.setOpacity(1);
+}
+
+} // namespace shell

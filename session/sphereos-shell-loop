@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# labwc session: keeps sphere-shell running. A crash restarts it; five quick
+# failures in a row end the session (back to the login screen) instead of
+# leaving you with an empty screen.
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+fails=0
+while :; do
+  start=$(date +%s)
+  "$HERE/sphereos-shell-start"
+  rc=$?
+  export SPHEREOS_ENV_DONE=1   # environment and login items: once per session
+  if [ $(( $(date +%s) - start )) -lt 10 ]; then fails=$((fails + 1)); else fails=0; fi
+  echo "[sphereos-shell-loop] sphere-shell exited ($rc)"
+  if [ "$fails" -ge 5 ]; then
+    echo "[sphereos-shell-loop] sphere-shell keeps failing; ending the session"
+    labwc --exit 2>/dev/null
+    exit 1
+  fi
+  sleep 1
+done

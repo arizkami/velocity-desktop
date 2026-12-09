@@ -1,0 +1,3 @@
+/* SphereOS GTK 4 theme: GTK's own theme, light or dark as the app is (libadwaita apps keep their stylesheet) + SphereOS windows */
+@import url("resource:///org/gtk/libgtk/theme/Default/gtk.css");
+@import url("traffic-lights.css");

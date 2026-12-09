@@ -1,0 +1,4 @@
+#!/bin/sh
+# SUDO_ASKPASS / SSH_ASKPASS: SphereOS's password prompt (sudo -A ...).
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+exec "$HERE/sphere-shell" --askpass "$@"

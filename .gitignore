@@ -1,0 +1,7 @@
+build/
+*.log
+# personal-use icon themes and downloaded wallpapers: never distribute
+icons/
+wallpapers/
+
+build-release/

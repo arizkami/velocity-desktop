@@ -1,0 +1,33 @@
+/* SphereOS (Golden Gate) window controls for GTK 4 and libadwaita apps, sized like SphereOS's own
+   windows: 14 px lights, 23 px from centre to centre; glyphs while the pointer is over the group,
+   grey when the window is in the back. The order (close, minimise, zoom on the left) comes from the
+   session's button-layout.
+   The selectors carry .image-button:not(.icon) so they outweigh libadwaita's .image-button and
+   headerbar.default-decoration rules (padding, 24 px minimum width), which would space them out. */
+window windowcontrols { border-spacing: 9px; margin: 0 3px; }
+window windowcontrols > button.image-button:not(.icon),
+window windowcontrols > button.image-button:not(.icon):hover,
+window windowcontrols > button.image-button:not(.icon):active,
+window windowcontrols > button.image-button:not(.icon):checked,
+window windowcontrols > button.image-button:not(.icon):focus,
+window windowcontrols > button.image-button:not(.icon):focus-visible,
+window windowcontrols > button.image-button:not(.icon):backdrop {
+  min-width: 14px; min-height: 14px; padding: 0; margin: 0;
+  border: none; border-radius: 100%; outline: none;
+  background: none; box-shadow: none; color: transparent;
+}
+window windowcontrols > button.image-button:not(.icon) > image {
+  min-width: 14px; min-height: 14px; padding: 0; margin: 0;
+  border-radius: 100%; -gtk-icon-size: 9px;
+  color: transparent; -gtk-icon-shadow: none;
+  background-color: #ff5f57; background-image: none;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.22);
+  transition: none;
+}
+window windowcontrols > button.image-button.minimize:not(.icon) > image { background-color: #febc2e; }
+window windowcontrols > button.image-button.maximize:not(.icon) > image { background-color: #28c840; }
+window windowcontrols:hover > button.image-button:not(.icon) > image { color: rgba(0, 0, 0, 0.6); }
+window windowcontrols > button.image-button:not(.icon):active > image { box-shadow: inset 0 0 0 7px rgba(0, 0, 0, 0.18); }
+window:backdrop windowcontrols:not(:hover) > button.image-button:not(.icon) > image {
+  background-color: transparent; box-shadow: inset 0 0 0 7px rgba(128, 128, 128, 0.32);
+}

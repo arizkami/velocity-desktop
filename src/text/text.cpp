@@ -1,0 +1,355 @@
+#include "text/text.h"
+#include <fontconfig/fontconfig.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include FT_OUTLINE_H
+#include FT_TRUETYPE_TABLES_H
+#include FT_DRIVER_H
+#include FT_MODULE_H
+#include <harfbuzz/hb.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace text {
+
+uint32_t nextCodepoint(std::string_view s, size_t& i) {
+    unsigned char c = s[i++];
+    if (c < 0x80) return c;
+    int extra = (c >= 0xF0) ? 3 : (c >= 0xE0) ? 2 : (c >= 0xC0) ? 1 : 0;
+    uint32_t cp = c & (0x3F >> extra);
+    for (int k = 0; k < extra && i < s.size(); k++) cp = (cp << 6) | (s[i++] & 0x3F);
+    return cp;
+}
+
+static std::string findFont(const char* families, int weight, int& index) {
+    FcPattern* pat = FcNameParse((const FcChar8*)families);
+    FcPatternAddInteger(pat, FC_WEIGHT, weight);
+    FcConfigSubstitute(nullptr, pat, FcMatchPattern);
+    FcDefaultSubstitute(pat);
+    FcResult res;
+    FcPattern* m = FcFontMatch(nullptr, pat, &res);
+    std::string path;
+    index = 0;
+    if (m) {
+        FcChar8* file = nullptr;
+        if (FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch) path = (const char*)file;
+        FcPatternGetInteger(m, FC_INDEX, 0, &index);
+        FcPatternDestroy(m);
+    }
+    FcPatternDestroy(pat);
+    return path;
+}
+
+static uint16_t be16(const unsigned char* p) { return (uint16_t)(p[0] << 8 | p[1]); }
+static uint32_t be32(const unsigned char* p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+
+// Apple `trak` table, horizontal data, the normal track (0.0): per-size
+// tracking in font units. CoreText interpolates it by point size and adds it
+// after every glyph; this is where SF's size-specific letter spacing lives.
+void TextSystem::loadTrak(FaceInfo& fi) {
+    FT_ULong len = 0;
+    const FT_ULong tag = FT_MAKE_TAG('t', 'r', 'a', 'k');
+    if (FT_Load_Sfnt_Table(fi.face, tag, 0, nullptr, &len) || len < 12) return;
+    std::vector<unsigned char> t(len);
+    if (FT_Load_Sfnt_Table(fi.face, tag, 0, t.data(), &len)) return;
+    uint16_t horiz = be16(&t[6]);
+    if (!horiz || horiz + 8u > len) return;
+    const unsigned char* h = &t[horiz];
+    uint16_t nTracks = be16(h), nSizes = be16(h + 2);
+    uint32_t sizeOff = be32(h + 4);
+    if (sizeOff + 4u * nSizes > len || horiz + 8u + 8u * nTracks > len) return;
+    for (int i = 0; i < nTracks; i++) {
+        const unsigned char* e = h + 8 + 8 * i;
+        if ((int32_t)be32(e) != 0) continue;              // only the normal track
+        uint16_t vOff = be16(e + 6);
+        if (vOff + 2u * nSizes > len) return;
+        for (int k = 0; k < nSizes; k++) {
+            fi.trakSizes.push_back((int32_t)be32(&t[sizeOff + 4 * k]) / 65536.f);
+            fi.trakValues.push_back((int16_t)be16(&t[vOff + 2 * k]));
+        }
+    }
+}
+
+bool TextSystem::init(float scale) {
+    scale_ = scale;
+    if (FT_Init_FreeType(&lib_)) return false;
+    // CoreText draws outlines as they are: no stem darkening
+    FT_Bool noDarken = 1;
+    FT_Property_Set(lib_, "cff", "no-stem-darkening", &noDarken);
+    FT_Property_Set(lib_, "autofitter", "no-stem-darkening", &noDarken);
+    FcInit();
+    const char* ui = "SF Pro Text,Inter,Cantarell,Ubuntu,Noto Sans,DejaVu Sans,sans-serif";
+    const char* display = "SF Pro Display,Inter Display,Inter,Cantarell,Ubuntu,Noto Sans,sans-serif";
+    const char* mono = "SF Mono,JetBrains Mono,Fira Code,Ubuntu Mono,DejaVu Sans Mono,monospace";
+    const char* fallback = "Noto Sans,DejaVu Sans,Noto Sans Symbols,Noto Sans Thai,sans-serif";
+    struct { const char* fam; int weight; } spec[kSlots] = {
+        {ui, FC_WEIGHT_REGULAR}, {ui, FC_WEIGHT_MEDIUM}, {ui, FC_WEIGHT_DEMIBOLD},
+        {ui, FC_WEIGHT_BOLD}, {display, FC_WEIGHT_DEMIBOLD}, {mono, FC_WEIGHT_REGULAR},
+        {fallback, FC_WEIGHT_REGULAR},
+        {display, FC_WEIGHT_REGULAR}, {display, FC_WEIGHT_MEDIUM}, {display, FC_WEIGHT_DEMIBOLD},
+        {display, FC_WEIGHT_BOLD}};
+    for (int i = 0; i < kSlots; i++) {
+        FaceInfo& fi = faces_[i];
+        int idx = 0;
+        fi.path = findFont(spec[i].fam, spec[i].weight, idx);
+        if (fi.path.empty() || FT_New_Face(lib_, fi.path.c_str(), idx, &fi.face)) {
+            fprintf(stderr, "[text] failed to load font for slot %d (%s)\n", i, fi.path.c_str());
+            if (i == 0) return false;
+            fi = FaceInfo{};
+            continue;
+        }
+        fi.upm = fi.face->units_per_EM ? fi.face->units_per_EM : 1000;
+        hb_blob_t* blob = hb_blob_create_from_file_or_fail(fi.path.c_str());
+        if (blob) {
+            hb_face_t* hf = hb_face_create(blob, idx);
+            fi.hb = hb_font_create(hf);
+            hb_face_destroy(hf);
+            hb_blob_destroy(blob);
+        }
+        if (!fi.hb) {
+            fprintf(stderr, "[text] harfbuzz can't open %s\n", fi.path.c_str());
+            FT_Done_Face(fi.face);
+            if (i == 0) return false;
+            fi = FaceInfo{};
+            continue;
+        }
+        loadTrak(fi);
+    }
+    // the Display cut is only used when it really is a separate optical size
+    for (int w = 0; w < 4; w++) {
+        FaceInfo& d = faces_[kDisplay0 + w];
+        if (d.face && (d.path == faces_[w].path || !d.face->family_name ||
+                       !strstr(d.face->family_name, "Display"))) {
+            FT_Done_Face(d.face);
+            hb_font_destroy(d.hb);
+            d = FaceInfo{};
+        }
+    }
+    buf_ = hb_buffer_create();
+    fprintf(stderr, "[text] HarfBuzz %s, unhinted 1/4-px positioning; optical sizes: %s%s; trak: %s\n",
+            hb_version_string(), faces_[0].face->family_name,
+            faces_[kDisplay0].face ? " / Display (>= 20 pt)" : " only",
+            faces_[0].trakSizes.empty() ? "none" : "yes");
+
+    glGenTextures(1, &atlasTex_);
+    glBindTexture(GL_TEXTURE_2D, atlasTex_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    resetAtlas();
+    return true;
+}
+
+void TextSystem::resetAtlas() {
+    std::vector<unsigned char> zero((size_t)atlasSize_ * atlasSize_, 0);
+    glBindTexture(GL_TEXTURE_2D, atlasTex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, atlasSize_, atlasSize_, 0, GL_RED, GL_UNSIGNED_BYTE, zero.data());
+    cache_.clear();
+    shelfX_ = shelfY_ = 1;
+    shelfH_ = 0;
+}
+
+void TextSystem::setScale(float s) {
+    if (s == scale_) return;
+    scale_ = s;
+    shaped_.clear();
+    resetAtlas();
+}
+
+void TextSystem::setSize(FaceInfo& fi, int sizeQ) {
+    if (fi.sizeQ != sizeQ) {
+        FT_Set_Char_Size(fi.face, 0, sizeQ, 72, 72);   // 1/64 px, fractional sizes allowed
+        fi.sizeQ = sizeQ;
+    }
+}
+
+bool TextSystem::place(int w, int h, int& x, int& y) {
+    if (shelfX_ + w + 1 > atlasSize_) {
+        shelfX_ = 1;
+        shelfY_ += shelfH_ + 1;
+        shelfH_ = 0;
+    }
+    if (shelfY_ + h + 1 > atlasSize_) return false;
+    x = shelfX_;
+    y = shelfY_;
+    shelfX_ += w + 1;
+    shelfH_ = std::max(shelfH_, h);
+    return true;
+}
+
+int TextSystem::faceFor(Font f, float size) const {
+    // CoreText's system font: SF Pro Text below 20 pt, SF Pro Display from 20 pt
+    if (f <= Bold && size >= 20.f && faces_[kDisplay0 + f].face) return kDisplay0 + f;
+    return f;
+}
+
+float TextSystem::tracking(int face, float size) const {
+    const FaceInfo& fi = faces_[face];
+    const auto& S = fi.trakSizes;
+    if (S.empty()) return 0;
+    float v;
+    if (size <= S.front()) v = fi.trakValues.front();
+    else if (size >= S.back()) v = fi.trakValues.back();
+    else {
+        size_t k = 1;
+        while (k < S.size() && S[k] < size) k++;
+        float t = (size - S[k - 1]) / std::max(1e-3f, S[k] - S[k - 1]);
+        v = fi.trakValues[k - 1] + (fi.trakValues[k] - fi.trakValues[k - 1]) * t;
+    }
+    return v / fi.upm * size * scale_;
+}
+
+const TextSystem::Shaped& TextSystem::shape(Font f, float size, std::string_view s) {
+    std::string key;
+    key.reserve(s.size() + 8);
+    key.push_back((char)f);
+    key.append((const char*)&size, sizeof size);
+    key.append(s);
+    if (auto it = shaped_.find(key); it != shaped_.end()) return it->second;
+    if (shaped_.size() > 8192) shaped_.clear();
+
+    Shaped out;
+    const int primary = faceFor(f, size);
+    const int sizeQ = (int)std::lround(size * scale_ * 64);
+    float pen = 0;
+    // split into runs by the face that covers each character
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t start = i;
+        int runFace = -1;
+        while (i < s.size()) {
+            size_t at = i;
+            uint32_t cp = nextCodepoint(s, i);
+            int fc = primary;
+            if (cp >= 0x80 && !FT_Get_Char_Index(faces_[primary].face, cp) && faces_[kFallback].face &&
+                FT_Get_Char_Index(faces_[kFallback].face, cp))
+                fc = kFallback;
+            // combining marks stay with the run they belong to
+            bool mark = (cp >= 0x300 && cp < 0x370) || (cp >= 0xE31 && cp <= 0xE4E);
+            if (runFace < 0) runFace = fc;
+            else if (fc != runFace && !mark) { i = at; break; }
+        }
+        FaceInfo& fi = faces_[runFace];
+        hb_buffer_clear_contents(buf_);
+        hb_buffer_add_utf8(buf_, s.data(), (int)s.size(), (unsigned)start, (int)(i - start));
+        hb_buffer_guess_segment_properties(buf_);
+        hb_font_set_scale(fi.hb, sizeQ, sizeQ);
+        // monospace: no programming ligatures, the terminal keeps its cell grid
+        static const hb_feature_t monoFeatures[] = {
+            {HB_TAG('l', 'i', 'g', 'a'), 0, 0, (unsigned)-1},
+            {HB_TAG('c', 'a', 'l', 't'), 0, 0, (unsigned)-1},
+            {HB_TAG('d', 'l', 'i', 'g'), 0, 0, (unsigned)-1}};
+        if (f == Mono) hb_shape(fi.hb, buf_, monoFeatures, 3);
+        else hb_shape(fi.hb, buf_, nullptr, 0);
+        unsigned n = 0;
+        hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buf_, &n);
+        hb_glyph_position_t* pos = hb_buffer_get_glyph_positions(buf_, &n);
+        float track = tracking(runFace, size);
+        for (unsigned k = 0; k < n; k++) {
+            out.glyphs.push_back({runFace, info[k].codepoint, pen + pos[k].x_offset / 64.f, -pos[k].y_offset / 64.f});
+            pen += pos[k].x_advance / 64.f;
+            if (pos[k].x_advance) pen += track;      // marks get no tracking
+        }
+    }
+    out.advance = pen;
+    return shaped_.emplace(std::move(key), std::move(out)).first->second;
+}
+
+const TextSystem::Glyph* TextSystem::glyph(int fi, int sizeQ, int bin, uint32_t gi) {
+    uint64_t key = ((uint64_t)fi << 56) | ((uint64_t)sizeQ << 24) | ((uint64_t)bin << 20) | (gi & 0xFFFFF);
+    auto it = cache_.find(key);
+    if (it != cache_.end()) return &it->second;
+
+    FaceInfo& face = faces_[fi];
+    setSize(face, sizeQ);
+    if (FT_Load_Glyph(face.face, gi, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_NORMAL)) return nullptr;
+    FT_GlyphSlot g = face.face->glyph;
+    if (g->format == FT_GLYPH_FORMAT_OUTLINE) FT_Outline_Translate(&g->outline, bin * 16, 0);   // 1/4 px steps
+    if (FT_Render_Glyph(g, FT_RENDER_MODE_NORMAL)) return nullptr;
+    Glyph out{};
+    out.w = g->bitmap.width;
+    out.h = g->bitmap.rows;
+    out.left = g->bitmap_left;
+    out.top = g->bitmap_top;
+    if (out.w > 0 && out.h > 0) {
+        int x, y;
+        if (!place(out.w, out.h, x, y)) {
+            resetAtlas();          // atlas full: start over (glyphs re-rasterise lazily)
+            return glyph(fi, sizeQ, bin, gi);
+        }
+        glBindTexture(GL_TEXTURE_2D, atlasTex_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, std::abs(g->bitmap.pitch));
+        glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, out.w, out.h, GL_RED, GL_UNSIGNED_BYTE, g->bitmap.buffer);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        float inv = 1.f / atlasSize_;
+        out.u0 = x * inv;
+        out.v0 = y * inv;
+        out.u1 = (x + out.w) * inv;
+        out.v1 = (y + out.h) * inv;
+    }
+    return &cache_.emplace(key, out).first->second;
+}
+
+// hhea metrics, unrounded (CTFontGetAscent / Descent / Leading)
+float TextSystem::lineHeight(Font f, float size) {
+    const FaceInfo& fi = faces_[faceFor(f, size)];
+    return fi.face->height / fi.upm * size;
+}
+
+float TextSystem::ascent(Font f, float size) {
+    const FaceInfo& fi = faces_[faceFor(f, size)];
+    return fi.face->ascender / fi.upm * size;
+}
+
+float TextSystem::measure(Font f, float size, std::string_view s) {
+    return shape(f, size, s).advance / scale_;
+}
+
+float TextSystem::draw(gfx::Renderer& r, Font f, float size, float x, float y, std::string_view s, Color c) {
+    r.setAtlas(atlasTex_);
+    const Shaped& sh = shape(f, size, s);
+    const int sizeQ = (int)std::lround(size * scale_ * 64);
+    // Core Graphics: the baseline sits on the pixel grid, x keeps 1/4 px
+    float baseline = std::round((y + ascent(f, size)) * scale_);
+    float x0 = x * scale_;
+    for (const Placed& p : sh.glyphs) {
+        float gx = x0 + p.x;
+        float ix = std::floor(gx);
+        int bin = (int)std::floor((gx - ix) * 4.f + 0.5f);
+        if (bin == 4) { ix += 1; bin = 0; }
+        const Glyph* g = glyph(p.face, sizeQ, bin, p.gi);
+        if (!g || g->w <= 0) continue;
+        float qx = ix + g->left, qy = baseline + std::round(p.y) - g->top;
+        r.glyphQuad(qx / scale_, qy / scale_, (qx + g->w) / scale_, (qy + g->h) / scale_,
+                    g->u0, g->v0, g->u1, g->v1, c);
+    }
+    return sh.advance / scale_;
+}
+
+void TextSystem::drawIn(gfx::Renderer& r, Font f, float size, const Rect& box, std::string_view s, Color c, int align) {
+    float w = (align == 0) ? 0 : measure(f, size, s);
+    float lh = lineHeight(f, size);
+    float x = box.x;
+    if (align == 1) x = box.x + (box.w - w) * 0.5f;
+    if (align == 2) x = box.right() - w;
+    draw(r, f, size, x, box.y + (box.h - lh) * 0.5f, s, c);
+}
+
+std::string TextSystem::ellipsize(Font f, float size, const std::string& s, float maxW) {
+    if (measure(f, size, s) <= maxW) return s;
+    std::string out = s;
+    while (!out.empty()) {
+        while (!out.empty() && (out.back() & 0xC0) == 0x80) out.pop_back();   // continuation bytes
+        if (!out.empty()) out.pop_back();                                       // lead / ASCII byte
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        if (measure(f, size, out + "…") <= maxW) return out + "…";
+    }
+    return "…";
+}
+
+} // namespace text

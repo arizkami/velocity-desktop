@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# SphereOS session: what the display manager (GDM, SDDM...) starts when you pick
+# "SphereOS" on the login screen (via /usr/share/wayland-sessions/sphereos.desktop).
+#
+# Until sphere-compositor exists (docs/compositor-plan.md) the compositor is
+# labwc (wlroots) when installed: sphere-shell runs as layer-shell panels, sees
+# every app's windows (wlr-foreign-toplevel: dock, menu bar with the app's own
+# menus), takes the keyboard for its prompts, and sphere-displays sets up the
+# screens (fractional scales, live changes). Without labwc it is Weston, with
+# sphere-shell as its desktop-shell client. The compositor's configuration is
+# written at every login from your settings (keyboard layouts, touchpad, cursor).
+#
+# Logs: ~/.local/state/sphereos/session.log (the previous one: session.log.old)
+# Overrides: SPHEREOS_COMPOSITOR=labwc|weston (also in ~/.config/sphereos/session.conf);
+# tests: SPHEREOS_WESTON_ARGS="--backend=headless ...", SPHEREOS_SHELL_ARGS="--screenshot ...".
+set -u
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+PREFIX="$(dirname "$HERE")"
+
+# GSettings' distribution defaults are per desktop ([org.gnome.desktop.interface:ubuntu] gives
+# Ubuntu its Yaru theme, cursor and fonts); keep them by naming the distribution after us
+distro="$(. /etc/os-release 2>/dev/null; echo "${ID:-}")"
+if [ -n "$distro" ] && grep -qs "^\[.*:$distro\]" /usr/share/glib-2.0/schemas/*.override; then
+  export XDG_CURRENT_DESKTOP="SphereOS:$distro"
+else
+  export XDG_CURRENT_DESKTOP=SphereOS
+fi
+export XDG_SESSION_DESKTOP=sphereos
+export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
+export DESKTOP_SESSION=sphereos
+# toolkits: Wayland first
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export SDL_VIDEODRIVER="wayland,x11"
+export _JAVA_AWT_WM_NONREPARENTING=1
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+# our portals.conf (xdg-desktop-portal/sphereos-portals.conf) and anything else we ship
+case ":${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:" in
+  *":$PREFIX/share:"*) ;;
+  *) export XDG_DATA_DIRS="$PREFIX/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" ;;
+esac
+
+# your overrides, e.g. SPHEREOS_SCALE=1 (Weston scales by whole numbers: 1 = 2880x1800, 2 = 1440x900)
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/sphereos/session.conf"
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && . "$CONF"
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/sphereos"
+mkdir -p "$STATE"
+[ -f "$STATE/session.log" ] && mv -f "$STATE/session.log" "$STATE/session.log.old"
+LOG="$STATE/session.log"
+exec >>"$LOG" 2>&1
+echo "[sphereos-session] $(date '+%F %T') starting (prefix $PREFIX, desktop $XDG_CURRENT_DESKTOP)"
+cd "$HOME" || true
+
+RUN="${XDG_RUNTIME_DIR:-/tmp}/sphereos"
+mkdir -p "$RUN"
+INI="$RUN/weston.ini"
+[ -f "$RUN/weston.log" ] && mv -f "$RUN/weston.log" "$RUN/weston.log.old"
+
+# ---- read the user's settings (GNOME's schemas; harmless when missing)
+# one value: strip quotes and GVariant type prefixes ("uint32 500" -> 500)
+gs() { gsettings get "$1" "$2" 2>/dev/null | awk '{print $NF}' | sed -e "s/^'//" -e "s/'$//" ; }
+layouts=""; variants=""
+src="$(gsettings get org.gnome.desktop.input-sources sources 2>/dev/null || true)"
+for id in $(printf '%s\n' "$src" | grep -o "('xkb', '[^']*')" | sed -e "s/('xkb', '//" -e "s/')//"); do
+  l="${id%%+*}"; v=""; [ "$id" != "$l" ] && v="${id#*+}"
+  layouts="${layouts:+$layouts,}$l"; variants="${variants:+$variants,}$v"
+done
+[ -n "$layouts" ] || layouts="us"
+options="$(gsettings get org.gnome.desktop.input-sources xkb-options 2>/dev/null | sed 's/^@as //' | tr -d "[]' " || true)"
+case "$layouts" in
+  *,*) case "$options" in *grp:*) ;; *) options="${options:+$options,}grp:win_space_toggle" ;; esac ;;  # Super+Space, as on GNOME
+esac
+tap="$(gs org.gnome.desktop.peripherals.touchpad tap-to-click)"; [ "$tap" = true ] || tap=false
+natural="$(gs org.gnome.desktop.peripherals.touchpad natural-scroll)"; [ "$natural" = false ] || natural=true
+cursor="$(gs org.gnome.desktop.interface cursor-theme)"; [ -n "$cursor" ] || cursor=Adwaita
+csize="$(gs org.gnome.desktop.interface cursor-size)"; [ -n "$csize" ] || csize=24
+delay="$(gs org.gnome.desktop.peripherals.keyboard delay )"; [ -n "$delay" ] || delay=500
+interval="$(gs org.gnome.desktop.peripherals.keyboard repeat-interval)"; [ -n "$interval" ] || interval=30
+case "$csize$delay$interval" in *[!0-9]*) csize=24; delay=500; interval=30 ;; esac
+rate=$(( 1000 / (interval > 0 ? interval : 30) ))
+export XCURSOR_THEME="$cursor" XCURSOR_SIZE="$csize"
+
+COMP="${SPHEREOS_COMPOSITOR:-}"
+if [ -z "$COMP" ]; then
+  if command -v labwc >/dev/null; then COMP=labwc; else COMP=weston; fi
+fi
+export SPHEREOS_COMPOSITOR="$COMP"
+# sudo -A and other askpass users get SphereOS's password prompt
+export SUDO_ASKPASS="$HERE/sphereos-askpass"
+
+# ---- other apps' windows look like SphereOS's (SPHEREOS_WINDOW_STYLE=app in session.conf: leave them be)
+# titlebars labwc draws (Qt, X11 apps...): the SphereOS labwc theme; GTK 3/4 and libadwaita apps
+# (they draw their own): the SphereOS GTK theme, traffic lights on the left. The button order is
+# GNOME's button-layout setting, given for this session only by a dconf layer under yours
+# (a layout you set yourself still wins; GNOME keeps its own).
+LABWC_THEME=SphereOS
+if [ "${SPHEREOS_WINDOW_STYLE:-sphereos}" != app ]; then
+  if [ -d "$PREFIX/share/themes/SphereOS" ]; then
+    if [ "$(gs org.gnome.desktop.interface color-scheme)" = prefer-light ]; then export GTK_THEME=SphereOS
+    else export GTK_THEME=SphereOS:dark; fi
+  fi
+  if command -v dconf >/dev/null; then
+    mkdir -p "$RUN/dconf/db.d"
+    printf "[org/gnome/desktop/wm/preferences]\nbutton-layout='close,minimize,maximize:'\n" > "$RUN/dconf/db.d/00-sphereos"
+    if dconf compile "$RUN/dconf/sphereos" "$RUN/dconf/db.d" 2>/dev/null; then
+      printf "user-db:user\nfile-db:%s\n" "$RUN/dconf/sphereos" > "$RUN/dconf/profile"
+      export DCONF_PROFILE="$RUN/dconf/profile"
+    fi
+  fi
+else
+  LABWC_THEME=
+fi
+echo "[sphereos-session] window style: GTK_THEME=${GTK_THEME:-} DCONF_PROFILE=${DCONF_PROFILE:-}"
+echo "[sphereos-session] compositor: $COMP"
+
+# ================================================================ labwc
+if [ "$COMP" = labwc ]; then
+  LAB="$RUN/labwc"
+  mkdir -p "$LAB"
+  send="$HERE/sphere-shell --send"
+  yn() { [ "$1" = true ] && echo yes || echo no; }
+  cat > "$LAB/rc.xml" <<XML
+<?xml version="1.0"?>
+<labwc_config>
+  <core>
+    <decoration>server</decoration>
+    <gap>0</gap>
+    <reuseOutputMode>yes</reuseOutputMode>
+  </core>
+  <placement><policy>cascade</policy></placement>
+  <theme>
+    <name>$LABWC_THEME</name>
+    <cornerRadius>10</cornerRadius>
+    <dropShadows>yes</dropShadows>
+    <titlebar><layout>close,iconify,max:</layout><showTitle>yes</showTitle></titlebar>
+    <font place="ActiveWindow"><name>sans</name><size>10</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>sans</name><size>10</size><weight>bold</weight></font>
+  </theme>
+  <focus><followMouse>no</followMouse><raiseOnFocus>no</raiseOnFocus></focus>
+  <snapping><range inner="10" outer="10" /><topMaximize>yes</topMaximize></snapping>
+  <windowSwitcher preview="yes" outlines="yes"><osd show="yes" /></windowSwitcher>
+  <keyboard>
+    <repeatRate>$rate</repeatRate>
+    <repeatDelay>$delay</repeatDelay>
+    <keybind key="A-Tab"><action name="NextWindow"/></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow"/></keybind>
+    <keybind key="A-F4"><action name="Close"/></keybind>
+    <keybind key="W-w"><action name="Close"/></keybind>
+    <keybind key="W-m"><action name="Iconify"/></keybind>
+    <keybind key="W-h"><action name="Iconify"/></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize"/></keybind>
+    <keybind key="W-Down"><action name="UnMaximize"/></keybind>
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left"/></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right"/></keybind>
+    <keybind key="W-f"><action name="ToggleFullscreen"/></keybind>
+    <keybind key="Super_L" onRelease="yes"><action name="Execute" command="$send launchpad"/></keybind>
+    <keybind key="F4"><action name="Execute" command="$send launchpad"/></keybind>
+    <keybind key="F3"><action name="Execute" command="$send mission-control"/></keybind>
+    <keybind key="C-Up"><action name="Execute" command="$send mission-control"/></keybind>
+    <keybind key="W-t"><action name="Execute" command="$HERE/sphere-terminal"/></keybind>
+    <keybind key="W-e"><action name="Execute" command="$HERE/sphere-files"/></keybind>
+    <keybind key="Print"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>
+    <keybind key="W-S-3"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="$send volume-up"/></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="$send volume-down"/></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="$send volume-mute"/></keybind>
+    <keybind key="XF86MonBrightnessUp"><action name="Execute" command="$send brightness-up"/></keybind>
+    <keybind key="XF86MonBrightnessDown"><action name="Execute" command="$send brightness-down"/></keybind>
+  </keyboard>
+  <mouse>
+    <default />
+    <!-- the desktop is SphereOS's: no labwc menus on it -->
+    <context name="Root">
+      <mousebind button="Left" action="Press"><action name="None"/></mousebind>
+      <mousebind button="Right" action="Press"><action name="None"/></mousebind>
+      <mousebind button="Middle" action="Press"><action name="None"/></mousebind>
+    </context>
+  </mouse>
+  <libinput>
+    <device category="touchpad">
+      <tap>$(yn "$tap")</tap>
+      <naturalScroll>$(yn "$natural")</naturalScroll>
+    </device>
+  </libinput>
+</labwc_config>
+XML
+  {
+    echo "XKB_DEFAULT_LAYOUT=$layouts"
+    [ -n "${variants//,/}" ] && echo "XKB_DEFAULT_VARIANT=$variants"
+    [ -n "$options" ] && echo "XKB_DEFAULT_OPTIONS=$options"
+    echo "XCURSOR_THEME=$cursor"
+    echo "XCURSOR_SIZE=$csize"
+    echo "XDG_CURRENT_DESKTOP=$XDG_CURRENT_DESKTOP"
+  } > "$LAB/environment"
+  echo "<openbox_menu></openbox_menu>" > "$LAB/menu.xml"
+  # labwc runs this once it is up: screens, then the shell (restarted if it crashes)
+  cat > "$LAB/autostart" <<AUTO
+"$HERE/sphere-displays" apply
+"$HERE/sphereos-shell-loop" &
+AUTO
+  echo "[sphereos-session] labwc config in $LAB"
+  # shellcheck disable=SC2086
+  exec labwc -C "$LAB" ${SPHEREOS_LABWC_ARGS:-}
+fi
+
+# ================================================================ Weston
+SHELL_BIN="$HERE/sphereos-shell-start"
+{
+  echo "[core]"
+  echo "idle-time=900"
+  echo "require-input=false"
+  for lib in /usr/lib/*/libweston-*/xwayland.so /usr/lib/libweston-*/xwayland.so; do
+    [ -e "$lib" ] && { echo "xwayland=true"; break; }
+  done
+  echo
+  echo "[shell]"
+  echo "client=$SHELL_BIN ${SPHEREOS_SHELL_ARGS:-}"
+  echo "panel-position=top"
+  echo "locking=false"
+  echo "animation=zoom"
+  echo "close-animation=fade"
+  echo "startup-animation=fade"
+  echo "focus-animation=none"
+  echo "cursor-theme=$cursor"
+  echo "cursor-size=$csize"
+  echo
+  echo "[input-method]"
+  echo "path="            # no on-screen keyboard (weston-keyboard)
+  echo
+  echo "[keyboard]"
+  echo "keymap_layout=$layouts"
+  [ -n "${variants//,/}" ] && echo "keymap_variant=$variants"
+  [ -n "$options" ] && echo "keymap_options=$options"
+  echo "repeat-rate=$rate"
+  echo "repeat-delay=$delay"
+  echo
+  echo "[libinput]"
+  echo "enable-tap=$tap"
+  echo "natural-scroll=$natural"
+  # displays: System Settings > Displays saves ~/.config/sphereos/displays.conf
+  # ("eDP-1 mode=1920x1200@60 modeline=... scale=1 transform=normal"); otherwise
+  # HiDPI by whole numbers, 2x from 2560 px wide (e.g. 2880x1800 -> 1440x900)
+  DCONF="${XDG_CONFIG_HOME:-$HOME/.config}/sphereos/displays.conf"
+  for d in /sys/class/drm/card*-*; do
+    [ -r "$d/status" ] && [ "$(cat "$d/status")" = connected ] || continue
+    name="${d##*/}"; name="${name#card*-}"
+    w="$(head -1 "$d/modes" 2>/dev/null | cut -dx -f1)"
+    mode=""; modeline=""; scale=""; transform=""
+    if [ -r "$DCONF" ]; then
+      line="$(grep -m1 "^$name " "$DCONF" || true)"
+      for kv in $line; do
+        case "$kv" in
+          mode=*) mode="${kv#mode=}" ;;
+          modeline=*) modeline="${kv#modeline=}"; modeline="${modeline//,/ }" ;;
+          scale=*) scale="${kv#scale=}" ;;
+          transform=*) transform="${kv#transform=}" ;;
+        esac
+      done
+    fi
+    case "$scale" in ''|*[!0-9]*) scale="" ;; esac
+    [ -z "$scale" ] && [ -n "${SPHEREOS_SCALE:-}" ] && scale="$SPHEREOS_SCALE"
+    if [ -z "$scale" ]; then scale=1; [ "${w:-0}" -ge 2560 ] && scale=2; fi
+    echo
+    echo "[output]"
+    echo "name=$name"
+    if [ -n "$modeline" ]; then echo "mode=$modeline"; elif [ -n "$mode" ]; then echo "mode=$mode"; fi
+    echo "scale=$scale"
+    [ -n "$transform" ] && echo "transform=$transform"
+  done
+} > "$INI"
+echo "[sphereos-session] weston.ini:"; sed 's/^/    /' "$INI"
+
+# shellcheck disable=SC2086
+exec weston --shell=desktop --config="$INI" --log="$RUN/weston.log" ${SPHEREOS_WESTON_ARGS:-}
