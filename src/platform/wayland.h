@@ -24,6 +24,7 @@ struct zwlr_layer_shell_v1; struct zwlr_layer_surface_v1;
 struct xdg_activation_v1; struct ext_background_effect_manager_v1; struct ext_background_effect_surface_v1;
 struct xkb_context; struct xkb_keymap; struct xkb_state;
 struct zwlr_foreign_toplevel_manager_v1; struct zwlr_foreign_toplevel_handle_v1;
+struct wl_data_device_manager; struct wl_data_device; struct wl_data_offer; struct wl_data_source;
 
 namespace platform {
 
@@ -37,6 +38,7 @@ struct InputEvent {
     float scroll = 0;
     uint32_t keysym = 0;
     uint32_t utf32 = 0;
+    uint32_t latin = 0;          // the key's symbol in the first layout (Ctrl+C on a Thai layout is still C)
     bool ctrl = false, alt = false, shift = false, super = false;
 };
 
@@ -221,6 +223,20 @@ public:
     wl_display* display() const { return display_; }
     xdg_activation_v1* activation() const { return activation_; }
 
+    // ---- the clipboard (wl_data_device; clipboard.cpp)
+    bool hasClipboard() const { return dataDevice_ != nullptr; }
+    // ours from now on (needs a recent input event: the latest one's serial is used)
+    void setClipboard(const std::string& text);
+    // what is on it as text; `done` runs later, with "" if there is nothing
+    void readClipboard(std::function<void(std::string)> done);
+    // protocol callbacks
+    void dataOffer(wl_data_offer* o);
+    void offerMime(wl_data_offer* o, const char* mime);
+    void selection(wl_data_offer* o);
+    void dropOffer(wl_data_offer* o);
+    void sourceSend(wl_data_source* s, const char* mime, int fd);
+    void sourceCancelled(wl_data_source* s);
+
 private:
     friend class Surface;
     Surface* find(wl_surface* s) const;
@@ -263,6 +279,14 @@ private:
 
     zwlr_foreign_toplevel_manager_v1* ftMgr_ = nullptr;
     void bindForeignToplevels(wl_registry* r, uint32_t name, uint32_t ver);
+
+    wl_data_device_manager* dataMgr_ = nullptr;
+    wl_data_device* dataDevice_ = nullptr;
+    wl_data_offer* selectionOffer_ = nullptr;
+    std::vector<std::pair<wl_data_offer*, std::vector<std::string>>> offers_;
+    wl_data_source* source_ = nullptr;
+    std::string clipText_;
+    void makeDataDevice();
   public:
     struct FtHandle { zwlr_foreign_toplevel_handle_v1* h; ForeignToplevel t; bool fresh = true; };
   private:

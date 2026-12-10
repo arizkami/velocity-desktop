@@ -1,8 +1,8 @@
 build/
 *.log
 # personal-use icon themes and downloaded wallpapers: never distribute
-icons/
-wallpapers/
+/icons/
+/wallpapers/
 
 build-release/
 # fonts fetched by scripts/get-fonts.sh (Google Fonts, OFL)

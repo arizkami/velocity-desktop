@@ -85,6 +85,7 @@ bool TextSystem::openFace(FaceInfo& fi, const std::string& path, int idx, int we
     }
     fi.path = path;
     fi.upm = fi.face->units_per_EM ? fi.face->units_per_EM : 1000;
+    fi.color = FT_HAS_COLOR(fi.face);
     if (hb_blob_t* blob = hb_blob_create_from_file_or_fail(path.c_str())) {
         hb_face_t* hf = hb_face_create(blob, idx);
         fi.hb = hb_font_create(hf);
@@ -122,6 +123,18 @@ bool TextSystem::openFace(FaceInfo& fi, const std::string& path, int idx, int we
 // Like CoreText's cascade list: SphereOS's own (Google Sans, Noto Sans CJK) first; else ask fontconfig
 // for the fonts it would use for this character (the user's fonts.conf rules apply) and take the first
 // that really has it.
+int TextSystem::emojiFace() {
+    if (emojiFace_ != -3) return emojiFace_;
+    emojiFace_ = -1;
+    int idx = 0;
+    std::string path = findFont("Noto Color Emoji,Apple Color Emoji,Twemoji,Twitter Color Emoji,emoji", FC_WEIGHT_REGULAR, idx);
+    if (!path.empty()) {
+        int n = openCached(path.c_str(), idx, FC_WEIGHT_REGULAR, "emoji", 0x1F600);
+        if (n >= 0 && faces_[n].color) emojiFace_ = n;
+    }
+    return emojiFace_;
+}
+
 int TextSystem::fallbackFace(uint32_t cp, int weight) {
     uint64_t key = (uint64_t)cp << 16 | (uint32_t)weight;
     if (auto it = fallbackFor_.find(key); it != fallbackFor_.end()) return it->second;
@@ -242,7 +255,7 @@ bool TextSystem::init(float scale) {
     const char* fallback = "Google Sans,Noto Sans,DejaVu Sans,Noto Sans Symbols,Noto Sans Thai,sans-serif";
     struct { const char* fam; int weight; } spec[kSlots] = {
         {ui, FC_WEIGHT_REGULAR}, {ui, FC_WEIGHT_MEDIUM}, {ui, FC_WEIGHT_DEMIBOLD},
-        {ui, FC_WEIGHT_BOLD}, {display, FC_WEIGHT_DEMIBOLD}, {mono, FC_WEIGHT_REGULAR},
+        {ui, FC_WEIGHT_BOLD}, {display, FC_WEIGHT_DEMIBOLD}, {mono, FC_WEIGHT_REGULAR}, {mono, FC_WEIGHT_BOLD},
         {fallback, FC_WEIGHT_REGULAR},
         {display, FC_WEIGHT_REGULAR}, {display, FC_WEIGHT_MEDIUM}, {display, FC_WEIGHT_DEMIBOLD},
         {display, FC_WEIGHT_BOLD}};
@@ -300,6 +313,85 @@ void TextSystem::setScale(float s) {
     scale_ = s;
     shaped_.clear();
     resetAtlas();
+    clearColorGlyphs();
+}
+
+void TextSystem::clearColorGlyphs() {
+    for (auto& [k, g] : colorCache_)
+        if (g.tex) glDeleteTextures(1, &g.tex);
+    colorCache_.clear();
+}
+
+// Emoji: the font's colour bitmap (Noto Color Emoji has one 109 px strike; COLR fonts render to colour
+// too), area-averaged down to the size asked for on the CPU (sharp, no GPU minification shimmer),
+// premultiplied RGBA in a texture of its own drawn with Renderer::image.
+const TextSystem::ColorGlyph* TextSystem::colorGlyph(int fi, int sizeQ, uint32_t gi) {
+    uint64_t key = ((uint64_t)fi << 56) | ((uint64_t)sizeQ << 24) | (gi & 0xFFFFFF);
+    if (auto it = colorCache_.find(key); it != colorCache_.end()) return it->second.tex ? &it->second : nullptr;
+    ColorGlyph& out = colorCache_[key];
+    FaceInfo& face = faces_[fi];
+    const float want = sizeQ / 64.f;   // px per em
+    float strike = want;
+    if (FT_HAS_FIXED_SIZES(face.face) && !FT_IS_SCALABLE(face.face)) {
+        // the smallest strike at least as big, else the biggest
+        int best = 0;
+        for (int i = 0; i < face.face->num_fixed_sizes; i++) {
+            float p = face.face->available_sizes[i].y_ppem / 64.f, b = face.face->available_sizes[best].y_ppem / 64.f;
+            if ((p >= want && (b < want || p < b)) || (b < want && p > b)) best = i;
+        }
+        if (FT_Select_Size(face.face, best)) return nullptr;
+        face.sizeQ = -1;
+        strike = face.face->available_sizes[best].y_ppem / 64.f;
+    } else {
+        setSize(face, sizeQ);
+    }
+    if (FT_Load_Glyph(face.face, gi, FT_LOAD_COLOR)) return nullptr;
+    FT_GlyphSlot g = face.face->glyph;
+    if (g->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(g, FT_RENDER_MODE_NORMAL)) return nullptr;
+    const FT_Bitmap& bm = g->bitmap;
+    if (bm.pixel_mode != FT_PIXEL_MODE_BGRA || !bm.width || !bm.rows) return nullptr;
+    const float s = want / std::max(1.f, strike);
+    const int sw = (int)bm.width, sh = (int)bm.rows;
+    const int dw = std::max(1, (int)std::lround(sw * s)), dh = std::max(1, (int)std::lround(sh * s));
+    const float fx = (float)sw / dw, fy = (float)sh / dh;
+    // area average: each output pixel is the mean of the source area it covers
+    std::vector<unsigned char> px((size_t)dw * dh * 4);
+    for (int y = 0; y < dh; y++) {
+        float y0 = y * fy, y1 = y0 + fy;
+        for (int x = 0; x < dw; x++) {
+            float x0 = x * fx, x1 = x0 + fx;
+            float acc[4] = {0, 0, 0, 0}, wsum = 0;
+            for (int sy = (int)y0; sy < std::min(sh, (int)std::ceil(y1)); sy++) {
+                float wy = std::min(y1, sy + 1.f) - std::max(y0, (float)sy);
+                const unsigned char* row = bm.buffer + (ptrdiff_t)sy * bm.pitch;
+                for (int sx = (int)x0; sx < std::min(sw, (int)std::ceil(x1)); sx++) {
+                    float w = wy * (std::min(x1, sx + 1.f) - std::max(x0, (float)sx));
+                    const unsigned char* p = row + sx * 4;   // B G R A, premultiplied
+                    acc[0] += p[2] * w;
+                    acc[1] += p[1] * w;
+                    acc[2] += p[0] * w;
+                    acc[3] += p[3] * w;
+                    wsum += w;
+                }
+            }
+            // rows bottom-up: the image shader samples with a flipped v
+            unsigned char* d = &px[((size_t)(dh - 1 - y) * dw + x) * 4];
+            for (int k = 0; k < 4; k++) d[k] = (unsigned char)std::clamp(std::lround(acc[k] / std::max(wsum, 1e-6f)), 0L, 255L);
+        }
+    }
+    glGenTextures(1, &out.tex);
+    glBindTexture(GL_TEXTURE_2D, out.tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, dw, dh, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    out.w = dw;
+    out.h = dh;
+    out.left = (int)std::lround(g->bitmap_left * s);
+    out.top = (int)std::lround(g->bitmap_top * s);
+    return &out;
 }
 
 void TextSystem::setSize(FaceInfo& fi, int sizeQ) {
@@ -357,7 +449,7 @@ const TextSystem::Shaped& TextSystem::shape(Font f, float size, std::string_view
     Shaped out;
     const int primary = faceFor(f, size);
     const int weight = f == Medium ? FC_WEIGHT_MEDIUM : f == Semibold || f == Display ? FC_WEIGHT_DEMIBOLD
-                     : f == Bold ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR;
+                     : f == Bold || f == MonoBold ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR;
     const int sizeQ = (int)std::lround(size * scale_ * 64);
     float pen = 0;
     // split into runs by the face that covers each character
@@ -369,13 +461,24 @@ const TextSystem::Shaped& TextSystem::shape(Font f, float size, std::string_view
             size_t at = i;
             uint32_t cp = nextCodepoint(s, i);
             int fc = primary;
-            if (cp >= 0x80 && !FT_Get_Char_Index(faces_[primary].face, cp)) {
+            size_t peek = i;
+            // emoji: the colour font first (fontconfig may rank a black-and-white symbol font higher for
+            // 👍 or the flag letters); other characters only with emoji presentation asked for (❤️, 1️⃣)
+            bool emoji = cp >= 0x1F000 && cp <= 0x1FAFF;
+            if (emoji || (i < s.size() && nextCodepoint(s, peek) == 0xFE0F)) {
+                int ef = emojiFace();
+                if (ef >= 0 && FT_Get_Char_Index(faces_[ef].face, cp)) fc = ef;
+            }
+            if (fc == primary && cp >= 0x80 && !FT_Get_Char_Index(faces_[primary].face, cp)) {
                 if (int fb = fallbackFace(cp, weight); fb >= 0) fc = fb;
                 else if (faces_[kFallback].face && FT_Get_Char_Index(faces_[kFallback].face, cp)) fc = kFallback;
             }
             // combining marks stay with the run they belong to
             // (Thai: only the vowels / tone marks above and below; เ แ โ ใ ไ are letters of their own)
             bool mark = (cp >= 0x300 && cp < 0x370) || cp == 0xE31 || (cp >= 0xE34 && cp <= 0xE3A) || (cp >= 0xE47 && cp <= 0xE4E);
+            // emoji sequences too (ZWJ families, skin tones, VS16, keycaps, flag tags): the emoji font joins them
+            mark = mark || cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E || cp == 0x20E3 || (cp >= 0x1F3FB && cp <= 0x1F3FF) ||
+                   (cp >= 0xE0020 && cp <= 0xE007F);
             if (runFace < 0) runFace = fc;
             else if (fc != runFace && !mark) { i = at; break; }
         }
@@ -389,7 +492,7 @@ const TextSystem::Shaped& TextSystem::shape(Font f, float size, std::string_view
             {HB_TAG('l', 'i', 'g', 'a'), 0, 0, (unsigned)-1},
             {HB_TAG('c', 'a', 'l', 't'), 0, 0, (unsigned)-1},
             {HB_TAG('d', 'l', 'i', 'g'), 0, 0, (unsigned)-1}};
-        if (f == Mono) hb_shape(fi.hb, buf_, monoFeatures, 3);
+        if ((f == Mono || f == MonoBold) && !fi.color) hb_shape(fi.hb, buf_, monoFeatures, 3);   // emoji sequences need liga
         else hb_shape(fi.hb, buf_, nullptr, 0);
         unsigned n = 0;
         hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buf_, &n);
@@ -468,6 +571,17 @@ float TextSystem::draw(gfx::Renderer& r, Font f, float size, float x, float y, s
         float ix = std::floor(gx);
         int bin = (int)std::floor((gx - ix) * 4.f + 0.5f);
         if (bin == 4) { ix += 1; bin = 0; }
+        if (faces_[p.face].color) {
+            if (const ColorGlyph* cg = colorGlyph(p.face, sizeQ, p.gi)) {
+                float qx = std::round(gx) + cg->left, qy = baseline + std::round(p.y) - cg->top;
+                // colour glyphs keep their colours; only the text's opacity applies
+                float op = r.opacity();
+                if (c.a < 1) r.setOpacity(op * c.a);
+                r.image({qx / scale_, qy / scale_, cg->w / scale_, cg->h / scale_}, cg->tex, 0);
+                if (c.a < 1) r.setOpacity(op);
+            }
+            continue;
+        }
         const Glyph* g = glyph(p.face, sizeQ, bin, p.gi);
         if (!g || g->w <= 0) continue;
         float qx = ix + g->left, qy = baseline + std::round(p.y) - g->top;

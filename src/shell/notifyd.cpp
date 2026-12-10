@@ -119,7 +119,7 @@ void Shell::notificationCall(GDBusConnection* bus, const char* method, GVariant*
         std::string title = *summary ? summary : app, text = plain(body);
         if (*summary && *app && text.empty()) { text = summary; title = app; }
         guint32 id = replaces ? replaces : ++noteSeq_;
-        notify(title, text, 8, file);
+        notify(title, text, 8, file, *app ? app : "");
         noteId_ = id;
         g_variant_unref(actions);
         g_variant_unref(hints);

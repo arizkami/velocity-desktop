@@ -57,6 +57,8 @@ static void usage() {
            "  --askpass [PROMPT]   ask for a password in the running shell, print it (SUDO_ASKPASS)\n"
            "  --pick-screen        ask which screen to share (xdg-desktop-portal-wlr's chooser: sources\n"
            "                       on stdin, the pick on stdout)\n"
+           "  --ask-access --app ID --title T [--subtitle S] [--body B] [--grant L] [--deny L] [--icon I]\n"
+           "                       ask the user to allow something (prints allow / deny; exit 0 / 1)\n"
            "  --script \"CMDS\"      scripted input, ';'-separated:\n"
            "                       move X Y | click X Y | dblclick X Y | rclick X Y | wait N |\n"
            "                       scroll X Y DY | type TEXT | key KEYSYM\n");
@@ -85,6 +87,7 @@ int Shell::run(int argc, char** argv) {
             return 0;
         }
         else if (!strcmp(argv[i], "--pick-screen")) return pickScreenClient();   // screen sharing chooser
+        else if (!strcmp(argv[i], "--ask-access")) return askAccessClient(argc, argv, i);   // the portal's Access dialog
         else if (!strcmp(argv[i], "--askpass")) {   // SUDO_ASKPASS / SSH_ASKPASS: prompt in the running shell
             std::string prompt;
             for (int k = i + 1; k < argc; k++) prompt += (prompt.empty() ? "" : " ") + std::string(argv[k]);
@@ -146,7 +149,14 @@ int Shell::run(int argc, char** argv) {
     if (script.empty() || getenv("SPHERE_NOTIFY_SERVER")) {
         startNotificationServer();
         appMenus_.startRegistrar();   // Qt / KDE / Electron menus (com.canonical.dbusmenu)
+        tray_.start();                // tray icons (StatusNotifierItem)
         startPolkitAgent();   // only where no other agent serves this session (not under GNOME)
+    }
+    if (!getenv("SPHERE_NO_DISKS")) startDiskWatch();   // plugged-in disks ask before they open
+    if (const char* t = getenv("SPHERE_TEST_DISK")) {   // tests: a disk asking to connect ("Name|Drive")
+        std::string n = t;
+        size_t bar = n.find('|');
+        pushAsk(diskAsk(n.substr(0, bar), bar == std::string::npos ? "" : n.substr(bar + 1)));
     }
     if (const char* t = getenv("SPHERE_TEST_AUTH"))   // tests: show the password prompt
         showAuth({true, "SphereOS wants to make changes.", t, sysinfo::username(), "", "", ""});
@@ -289,8 +299,8 @@ bool Shell::overlayNeeded() const {
     return menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ccAppear_ > 0 || lpOpen_ || lpAppear_ > 0 ||
            spOpen_ || spAppear_.value() > 0.001f ||
            ncOpen_ || ncAppear_ > 0 || alert_.open || alertAppear_ > 0 || auth_.open || authAppear_ > 0 ||
-           share_.open || shareAppear_ > 0 || mcOpen_ || mcAppear_ > 0 ||
-           (now() - noteTime_ >= 0 && now() - noteTime_ <= 4.0f) || now() - flashTime_ < 0.3f * sphere::motion::slow();
+           share_.open || shareAppear_ > 0 || !asks_.empty() || askAppear_ > 0 || mcOpen_ || mcAppear_ > 0 ||
+           noteShowing() || now() - flashTime_ < 0.3f * sphere::motion::slow();
 }
 
 // Creates / removes the fullscreen overlay layer surface on demand (only
@@ -307,10 +317,10 @@ void Shell::updateOverlay() {
         c.exclusive = -1;
         c.width = c.height = 0;
         c.ns = "sphere-popups";
-        c.keyboard = lpOpen_ || spOpen_ || alert_.open || auth_.open || share_.open || mcOpen_ ? 1 : 0;   // typing / Esc / Return
+        c.keyboard = lpOpen_ || spOpen_ || alert_.open || auth_.open || share_.open || !asks_.empty() || mcOpen_ ? 1 : 0;   // typing / Esc / Return
         attach(POverlay, dpy_.create(c));
     } else if (need && o.surf) {
-        o.surf->setKeyboardInteractivity(lpOpen_ || spOpen_ || alert_.open || auth_.open || share_.open || mcOpen_ ? 1 : 0);
+        o.surf->setKeyboardInteractivity(lpOpen_ || spOpen_ || alert_.open || auth_.open || share_.open || !asks_.empty() || mcOpen_ ? 1 : 0);
     } else if (!need && o.surf) {
         dpy_.destroy(o.surf);
         o.surf = nullptr;
@@ -386,6 +396,7 @@ void Shell::renderPart(Part p) {
             drawAlert();
             drawAuth();
             drawSharePicker();
+            drawAccess();
         }
     } else {
         switch (p) {
@@ -426,6 +437,7 @@ void Shell::renderPart(Part p) {
             drawAlert();
             drawAuth();
             drawSharePicker();
+            drawAccess();
             break;
         default: break;
         }
@@ -454,7 +466,7 @@ void Shell::renderPart(Part p) {
             z.h += lift;
             v.surf->setInputRegion({z.offset(-v.rect.x, -v.rect.y)});
         } else if (p == POverlay) {
-            if (menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ncOpen_ || alert_.open || auth_.open || share_.open || spOpen_)
+            if (menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ncOpen_ || alert_.open || auth_.open || share_.open || !asks_.empty() || spOpen_)
                 v.surf->setInputRegionAll();
             else if (lpOpen_ || mcOpen_) {
                 // everything but the Dock, which stays clickable under Launchpad
@@ -520,11 +532,18 @@ void Shell::sendDockIconRects() {
         bool alive = std::any_of(dpy_.toplevels().begin(), dpy_.toplevels().end(), [&](auto& t) { return t.id == it->first; });
         it = alive ? std::next(it) : iconRectsSent_.erase(it);
     }
+    const bool toApp = settings_.flag("dock.minimizeToApp");
     for (auto& t : dpy_.toplevels()) {
-        auto it = dockIcons_.find(t.appId);
-        if (it == dockIcons_.end() && t.appId.rfind("org.sphere.", 0) == 0) it = dockIcons_.find(t.appId.substr(11));
-        if (it == dockIcons_.end()) continue;
-        Rect r = it->second;
+        Rect r;
+        auto tile = minTiles_.find(t.id);
+        if (!toApp && t.minimized && tile != minTiles_.end()) r = tile->second;   // restores out of its tile
+        else if (!toApp && !t.minimized && nextMinTile_.w > 0) r = nextMinTile_;  // minimises into a new one
+        else {
+            auto it = dockIcons_.find(t.appId);
+            if (it == dockIcons_.end() && t.appId.rfind("org.sphere.", 0) == 0) it = dockIcons_.find(t.appId.substr(11));
+            if (it == dockIcons_.end()) continue;
+            r = it->second;
+        }
         auto sent = iconRectsSent_.find(t.id);
         if (sent != iconRectsSent_.end() && std::fabs(sent->second.x - r.x) < 0.5f && std::fabs(sent->second.y - r.y) < 0.5f &&
             std::fabs(sent->second.w - r.w) < 0.5f)
@@ -544,7 +563,64 @@ const platform::ForeignToplevel* Shell::activeForeign() const {
     return nullptr;
 }
 
+// ------------------------------------------------ minimised windows' tiles
+// The compositor's pictures: $XDG_RUNTIME_DIR/sphere-compositor-<socket>.minimized/<seq>-<app id>.png,
+// written just before the window's minimised state is sent (so the newest unclaimed one for the app).
+static std::string minimizedDir() {
+    const char* rt = getenv("XDG_RUNTIME_DIR");
+    const char* wd = getenv("WAYLAND_DISPLAY");
+    std::string w = wd && *wd ? wd : "wayland-0";
+    if (size_t p = w.rfind('/'); p != std::string::npos) w = w.substr(p + 1);
+    return std::string(rt && *rt ? rt : "/tmp") + "/sphere-compositor-" + w + ".minimized";
+}
+
+std::string Shell::claimMinPicture(const std::string& app) {
+    std::string tail = app;
+    for (char& c : tail)   // as the compositor names it
+        if (!isalnum((unsigned char)c) && c != '.' && c != '-' && c != '_') c = '_';
+    tail = "-" + tail + ".png";
+    std::error_code ec;
+    std::string best;
+    long bestSeq = -1;
+    for (auto& e : std::filesystem::directory_iterator(minimizedDir(), ec)) {
+        std::string name = e.path().filename().string();
+        if (name.size() <= tail.size() || name.compare(name.size() - tail.size(), tail.size(), tail) != 0) continue;
+        std::string path = e.path().string();
+        if (std::any_of(minWins_.begin(), minWins_.end(), [&](const MinWin& m) { return m.pic == path; })) continue;
+        long seq = atol(name.c_str());
+        if (seq > bestSeq) { bestSeq = seq; best = path; }
+    }
+    return best;
+}
+
+void Shell::dropMinPicture(const std::string& path) {
+    if (path.empty()) return;
+    for (auto& v : views_)
+        if (v.r) v.r->dropImage(path);
+    unlink(path.c_str());
+}
+
+void Shell::syncMinimized() {
+    const auto& tl = dpy_.toplevels();
+    for (auto it = minWins_.begin(); it != minWins_.end();) {   // restored or closed
+        uint32_t id = it->id;
+        if (std::any_of(tl.begin(), tl.end(), [&](auto& t) { return t.id == id && t.minimized; })) { ++it; continue; }
+        dropMinPicture(it->pic);
+        minTiles_.erase(id);
+        it = minWins_.erase(it);
+    }
+    for (auto& t : tl) {
+        if (!t.minimized || std::any_of(minWins_.begin(), minWins_.end(), [&](auto& m) { return m.id == t.id; })) continue;
+        MinWin m;
+        m.id = t.id;
+        m.app = t.appId;
+        m.pic = claimMinPicture(t.appId);
+        minWins_.push_back(m);
+    }
+}
+
 void Shell::toplevelsChanged() {
+    syncMinimized();
     uint32_t act = 0;
     std::string app;
     bool sphereActive = false;
@@ -680,6 +756,23 @@ void Shell::drawMenuBar() {
         b.add(ic);
         root.add(b);
     };
+    // other apps' tray icons, monochrome in the bar's ink as macOS's menu bar extras (left of the system's)
+    for (const auto& ti : tray_.items()) {
+        std::string id = "status:tray:" + ti.key;
+        ui::Node& b = L.box().row().h(kMenuBarH).pad(7, 0).center().hit(id);
+        bool topen = id == dockMenuFor_;
+        b.onPaint([this, topen, openBg](const Rect& f) { if (topen) R().rect(f.inset(0, 2), 4, openBg); });
+        ui::Node& ic = L.box().size(16, 16);
+        std::string key = ti.key;
+        bool att = ti.attention;
+        ic.onPaint([this, key, ink, dark, att](const Rect& f) {
+            softShadow(dark, [&](float dx, float dy, Color sc) { tray_.drawIcon(R(), key, f.offset(dx, dy), sc); });
+            tray_.drawIcon(R(), key, f, ink);
+            if (att) R().rect({f.right() - 4, f.y - 1, 6, 6}, 3, Color::rgb(255, 149, 0));   // needs attention
+        });
+        b.add(ic);
+        root.add(b);
+    }
     // screen sharing: a purple capsule, as macOS shows a screen being recorded
     if (sharing_.active) {
         ui::Node& b = L.box().row().h(kMenuBarH).pad(6, 0).center().hit("status:share");
@@ -880,8 +973,8 @@ void Shell::drawDock() {
     const bool magnify = settings_.flag("dock.magnify"), indicators = settings_.flag("dock.indicators");
 
     // ---- slots, in macOS order: pinned | running but not pinned | Downloads, Trash
-    struct Slot { std::string id; int kind; int pin = -1; std::string app; };
-    enum { KPin, KRun, KSep, KDownloads, KTrash, KForeign };
+    struct Slot { std::string id; int kind; int pin = -1; std::string app; uint32_t win = 0; };
+    enum { KPin, KRun, KSep, KDownloads, KTrash, KForeign, KMin };
     std::vector<Slot> slots;
     for (int i = 0; i < (int)dock_.size(); i++) slots.push_back({"dock:" + std::to_string(i), KPin, i});
     bool sepRun = false;
@@ -899,7 +992,11 @@ void Shell::drawDock() {
     }
     slots.push_back({"dock:sep1", KSep});
     slots.push_back({"dock:downloads", KDownloads});
+    if (!settings_.flag("dock.minimizeToApp"))   // macOS: minimised windows sit by the Trash
+        for (const MinWin& m : minWins_) slots.push_back({"dock:min:" + std::to_string(m.id), KMin, -1, m.app, m.id});
     slots.push_back({"dock:trash", KTrash});
+    for (auto it = minTiles_.begin(); it != minTiles_.end();)   // re-measured below
+        it = std::any_of(slots.begin(), slots.end(), [&](auto& s) { return s.win == it->first; }) ? std::next(it) : minTiles_.erase(it);
 
     // ---- magnification against the un-magnified layout
     float total = padX * 2;
@@ -982,9 +1079,14 @@ void Shell::drawDock() {
         case KForeign: label = appMenus_.info(sl.app).name; running = true; break;
         case KDownloads: label = "Downloads"; break;
         case KTrash: label = "Trash"; break;
+        case KMin:
+            for (auto& t : dpy_.toplevels())
+                if (t.id == sl.win) label = t.title;
+            if (label.empty()) label = appMenus_.info(sl.app).name;
+            break;
         }
         dockLabels_[sl.id] = label;
-        icon.onPaint([this, sl, running, padBot, indicators](const Rect& f0) {
+        icon.onPaint([this, sl, running, padBot, indicators, tile, slot](const Rect& f0) {
             gfx::Renderer& r = R();
             Rect f = f0;
             {   // genie target for this app's windows (surface-local)
@@ -1041,10 +1143,40 @@ void Shell::drawDock() {
                     symbol(f.inset(f.w * 0.34f).offset(0, f.h * 0.06f), "arrow.down.circle.fill", Color::white(0.9f), 114);
                 }
                 break;
-            case KTrash:
+            case KTrash: {
                 if (gfx::Texture t = themeIcon(trashFull_ ? "trashfull@2x" : "trashempty@2x")) r.image(f.inset(-f.w * 0.06f), t.id, 0);
                 else symbol(f.inset(f.w * 0.12f), "trash", Color::white(0.85f), 10);
+                // a newly minimised window's tile opens just left of the Trash (the dock grows by a slot)
+                float cx = f0.cx() - slot / 2;
+                nextMinTile_ = Rect{cx - tile / 2 - r.originX(), f0.bottom() - tile - r.originY(), tile, tile};
                 break;
+            }
+            case KMin: {
+                minTiles_[sl.win] = Rect{f0.x - r.originX(), f0.y - r.originY(), f0.w, f0.h};
+                // its app's icon, small at the bottom right (the whole tile without a picture)
+                auto drawApp = [&](const Rect& b) {
+                    std::string app = sl.app;
+                    if (app.rfind("org.sphere.", 0) == 0) app = app.substr(11);
+                    if (const AppDesc* d = findApp(app)) appIcon(b, d->procIcon, d->iconFile);
+                    else appIcon(b, 8, appMenus_.info(sl.app).icon);
+                };
+                std::string pic;
+                for (auto& m : minWins_)
+                    if (m.id == sl.win) pic = m.pic;
+                gfx::Texture t = pic.empty() ? gfx::Texture{} : r.loadImage(pic);
+                if (t && t.w > 0 && t.h > 0) {
+                    Rect box = f.inset(f.w * 0.02f);
+                    float k = std::min(box.w / t.w, box.h / t.h);
+                    Rect p{box.cx() - t.w * k / 2, box.cy() - t.h * k / 2, t.w * k, t.h * k};
+                    r.shadow(p.offset(0, f.h * 0.03f), f.w * 0.06f, f.w * 0.08f, Color::black(0.35f));
+                    r.image(p, t.id, 0);
+                    float b = f.w * 0.42f;
+                    drawApp({f.right() - b * 0.92f, f.bottom() - b * 0.92f, b, b});
+                } else {
+                    drawApp(f);
+                }
+                break;
+            }
             }
             if (pressed) r.rect(f.inset(f.w * 0.06f), f.w * 0.2f, Color::black(0.35f));
             if (running && indicators)
@@ -1115,6 +1247,12 @@ void Shell::dockClick(const std::string& h) {
     if (h == "dock:trash") { startApp("files", "trash"); return; }
     if (h.rfind("dock:run:", 0) == 0) { activateApp(h.substr(9)); return; }
     if (h.rfind("dock:fapp:", 0) == 0) { activateForeignApp(h.substr(10)); return; }
+    if (h.rfind("dock:min:", 0) == 0) {   // back out of its tile
+        uint32_t id = (uint32_t)strtoul(h.c_str() + 9, nullptr, 10);
+        dpy_.toplevelSetMinimized(id, false);
+        dpy_.toplevelActivate(id);
+        return;
+    }
     if (h.size() > 5 && isdigit((unsigned char)h[5])) {
         const DockItem& it = dock_[std::stoi(h.substr(5))];
         if (std::string(it.file) == "Launchpad") {
@@ -1188,6 +1326,11 @@ void Shell::openDockMenu(const std::string& h) {
                 if (t.appId == app) ids.push_back(t.id);
             for (uint32_t id : ids) dpy_.toplevelClose(id);
         });
+    } else if (h.rfind("dock:min:", 0) == 0) {
+        uint32_t id = (uint32_t)strtoul(h.c_str() + 9, nullptr, 10);
+        add("Show Window", [this, h] { dockClick(h); });
+        sep();
+        add("Close Window", [this, id] { dpy_.toplevelClose(id); });
     } else if (h == "dock:downloads") {
         add("Open in Files", [this] { startApp("files", "downloads"); });
     } else if (h == "dock:trash") {
@@ -1550,9 +1693,14 @@ void Shell::setSlider(int idx, float x) {
 }
 
 // ======================================================== notifications
-void Shell::notify(const std::string& title, const std::string& body, int icon, const std::string& file) {
-    history_.push_back({title, body, file, icon, time(nullptr)});   // Notification Center keeps them
-    if (history_.size() > 30) history_.erase(history_.begin());
+void Shell::notify(const std::string& title, const std::string& body, int icon, const std::string& file,
+                   const std::string& app) {
+    Note n{title, body, file, icon, time(nullptr), ++noteUid_, app};
+    history_.push_back(n);   // Notification Center keeps them
+    if (history_.size() > 50) {
+        ncMore_.erase(history_.front().id);
+        history_.erase(history_.begin());
+    }
     if (doNotDisturb()) return;
     noteTitle_ = title;
     noteBody_ = body;
@@ -1560,9 +1708,19 @@ void Shell::notify(const std::string& title, const std::string& body, int icon, 
     noteFile_ = file;
     noteOpen_.clear();
     noteTime_ = now();
+    noteExpanded_ = noteClosing_ = false;
+    noteExpTw_.snap(0);
     redrawAll();
 }
 
+bool Shell::noteShowing() const {
+    float t = now() - noteTime_;
+    return t >= 0 && t <= kNoteLife;
+}
+
+// The banner: slides in at the top right for kNoteLife seconds. Hovered, it stays and shows a ✕ (top
+// left corner) and, when the text is longer than a line, a chevron that opens it up to the whole
+// text (and back); opened up, it stays until it is closed or clicked.
 void Shell::drawNotification() {
     // the screenshot flash: white, gone in 300 ms
     float ft = now() - flashTime_;
@@ -1571,27 +1729,104 @@ void Shell::drawNotification() {
         animating_ = true;
     }
     float t = now() - noteTime_;
-    const float life = 4.0f;
+    const float life = kNoteLife;
     noteRect_ = {};
-    if (t < 0 || t > life) return;
+    if (t < 0 || t > life) {
+        noteExpanded_ = false;
+        return;
+    }
     animating_ = true;
     // in: easeInOut, out: easeIn (motion.h timings)
     float in = motion::kMove * motion::slow(), out = motion::kQuick * motion::slow();
+    bool hot = hover_.rfind("note", 0) == 0;
+    if ((hot || noteExpanded_) && !noteClosing_ && t > in) {   // held: the countdown starts again after
+        noteTime_ = now() - in;
+        t = in;
+    }
     float e = t < in ? motion::easeInOut(t / in) : t > life - out ? 1 - motion::easeIn((t - (life - out)) / out) : 1.f;
-    Rect f{W_ - 356 - 12 + (1 - e) * 380, kMenuBarH + 8 + (ccOpen_ ? 500 : 0), 356, 68};
-    noteRect_ = f;
+
+    const float W = 356, textX = 62;
+    float bodyW = W - textX - 14 - 30;   // room for the chevron
+    auto lines = wrapLines(ts_, Regular, 12.5f, noteBody_, bodyW);
+    bool canExpand = lines.size() > 1 || ts_.measure(Semibold, 13.5f, noteTitle_) > W - textX - 14;
+    if (lines.size() > 12) {
+        lines.resize(12);
+        lines[11] = ts_.ellipsize(Regular, 12.5f, lines[11] + "…", bodyW);
+    }
+    float ex = tweenTo(noteExpTw_, noteExpanded_ && canExpand, motion::kQuick, motion::kQuick);
+    float hx = std::max(68.f, 15 + 20 + lines.size() * 17.f + 14);
+    float h = 68 + (hx - 68) * ex;
+    Rect f{W_ - W - 12 + (1 - e) * 380, kMenuBarH + 8 + (ccOpen_ ? 500 : 0), W, std::round(h)};
+    noteRect_ = f.inset(-10);   // the ✕ sticks out of the corner
     R().shadow(f.offset(0, 10), 18, 28, Color::black(isDark() ? 0.35f : 0.18f));
     R().glass(f, 18, menuGlass());
     popoverBorder(R(), f, 18);
     if (noteIcon_ == 107)
         symbol({f.x + 14, f.y + 16, 36, 36}, "photo", Color::rgb(100, 178, 255), 106);
+    else if (noteIcon_ == 108)
+        symbol({f.x + 14, f.y + 16, 36, 36}, "externaldrive", menuInk(), 116);
     else if (noteIcon_ == 106 || noteIcon_ == 105)
         symbol({f.x + 14, f.y + 16, 36, 36}, noteIcon_ == 105 ? "folder.fill" : "text.document",
                noteIcon_ == 105 ? Color::rgb(100, 178, 255) : menuInk(), noteIcon_);
     else appIcon({f.x + 12, f.y + 14, 40, 40}, noteIcon_, noteFile_);
-    ts_.draw(R(), Semibold, 13.5f, f.x + 62, f.y + 15, noteTitle_, menuInk());
-    ts_.draw(R(), Regular, 12.5f, f.x + 62, f.y + 35, ts_.ellipsize(Regular, 12.5f, noteBody_, f.w - 74), fg(0.62f));
+    float titleW = W - textX - 14 - (hot && canExpand ? 30 : 0);
+    ts_.draw(R(), Semibold, 13.5f, f.x + textX, f.y + 15, ts_.ellipsize(Semibold, 13.5f, noteTitle_, titleW), menuInk());
+    if (ex <= 0.001f || lines.empty()) {
+        ts_.draw(R(), Regular, 12.5f, f.x + textX, f.y + 35, ts_.ellipsize(Regular, 12.5f, noteBody_, bodyW), fg(0.62f));
+    } else {   // opening up: the lines below the first fade in as the banner grows
+        R().pushClip(f);
+        for (size_t i = 0; i < lines.size(); i++) {
+            float a = i == 0 ? 1.f : ex;
+            ts_.draw(R(), Regular, 12.5f, f.x + textX, f.y + 35 + i * 17, lines[i], fg(0.62f * a));
+        }
+        R().popClip();
+    }
     cur_->hits.push_back({"note", f});
+    if (hot && !noteClosing_) {
+        if (canExpand) {
+            Rect cr{f.x + f.w - 36, f.y + 12, 24, 24};
+            R().rect(cr, 12, fg(hover_ == "note:more" ? 0.22f : 0.12f));
+            symbol(cr.inset(7), noteExpanded_ ? "chevron.up" : "chevron.down", menuInk(), -1);
+            cur_->hits.push_back({"note:more", cr});
+        }
+        Rect xr{f.x - 7, f.y - 7, 22, 22};
+        R().shadow(xr.offset(0, 2), 11, 6, Color::black(0.25f));
+        R().glass(xr, 11, menuGlass());
+        popoverBorder(R(), xr, 11);
+        symbol(xr.inset(6.5f), "xmark", hover_ == "note:x" ? menuInk() : fg(0.7f), -1);
+        cur_->hits.push_back({"note:x", xr});
+    }
+}
+
+void Shell::noteClick(const std::string& h) {
+    auto idOf = [&](size_t prefix) { return (uint64_t)strtoull(h.c_str() + prefix, nullptr, 10); };
+    if (h == "note:x") {   // the banner goes, without opening anything (it stays in Notification Center)
+        noteClosing_ = true;
+        noteExpanded_ = false;
+        noteTime_ = now() - (kNoteLife - motion::kQuick * motion::slow());
+    } else if (h == "note:more") {
+        noteExpanded_ = !noteExpanded_;
+    } else if (h.rfind("nc:x:", 0) == 0) {   // one notification
+        uint64_t id = idOf(5);
+        ncMore_.erase(id);
+        history_.erase(std::remove_if(history_.begin(), history_.end(), [id](const Note& n) { return n.id == id; }),
+                       history_.end());
+    } else if (h.rfind("nc:more:", 0) == 0) {   // its whole text, or back to two lines
+        uint64_t id = idOf(8);
+        if (!ncMore_.erase(id)) ncMore_.insert(id);
+    } else if (h.rfind("nc:grp:", 0) == 0) {   // a stack opens into its notifications
+        ncGroupsOpen_.insert(h.substr(7));
+    } else if (h.rfind("nc:less:", 0) == 0) {
+        ncGroupsOpen_.erase(h.substr(8));
+    } else if (h.rfind("nc:gx:", 0) == 0) {   // the whole group
+        std::string key = h.substr(6);
+        for (const Note& n : history_)
+            if (n.groupKey() == key) ncMore_.erase(n.id);
+        history_.erase(std::remove_if(history_.begin(), history_.end(), [&](const Note& n) { return n.groupKey() == key; }),
+                       history_.end());
+        ncGroupsOpen_.erase(key);
+    }
+    redrawAll();
 }
 
 // ================================================================== ipc
@@ -1632,6 +1867,7 @@ void Shell::dropClient(int fd) {
         closeAuth();
     }
     if (share_.open && share_.ownerFd == fd) share_.open = false;   // the portal gave up asking
+    dropAsks(fd);
     redrawAll();
 }
 
@@ -1642,6 +1878,8 @@ void Shell::clientMessage(Client& c, const Msg& m) {
         c.appId = m[1];
         c.name = m[2];
         c.pid = atoi(m[3].c_str());
+    } else if (v == "ask-access") {   // sphere-shell --ask-access (the portal's Access dialog)
+        askAccess(c, m);
     } else if (v == "pick-screen") {   // sphere-shell --pick-screen (xdg-desktop-portal-wlr's chooser)
         pickScreen(c, std::vector<std::string>(m.begin() + 1, m.end()));
     } else if (v == "sharing" && m.size() >= 2) {   // its exec_before / exec_after: start | stop
@@ -1678,6 +1916,10 @@ void Shell::clientMessage(Client& c, const Msg& m) {
         flashTime_ = now();
         notify("Screenshot", "Saved to Pictures \u25B8 Screenshots", 107, "");
         noteOpen_ = m[1];
+        redrawAll();
+    } else if (v == "screenshot-copied") {   // sphere-compositor: Ctrl held, the picture is on the clipboard
+        flashTime_ = now();
+        notify("Screenshot", "Copied to the clipboard", 107, "");
         redrawAll();
     } else if (v == "spotlight") {   // sphere-shell --send spotlight (⌘Space)
         if (spOpen_) closeSpotlight();
@@ -1803,6 +2045,10 @@ void Shell::onInput(const platform::InputEvent& e) {
             shareClick(h);
             break;
         }
+        if (!asks_.empty()) {   // modal
+            accessClick(h);
+            break;
+        }
         if (alert_.open) {   // modal
             alertClick(h);
             break;
@@ -1832,6 +2078,13 @@ void Shell::onInput(const platform::InputEvent& e) {
         }
         if (h == "nc:clear") {
             history_.clear();
+            ncMore_.clear();
+            ncGroupsOpen_.clear();
+            break;
+        }
+        if (h.rfind("note:", 0) == 0 || h.rfind("nc:x:", 0) == 0 || h.rfind("nc:more:", 0) == 0 ||
+            h.rfind("nc:grp:", 0) == 0 || h.rfind("nc:less:", 0) == 0 || h.rfind("nc:gx:", 0) == 0) {
+            noteClick(h);
             break;
         }
         if (h == "note") {   // a screenshot's notification: open the picture
@@ -1909,6 +2162,10 @@ void Shell::onInput(const platform::InputEvent& e) {
         }
         if (share_.open) {
             shareKey(e);
+            break;
+        }
+        if (!asks_.empty()) {
+            accessKey(e);
             break;
         }
         if (alert_.open) {
@@ -2063,6 +2320,7 @@ void Shell::ccToggle(const std::string& what) {
 void Shell::tick() {
     sys::pump();
     if (appMenus_.poll()) redrawAll();
+    if (tray_.changed()) redrawAll();
     if (static const bool dumpMenus = getenv("SPHERE_DUMP_MENUS"); dumpMenus) {   // tests: print the menu bar's menus
         std::string all;
         for (auto& m : menus()) {

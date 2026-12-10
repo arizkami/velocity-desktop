@@ -70,7 +70,7 @@ add_custom_command(
 
 # ---- libsphere: rendering, text, layout, Wayland client, app toolkit, IPC ----
 add_library(sphere STATIC
-  src/platform/wayland.cpp src/platform/toplevels.cpp
+  src/platform/wayland.cpp src/platform/toplevels.cpp src/platform/clipboard.cpp
   src/gfx/gl_util.cpp
   src/gfx/renderer.cpp
   src/text/text.cpp
@@ -83,6 +83,7 @@ add_library(sphere STATIC
   src/sphere/wallpaper.cpp
   src/sphere/system.cpp
   src/sphere/appindex.cpp
+  src/sphere/permissions.cpp
   ${PROTO_SRCS}
   ${SHADER_HDR})
 target_include_directories(sphere PUBLIC
@@ -98,17 +99,22 @@ function(sphere_program name)
   target_link_libraries(${name} PRIVATE sphere)
   target_compile_options(${name} PRIVATE ${SPHERE_WARNINGS})
 endfunction()
-sphere_program(sphere-shell src/shell/main.cpp src/shell/shell.cpp src/shell/launchpad.cpp src/shell/spotlight.cpp src/shell/topbar.cpp src/shell/missioncontrol.cpp src/shell/notifyd.cpp src/shell/appmenus.cpp src/shell/auth.cpp src/shell/screenshare.cpp)
+sphere_program(sphere-shell src/shell/main.cpp src/shell/shell.cpp src/shell/launchpad.cpp src/shell/spotlight.cpp src/shell/topbar.cpp src/shell/missioncontrol.cpp src/shell/notifyd.cpp src/shell/appmenus.cpp src/shell/auth.cpp src/shell/screenshare.cpp src/shell/tray.cpp src/shell/access.cpp)
 sphere_program(sphere-files src/apps/files/main.cpp src/apps/files/ops.cpp src/apps/files/common.cpp
                src/apps/files/quicklook.cpp src/apps/files/info.cpp src/apps/files/portal.cpp)
-sphere_program(sphere-terminal src/apps/terminal/main.cpp)
-sphere_program(sphere-settings src/apps/settings/main.cpp)
+sphere_program(sphere-terminal src/apps/terminal/main.cpp src/apps/terminal/vt.cpp src/apps/terminal/pty.cpp)
+target_link_libraries(sphere-terminal PRIVATE util)   # forkpty
+sphere_program(sphere-settings src/apps/settings/main.cpp src/apps/settings/updates.cpp src/apps/settings/mirrors.cpp src/apps/settings/appaccess.cpp)
 sphere_program(sphere-displays src/tools/displays.cpp)
 sphere_program(sphere-screenshot src/tools/screenshot.cpp)
-sphere_program(sphere-vinput tools/headless/vinput.cpp)   # tests only: pointer / keyboard input for a headless compositor
+sphere_program(sphere-vinput tools/headless/vinput.cpp)
+sphere_program(sphere-audio-probe tools/headless/audio_probe.cpp)   # tests only, not installed
+add_executable(sphere-vt-test tools/headless/vt_test.cpp src/apps/terminal/vt.cpp src/apps/terminal/pty.cpp)   # tests only
+target_link_libraries(sphere-vt-test PRIVATE util)
+target_compile_options(sphere-vt-test PRIVATE ${SPHERE_WARNINGS})   # tests only: pointer / keyboard input for a headless compositor
 
 # ---- sphere-compositor (wlroots 0.19; optional until it replaces labwc: docs/compositor-plan.md) ----
-pkg_check_modules(WLROOTS IMPORTED_TARGET wlroots-0.19 wayland-server libinput xcb pangocairo cairo pixman-1 libdrm xkbcommon egl glesv2)
+pkg_check_modules(WLROOTS IMPORTED_TARGET wlroots-0.19 wayland-server libinput xcb pangocairo cairo pixman-1 libdrm xkbcommon egl glesv2 libpng)
 if(WLROOTS_FOUND)
   set(SPROTO_DIR ${CMAKE_BINARY_DIR}/protocols-server)
   file(MAKE_DIRECTORY ${SPROTO_DIR})
@@ -145,7 +151,7 @@ if(WLROOTS_FOUND)
     DEPENDS ${KAM_XML} VERBATIM)
   list(APPEND SPROTO_HDRS ${SPROTO_DIR}/kde-appmenu-protocol.h ${SPROTO_DIR}/kde-appmenu-protocol.c)
   add_executable(sphere-compositor src/compositor/main.cpp src/compositor/output.cpp src/compositor/view.cpp
-                 src/compositor/input.cpp src/compositor/deco.cpp src/compositor/blur.cpp src/compositor/anim.cpp src/compositor/appmenu.cpp ${SPROTO_HDRS})
+                 src/compositor/input.cpp src/compositor/deco.cpp src/compositor/blur.cpp src/compositor/anim.cpp src/compositor/appmenu.cpp src/compositor/overview.cpp src/compositor/screenshot.cpp ${SPROTO_HDRS})
   target_include_directories(sphere-compositor PRIVATE ${SPROTO_DIR})
   target_link_libraries(sphere-compositor PRIVATE PkgConfig::WLROOTS m)
   target_compile_options(sphere-compositor PRIVATE ${SPHERE_WARNINGS})
@@ -166,4 +172,5 @@ install(FILES session/sphereos-portals.conf DESTINATION share/xdg-desktop-portal
 install(DIRECTORY themes/SphereOS DESTINATION share/themes)   # window style for other apps (labwc, GTK 3/4)
 install(FILES session/window-rules DESTINATION share/sphereos)  # sphere-compositor: lights over Electron apps' buttons
 install(DIRECTORY data/symbols DESTINATION share/sphereos)  # SphereOS Symbols (tools/symbols/symbols.py)
+install(DIRECTORY data/wallpapers DESTINATION share/sphereos)  # CC-licensed photos (data/wallpapers/CREDITS.md)
 install(FILES README.md DESTINATION .)

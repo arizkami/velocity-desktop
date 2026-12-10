@@ -8,6 +8,7 @@
 #include "gfx/renderer.h"
 #include "platform/wayland.h"
 #include "shell/appmenus.h"
+#include "shell/tray.h"
 #include "sphere/app.h"
 #include "sphere/appindex.h"
 #include "sphere/ipc.h"
@@ -19,6 +20,7 @@
 #include "ui/layout.h"
 
 #include <chrono>
+#include <deque>
 #include <ctime>
 #include <functional>
 #include <map>
@@ -55,12 +57,24 @@ struct DockItem {
 enum ShellAction {
     SAbout = 1, SSettings, SUnavailable, SLogOut, SNewFiles, SNewTerminal,
     SGoHome, SGoDesktop, SGoDocuments, SGoDownloads, SGoApps,
-    SAppStore, SSoftwareUpdate, SForceQuit, SSleep, SRestart, SShutDown, SLock, SEmptyTrash, SQuitShell, SHelp,
+    SSoftwareUpdate, SForceQuit, SSleep, SRestart, SShutDown, SLock, SEmptyTrash, SQuitShell, SHelp,
     SMissionControl, SLaunchpad,
     SRecent0 = 100,
 };
 
-struct Note { std::string title, body, file; int icon = 0; time_t when = 0; };
+struct Note {
+    std::string title, body, file;
+    int icon = 0;
+    time_t when = 0;
+    uint64_t id = 0;
+    std::string app;   // the sending app's name ("" for the shell's own)
+    // Notification Center stacks notes with the same key (one app's) into a group
+    std::string groupKey() const { return !app.empty() ? "app:" + app : "own:" + std::to_string(icon) + ":" + file; }
+};
+
+// text wrapped to maxW (words; a word longer than a line, or text without spaces such as Thai, by characters)
+std::vector<std::string> wrapLines(text::TextSystem& ts, text::Font f, float size, const std::string& s, float maxW);
+inline constexpr float kNoteLife = 4.0f;   // a banner's time on screen (seconds), unless hovered or opened up
 struct Alert {
     bool open = false;
     std::string title, message, ok;
@@ -94,6 +108,19 @@ struct SharePicker {
     int ownerFd = -1;                // the waiting --pick-screen connection
     std::string thumb;               // a capture of the screens, for the tiles
     bool thumbReady = false;
+};
+
+// "Allow … ?" (access.cpp): an app asking for the camera, microphone, location... (xdg-desktop-portal's
+// Access dialog through sphere-shell --ask-access) or a disk that was plugged in
+struct AccessAsk {
+    std::string kind;                    // camera | microphone | location | screen | background | speaker |
+                                         // notification | disk | "" (something else)
+    std::string app, icon;               // who asks (a disk: its name) and its icon file
+    std::string title, message, fine;    // the question, what for, the small print
+    std::string allow = "Allow", deny = "Don't Allow";
+    int ownerFd = -1;                    // --ask-access: the connection waiting for the answer
+    void* volume = nullptr;              // a disk: its GVolume (a reference held)
+    float shownAt = -1;                  // when it came up (Allow doesn't take clicks right away)
 };
 
 // what is being shared, for the menu bar's indicator
@@ -180,7 +207,10 @@ private:
     void startApp(const std::string& appId, const std::string& arg = "", const std::string& bounceId = "");
     void activateApp(const std::string& appId);
     std::vector<Client*> clientsOf(const std::string& appId);
-    void notify(const std::string& title, const std::string& body, int icon, const std::string& file);
+    void notify(const std::string& title, const std::string& body, int icon, const std::string& file,
+                const std::string& app = "");
+    bool noteShowing() const;
+    void noteClick(const std::string& hit);   // the banner's and Notification Center's buttons
     void settingsChanged(Client* from);
 
     // top bar (topbar.cpp)
@@ -215,6 +245,24 @@ private:
     void stopSharing();
     void checkSharing();
     SharePicker share_;
+    // permission dialogs (access.cpp)
+    static int askAccessClient(int argc, char** argv, int i);   // sphere-shell --ask-access ...
+    void askAccess(Client& c, const sphere::Msg& m);
+    void pushAsk(AccessAsk a);
+    void answerAsk(bool allow);
+    void dropAsks(int fd);
+    void accessClick(const std::string& hit);
+    void accessKey(const platform::InputEvent& e);
+    void drawAccess();
+    void startDiskWatch();
+    void diskAdded(void* volume);
+    void diskRemoved(void* volume);
+    void mountDisk(void* volume);
+    static AccessAsk diskAsk(const std::string& name, const std::string& drive);
+    std::deque<AccessAsk> asks_;
+    std::unique_ptr<AccessAsk> askLast_;   // what the dialog showed, while it fades out
+    float askAppear_ = 0;
+    sphere::motion::Tween askTw_;
     Sharing sharing_;
     std::string sharePending_[3];                          // app, icon, what: picked, not started yet
     float shareAppear_ = 0;
@@ -223,6 +271,8 @@ private:
 
     // other apps' windows (wlr-foreign-toplevel) and their menus (appmenus.cpp)
     AppMenus appMenus_;
+    Tray tray_;                                     // other apps' tray icons (tray.cpp)
+    void openTrayMenu(const std::string& hit);
     std::vector<std::function<void()>> foreignFns_;   // actions of the open foreign menu
     uint32_t foreignActive_ = 0;                        // the active non-SphereOS window, 0 = none
     std::string foreignApp_;
@@ -336,6 +386,15 @@ private:
     std::unordered_map<std::string, Rect> dockIcons_;         // app id -> icon rect on the dock surface
     std::unordered_map<uint32_t, Rect> iconRectsSent_;        // toplevel id -> what the compositor knows
     void sendDockIconRects();
+    // minimised windows (macOS): a tile each between Downloads and the Trash, in the order they went,
+    // showing the picture the compositor saved as they went (unless dock.minimizeToApp)
+    struct MinWin { uint32_t id = 0; std::string app, pic; };
+    std::vector<MinWin> minWins_;
+    std::unordered_map<uint32_t, Rect> minTiles_;   // toplevel id -> its tile on the dock surface
+    Rect nextMinTile_;                              // where the next one's tile appears (the genie's target)
+    void syncMinimized();
+    std::string claimMinPicture(const std::string& app);
+    void dropMinPicture(const std::string& path);
     bool trashFull_ = false;
     float trashChecked_ = -10;
     std::string dockMenuFor_;
@@ -361,6 +420,9 @@ private:
     bool ncOpen_ = false;
     float ncAppear_ = 0;
     std::vector<Note> history_;
+    uint64_t noteUid_ = 0;
+    std::set<uint64_t> ncMore_;          // Notification Center: notes opened up to their whole text
+    std::set<std::string> ncGroupsOpen_; // groups shown one card each (the rest are stacked)
     Alert alert_;
     float alertAppear_ = 0;
     AuthPrompt auth_;
@@ -411,6 +473,8 @@ private:
     int noteIcon_ = 0;
     float noteTime_ = -100;
     Rect noteRect_;
+    bool noteExpanded_ = false, noteClosing_ = false;   // the banner opened up / going after its ✕
+    sphere::motion::Tween noteExpTw_;
 
     std::string clockText_, lastClickId_;
     float lastClickTime_ = -10, lastFrame_ = 0, frameDt_ = 0.016f;

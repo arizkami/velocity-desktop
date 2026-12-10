@@ -13,7 +13,7 @@ typedef struct hb_buffer_t hb_buffer_t;
 
 namespace text {
 
-enum Font { Regular = 0, Medium, Semibold, Bold, Display, Mono, FontCount };
+enum Font { Regular = 0, Medium, Semibold, Bold, Display, Mono, MonoBold, FontCount };
 
 // Text that looks like CoreText's:
 //  * HarfBuzz shaping (GPOS kerning, ligatures, contextual alternates; SF Pro
@@ -55,7 +55,10 @@ private:
         float upm = 1000;
         std::vector<float> trakSizes, trakValues;   // `trak` track 0 (font units)
         bool opsz = false;                   // variable, with an optical-size axis
+        bool color = false;                  // colour glyphs (Noto Color Emoji: CBDT bitmaps, COLR)
     };
+    // a colour glyph (emoji) at one size: its own premultiplied RGBA texture, physical px
+    struct ColorGlyph { GLuint tex = 0; int w = 0, h = 0, left = 0, top = 0; };
     // one shaped glyph: face slot, glyph id, pen position (physical px)
     struct Placed { int face; uint32_t gi; float x, y; };
     struct Shaped { std::vector<Placed> glyphs; float advance = 0; };
@@ -68,6 +71,8 @@ private:
     float tracking(int face, float size) const;       // CoreText tracking, physical px
     const Shaped& shape(Font f, float size, std::string_view s);
     const Glyph* glyph(int face, int sizeQ, int bin, uint32_t gi);
+    const ColorGlyph* colorGlyph(int face, int sizeQ, uint32_t gi);
+    void clearColorGlyphs();
     void setSize(FaceInfo& fi, int sizeQ);
     bool place(int w, int h, int& x, int& y);
     void resetAtlas();
@@ -78,6 +83,9 @@ private:
     // a face that has `cp`, near `weight`: Google Sans, or Noto Sans CJK for Han / kana / Hangul, if they have
     // it; else fontconfig's choice for that character (the user's fonts.conf decides); -1 if no font has it
     int fallbackFace(uint32_t cp, int weight);
+    // the colour emoji font (for emoji presentation: a character followed by VS16), -1 if none
+    int emojiFace();
+    int emojiFace_ = -3;   // -3: not looked up yet
 
     FT_Library lib_ = nullptr;
     std::vector<FaceInfo> faces_ = std::vector<FaceInfo>(kSlots);   // the slots, then fallbacks found on demand
@@ -85,6 +93,7 @@ private:
     std::unordered_map<std::string, int> faceByFile_;                // "path#index" -> face
     hb_buffer_t* buf_ = nullptr;
     std::unordered_map<uint64_t, Glyph> cache_;
+    std::unordered_map<uint64_t, ColorGlyph> colorCache_;
     std::unordered_map<std::string, Shaped> shaped_;
     GLuint atlasTex_ = 0;
     int atlasSize_ = 2048;

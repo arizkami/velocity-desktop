@@ -1,6 +1,6 @@
 // The menu bar made real: the Sphere menu (Sleep / Restart / Shut Down / Lock /
 // Log Out through GNOME's session manager or logind, Recent Items, Force Quit,
-// App Store, Software Update), the desktop's menus (Empty Trash...), the
+// Software Update in System Settings), the desktop's menus (Empty Trash...), the
 // status-item menus (Wi-Fi networks, Bluetooth devices, battery and energy
 // mode, Focus), Notification Center under the clock (calendar + the
 // notifications received) and the alerts that confirm destructive commands.
@@ -31,24 +31,64 @@ const apps::App* findApp(std::initializer_list<const char*> ids) {
             if (a.id == id) return &a;
     return nullptr;
 }
-const apps::App* appStore() {
-    return findApp({"snap-store_snap-store.desktop", "io.snapcraft.Store.desktop", "org.gnome.Software.desktop",
-                    "org.kde.discover.desktop"});
-}
-const apps::App* updater() { return findApp({"update-manager.desktop", "org.gnome.Software.desktop"}); }
 const apps::App* activityMonitor() {
     return findApp({"net.nokyan.Resources.desktop", "org.gnome.SystemMonitor.desktop", "gnome-system-monitor.desktop",
                     "org.kde.plasma-systemmonitor.desktop"});
 }
 
+} // namespace
+
+// a codepoint that sticks to the one before it (Thai vowel / tone marks, other combining marks)
+static bool attached(uint32_t c) {
+    return (c >= 0x0300 && c <= 0x036F) || c == 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E) ||
+           c == 0x200D || (c >= 0xFE00 && c <= 0xFE0F);
+}
+
 std::vector<std::string> wrapLines(TextSystem& ts, Font f, float size, const std::string& s, float maxW) {
     std::vector<std::string> out;
     std::string line, word;
+    // a word wider than a line goes by characters (Thai and CJK have no spaces between words)
+    auto breakWord = [&] {
+        size_t i = 0;
+        std::string chunk;
+        while (i < word.size()) {
+            // one cluster: a codepoint and the marks attached to it
+            size_t j = i;
+            do {
+                unsigned char c0 = (unsigned char)word[j];
+                size_t len = c0 < 0x80 ? 1 : c0 < 0xE0 ? 2 : c0 < 0xF0 ? 3 : 4;
+                j = std::min(word.size(), j + len);
+                if (j >= word.size()) break;
+                unsigned char n0 = (unsigned char)word[j];
+                uint32_t cp = n0 < 0x80 ? n0 : n0 < 0xE0 ? ((n0 & 0x1F) << 6) | (word[j + 1] & 0x3F)
+                            : n0 < 0xF0 && j + 2 < word.size() ? ((n0 & 0x0F) << 12) | ((word[j + 1] & 0x3F) << 6) | (word[j + 2] & 0x3F)
+                            : 0;
+                if (!attached(cp)) break;
+            } while (true);
+            std::string cl = word.substr(i, j - i);
+            std::string t = line.empty() ? chunk + cl : line + chunk + cl;
+            if (!(line.empty() && chunk.empty()) && ts.measure(f, size, t) > maxW) {
+                std::string done = line + chunk;
+                while (!done.empty() && done.back() == ' ') done.pop_back();
+                out.push_back(done);
+                line.clear();
+                chunk = cl;
+            } else chunk += cl;
+            i = j;
+        }
+        line += chunk;
+        word.clear();
+    };
     auto flushWord = [&] {
         if (word.empty()) return;
         std::string t = line.empty() ? word : line + " " + word;
-        if (!line.empty() && ts.measure(f, size, t) > maxW) { out.push_back(line); line = word; }
-        else line = t;
+        if (ts.measure(f, size, t) <= maxW) line = t;
+        else if (ts.measure(f, size, word) <= maxW) { out.push_back(line); line = word; }
+        else {
+            if (!line.empty()) line += " ";
+            breakWord();
+            return;
+        }
         word.clear();
     };
     for (char c : s) {
@@ -60,18 +100,12 @@ std::vector<std::string> wrapLines(TextSystem& ts, Font f, float size, const std
     if (!line.empty()) out.push_back(line);
     return out;
 }
-} // namespace
 
 // ================================================================== menus
 std::vector<MenuEntry> Shell::sphereMenu() const {
     auto sep = separator();
     std::vector<MenuEntry> m = {{"About This Sphere", "", SAbout}, sep, {"System Settings…", "", SSettings}};
-    MenuEntry store{"App Store…", "", SAppStore};
-    store.disabled = !appStore();
-    m.push_back(store);
-    MenuEntry upd{"Software Update…", "", SSoftwareUpdate};
-    upd.disabled = !updater();
-    m.push_back(upd);
+    m.push_back({"Software Update…", "", SSoftwareUpdate});   // System Settings ▸ General ▸ Software Update
     m.push_back(sep);
     // Recent Items: the apps opened last (Launchpad / Dock)
     auto rec = apps::recent();
@@ -148,8 +182,7 @@ void Shell::shellAction(int action) {
     case SGoApps: startApp("files", "/usr/share/applications"); break;
     case SLaunchpad: openLaunchpad(); break;
     case SMissionControl: openMissionControl(); break;
-    case SAppStore: if (auto* a = appStore()) launchApp(*a); break;
-    case SSoftwareUpdate: if (auto* a = updater()) launchApp(*a); break;
+    case SSoftwareUpdate: startApp("settings", "softwareupdate"); break;
     case SForceQuit: openStatusMenu("status:forcequit"); break;
     case SSleep: sys::sessionAction(sys::SessionAction::Sleep, failed("Sleep")); break;
     case SLock: sys::sessionAction(sys::SessionAction::Lock, failed("Lock Screen")); break;
@@ -215,7 +248,43 @@ void Shell::statusClick(const std::string& h) {
     }
     else if (h == "status:clock") ncOpen_ = !ncOpen_;
     else if (h == "status:search") openSpotlight();
+    else if (h.rfind("status:tray:", 0) == 0) openTrayMenu(h);
     else openStatusMenu(h);
+}
+
+// A tray icon: its menu, as macOS's menu bar extras open theirs on a click; one without a menu is activated
+// (shows its window). The menu comes over D-Bus, so it opens when the answer is back.
+void Shell::openTrayMenu(const std::string& h) {
+    std::string key = h.substr(12);
+    menuOpen_ = -1;
+    ccOpen_ = false;
+    ncOpen_ = false;
+    Rect at = hitRect(h);
+    auto activate = [this, key, at] { tray_.activate(key, (int)at.cx(), (int)at.bottom()); };
+    tray_.menu(key, [this, h, key, activate](std::vector<TrayEntry> es) {
+        if (es.empty()) {
+            activate();
+            return;
+        }
+        if (menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ncOpen_) return;   // something else opened meanwhile
+        dockMenu_.clear();
+        dockMenuFns_.clear();
+        for (const auto& e : es) {
+            if (e.separator) {
+                dockMenu_.push_back(separator());
+                dockMenuFns_.push_back(nullptr);
+                continue;
+            }
+            MenuEntry m{e.label, "", e.enabled ? 1 : 0, false, !e.enabled};
+            m.header = e.header;
+            m.checked = e.checked;
+            dockMenu_.push_back(m);
+            int id = e.id;
+            dockMenuFns_.push_back(e.header || !e.enabled ? std::function<void()>() : [this, key, id] { tray_.menuEvent(key, id); });
+        }
+        dockMenuFor_ = h;
+        redrawAll();
+    });
 }
 
 void Shell::openStatusMenu(const std::string& h) {
@@ -482,15 +551,47 @@ void Shell::drawNotificationCenter() {
         hits.push_back({"nc:card", empty});
     }
     float maxY = H_ - dockRect_.h - 30;
-    for (size_t i = 0; i < history_.size() && y + 66 < maxY; i++) {
-        const Note& n = history_[history_.size() - 1 - i];
-        auto lines = wrapLines(ts_, Regular, 12, n.body, PW - 72);
-        if (lines.size() > 2) {
-            lines.resize(2);
-            lines[1] = ts_.ellipsize(Regular, 12, lines[1] + "…", PW - 72);
+    // groups (one app's notifications), the most recent first; their notes newest first
+    std::vector<std::pair<std::string, std::vector<const Note*>>> groups;
+    for (auto it = history_.rbegin(); it != history_.rend(); ++it) {
+        std::string key = it->groupKey();
+        auto g = std::find_if(groups.begin(), groups.end(), [&](auto& x) { return x.first == key; });
+        if (g == groups.end()) groups.push_back({key, {&*it}});
+        else g->second.push_back(&*it);
+    }
+    const float textX = 56, textW = PW - textX - 14;
+    auto bodyLines = [&](const Note& n, bool all) {
+        auto lines = wrapLines(ts_, Regular, 12, n.body, textW - 26);
+        size_t cap = all ? 14 : 2;
+        if (lines.size() > cap) {
+            lines.resize(cap);
+            lines[cap - 1] = ts_.ellipsize(Regular, 12, lines[cap - 1] + "…", textW - 26);
         }
+        return lines;
+    };
+    auto cardH = [&](const Note& n, bool all) { return 14 + 17 + bodyLines(n, all).size() * 16 + 12.f; };
+    // hovered: the card itself or one of its buttons (ids end in ":<note id>")
+    auto hotFor = [&](const std::string& suffix) {
+        return hover_.rfind("nc:", 0) == 0 && hover_.size() > suffix.size() &&
+               hover_.compare(hover_.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    auto xButton = [&](const Rect& card, const std::string& id) {
+        Rect xr{card.x - 7, card.y - 7, 22, 22};
+        R().shadow(xr.offset(0, 2), 11, 6, Color::black(0.25f));
+        R().glass(xr, 11, menuGlass());
+        popoverBorder(R(), xr, 11);
+        symbol(xr.inset(6.5f), "xmark", hover_ == id ? panelInk() : fg(0.7f), -1);
+        hits.push_back({id, xr});
+    };
+    // one card; `stackKey` set: the top of a closed stack (a click opens it, ✕ clears the group)
+    auto drawCard = [&](const Note& n, float cy, const std::string& stackKey, size_t stackCount) {
+        bool all = stackKey.empty() && ncMore_.count(n.id);
+        auto lines = bodyLines(n, all);
+        bool longer = stackKey.empty() && bodyLines(n, true).size() > 2;
         float h = 14 + 17 + lines.size() * 16 + 12;
-        Rect f{x0, y, PW, h};
+        Rect f{x0, cy, PW, h};
+        std::string sfx = stackKey.empty() ? ":" + std::to_string(n.id) : ":" + stackKey;
+        bool hot = stackKey.empty() ? hotFor(sfx) : (hover_ == "nc:grp:" + stackKey || hover_ == "nc:gx:" + stackKey);
         R().shadow(f.offset(0, 6), 20, 16, Color::black(0.25f));
         R().glass(f, 20, menuGlass());
         popoverBorder(R(), f, 20);
@@ -499,16 +600,81 @@ void Shell::drawNotificationCenter() {
         tm when{};
         localtime_r(&n.when, &when);
         strftime(tm_, sizeof tm_, "%H:%M", &when);
-        ts_.drawIn(R(), Regular, 11, {f.x + f.w - 70, f.y + 12, 56, 16}, tm_, fg(0.45f), 2);
-        ts_.drawIn(R(), Semibold, 13, {f.x + 56, f.y + 12, f.w - 56 - 76, 17},
-                   ts_.ellipsize(Semibold, 13, n.title, f.w - 56 - 76), panelInk(), 0);
+        float right = 70;
+        if (stackCount > 1) {   // how many are in the stack
+            std::string c = std::to_string(stackCount);
+            float cw = std::max(20.f, ts_.measure(Semibold, 11, c) + 12);
+            Rect badge{f.x + f.w - 14 - cw, f.y + 11, cw, 18};
+            R().rect(badge, 9, fg(0.16f));
+            ts_.drawIn(R(), Semibold, 11, badge, c, panelInk(), 1);
+            ts_.drawIn(R(), Regular, 11, {badge.x - 60, f.y + 12, 54, 16}, tm_, fg(0.45f), 2);
+            right = 14 + cw + 60;
+        } else {
+            ts_.drawIn(R(), Regular, 11, {f.x + f.w - 70, f.y + 12, 56, 16}, tm_, fg(0.45f), 2);
+        }
+        ts_.drawIn(R(), Semibold, 13, {f.x + textX, f.y + 12, f.w - textX - right, 17},
+                   ts_.ellipsize(Semibold, 13, n.title, f.w - textX - right), panelInk(), 0);
         float ly = f.y + 12 + 18;
         for (auto& l : lines) {
-            ts_.drawIn(R(), Regular, 12, {f.x + 56, ly, f.w - 70, 16}, l, fg(0.78f), 0);
+            ts_.drawIn(R(), Regular, 12, {f.x + textX, ly, textW, 16}, l, fg(0.78f), 0);
             ly += 16;
         }
-        hits.push_back({"nc:card", f});
-        y += h + 8;
+        if (stackKey.empty()) {
+            hits.push_back({"nc:card" + sfx, f});
+            if (longer && hot) {   // open up to the whole text / back to two lines
+                Rect cr{f.x + f.w - 34, f.y + f.h - 30, 22, 22};
+                R().rect(cr, 11, fg(hover_ == "nc:more" + sfx ? 0.24f : 0.13f));
+                symbol(cr.inset(6.5f), all ? "chevron.up" : "chevron.down", panelInk(), -1);
+                hits.push_back({"nc:more" + sfx, cr});
+            }
+            if (hot) xButton(f, "nc:x" + sfx);
+        } else {
+            hits.push_back({"nc:grp:" + stackKey, f});
+            if (hot) xButton(f, "nc:gx:" + stackKey);
+        }
+        return h;
+    };
+    for (auto& [key, notes] : groups) {
+        if (y + 66 >= maxY) break;
+        bool open = notes.size() > 1 && ncGroupsOpen_.count(key);
+        if (notes.size() == 1) {
+            y += drawCard(*notes[0], y, "", 1) + 8;
+            continue;
+        }
+        if (!open) {   // a stack: the newest on top, the edges of two more under it
+            float h = cardH(*notes[0], false);
+            int under = (int)std::min<size_t>(2, notes.size() - 1);
+            for (int k = under; k >= 1; k--) {
+                Rect e{x0 + 10.f * k, y + h - 20 + 8.f * k, PW - 20.f * k, 20};
+                R().glass(e, 14, menuGlass());
+                popoverBorder(R(), e, 14);
+                R().rect(e, 14, Color::black(isDark() ? 0.12f * k : 0.04f * k));
+                hits.push_back({"nc:grp:" + key, e});
+            }
+            drawCard(*notes[0], y, key, notes.size());
+            y += h + 8 * under + 8;
+            continue;
+        }
+        // an open group: its name, Show Less and ✕, then every card
+        std::string name = notes[0]->app.empty() ? notes[0]->title : notes[0]->app;
+        Rect hdr{x0, y, PW, 24};
+        ts_.drawIn(R(), Semibold, 12.5f, {hdr.x + 6, hdr.y, PW - 150, 24}, ts_.ellipsize(Semibold, 12.5f, name, PW - 150),
+                   fg(0.9f), 0);
+        Rect gx{hdr.x + PW - 24, hdr.y + 1, 22, 22};
+        R().rect(gx, 11, fg(hover_ == "nc:gx:" + key ? 0.24f : 0.12f));
+        symbol(gx.inset(6.5f), "xmark", panelInk(), -1);
+        hits.push_back({"nc:gx:" + key, gx});
+        float lw = ts_.measure(Semibold, 11.5f, "Show Less") + 22;
+        Rect less{gx.x - 6 - lw, hdr.y + 1, lw, 22};
+        R().rect(less, 11, fg(hover_ == "nc:less:" + key ? 0.24f : 0.12f));
+        ts_.drawIn(R(), Semibold, 11.5f, less, "Show Less", panelInk(), 1);
+        hits.push_back({"nc:less:" + key, less});
+        hits.push_back({"nc:card", {hdr.x, hdr.y, less.x - hdr.x, hdr.h}});
+        y += 30;
+        for (const Note* n : notes) {
+            if (y + 66 >= maxY) break;
+            y += drawCard(*n, y, "", 1) + 8;
+        }
     }
     R().setOpacity(1);
 }

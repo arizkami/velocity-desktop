@@ -2,9 +2,12 @@
 // Bindings file (--keys), one per line, labwc-style key names:
 //   W-t      exec sphere-terminal        (W Super, A Alt, C Ctrl, S Shift)
 //   Super_L  release exec sphere-shell --send launchpad   ("release": runs when the key alone is let go)
-//   A-Tab    next-window      actions: exec CMD, close, minimize, maximize, unmaximize, fullscreen,
-//                                      snap-left, snap-right, next-window, prev-window, exit
+//   A-Tab    switcher         actions: exec CMD, close, minimize, maximize, unmaximize, fullscreen,
+//                                      snap-left, snap-right, switcher, switcher-back (the Alt-Tab
+//                                      panel), mission-control, next-window, prev-window, exit,
+//                                      screenshot [screen|area|window] (none: the bar)
 #include "server.h"
+#include <filesystem>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -116,6 +119,8 @@ void Server::processMotion(uint32_t timeMs) {
         else v->setContent({left, top, right - left, bottom - top});
         return;
     }
+    if (shotMotion()) return;
+    if (overviewMotion()) return;
     wlr_surface* surf;
     double sx, sy;
     Tagged* hit = tagAt(this, cursor->x, cursor->y, &surf, &sx, &sy, nullptr);
@@ -196,6 +201,8 @@ static void onButton(Server* s, wlr_pointer_button_event* ev) {
     wlr_idle_notifier_v1_notify_activity(s->idle, s->seat);
     s->superAlone = false;
     bool press = ev->state == WL_POINTER_BUTTON_STATE_PRESSED;
+    if (s->shotButton(press)) return;
+    if (s->mode == CursorMode::Passthrough && s->overviewButton(press)) return;
     if (!press) {
         if (s->mode == CursorMode::DecoButton && s->grabView) {
             View* v = s->grabView;
@@ -300,8 +307,10 @@ void Server::loadBindings(const std::string& path) {
     bindings.clear();
     if (path.empty()) {
         // a few defaults when the session gives none
-        for (const char* l : {"A-Tab next-window", "A-S-Tab prev-window", "A-F4 close", "W-w close", "W-m minimize",
-                              "W-Up maximize", "W-Down unmaximize", "W-Left snap-left", "W-Right snap-right", "W-f fullscreen"}) {
+        for (const char* l : {"A-Tab switcher", "A-S-Tab switcher-back", "W-Tab mission-control", "A-F4 close", "W-w close", "W-m minimize",
+                              "W-Up maximize", "W-Down unmaximize", "W-Left snap-left", "W-Right snap-right", "W-f fullscreen",
+                              "Print screenshot screen", "W-S-3 screenshot screen", "C-W-S-3 screenshot screen",
+                              "W-S-4 screenshot area", "C-W-S-4 screenshot area", "W-S-5 screenshot"}) {
             std::istringstream is(l);
             std::string k, a;
             is >> k >> a;
@@ -310,6 +319,7 @@ void Server::loadBindings(const std::string& path) {
             b.mods = parseMods(k, &name);
             b.sym = xkb_keysym_from_name(name.c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
             b.action = a;
+            is >> b.arg;
             bindings.push_back(b);
         }
         return;
@@ -351,6 +361,10 @@ void Server::runAction(const std::string& a, const std::string& arg) {
     else if (a == "maximize") { if (v) v->setMaximized(!v->maximized); }
     else if (a == "unmaximize") { if (v && v->maximized) v->setMaximized(false); }
     else if (a == "fullscreen") { if (v) v->setFullscreen(!v->fullscreen); }
+    else if (a == "switcher") switcher(false);
+    else if (a == "switcher-back") switcher(true);
+    else if (a == "mission-control") missionControl(-1);
+    else if (a == "screenshot") screenshot(arg);
     else if (a == "next-window") cycle(false);
     else if (a == "prev-window") cycle(true);
     else if ((a == "snap-left" || a == "snap-right") && v) {
@@ -411,10 +425,15 @@ static void onKey(Keyboard* k, wlr_keyboard_key_event* ev) {
         }
         s->superAlone = superKey && mods == 0;
         if (!superKey) s->superAlone = false;
+        // picking what to screenshot: the keys are its own
+        if (s->shot && n > 0 && s->shotKey(mods, syms[0], true)) return;
+        // Mission Control / the switcher take the keys while they are up
+        if (s->ov && (n > 0 || nr > 0) && s->overviewKey(mods, n > 0 ? syms[0] : raw[0], true)) return;
         for (int i = 0; i < n && !handled; i++) handled = s->runBinding(mods, syms[i], false);
         for (int i = 0; i < nr && !handled; i++) handled = s->runBinding(mods, raw[i], false);
         for (int i = 0; i < nb && !handled; i++) handled = s->runBinding(mods, base[i], false);
     } else {
+        if (s->ov && n > 0) s->overviewKey(mods, syms[0], false);   // Alt up: the switcher picks
         for (int i = 0; i < n; i++)
             if ((syms[i] == XKB_KEY_Super_L || syms[i] == XKB_KEY_Super_R) && s->superAlone) {
                 s->superAlone = false;
@@ -452,6 +471,7 @@ static Keyboard* addKeyboard(Server* s, wlr_input_device* dev) {
         wlr_seat_set_keyboard(k->s->seat, k->kb);
         wlr_seat_keyboard_notify_modifiers(k->s->seat, &k->kb->modifiers);
         k->s->layoutChanged(k->kb);
+        k->s->overviewModifiers(wlr_keyboard_get_modifiers(k->kb));
     });
     k->key.on(&k->kb->events.key, [k](void* d) { onKey(k, static_cast<wlr_keyboard_key_event*>(d)); });
     k->destroy.on(&dev->events.destroy, [k](void*) {
@@ -587,6 +607,12 @@ void Server::setupControl(const char* socket) {
     layoutFile = base + ".layout";
     ctlPath = base + ".ctl";
     appmenuFile = base + ".appmenus";
+    minimizedDir = base + ".minimized";   // this session's own: other compositors (tests) keep theirs
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(minimizedDir, ec);
+        std::filesystem::create_directories(minimizedDir, ec);
+    }
     unlink(ctlPath.c_str());
     if (mkfifo(ctlPath.c_str(), 0600) != 0) return;
     ctlFd = open(ctlPath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);   // RDWR: never sees EOF
@@ -602,6 +628,10 @@ void Server::setupControl(const char* socket) {
         for (char* line = strtok_r(buf, "\n", &save); line; line = strtok_r(nullptr, "\n", &save)) {
             if (!strncmp(line, "layout ", 7)) s->setLayout(!strcmp(line + 7, "next") ? -1 : atoi(line + 7));
             else if (!strncmp(line, "key ", 4)) s->sendShortcut(line + 4);
+            else if (!strcmp(line, "mission-control")) s->missionControl(-1);   // the shell's Mission Control
+            else if (!strcmp(line, "switcher")) s->switcher(false);
+            else if (!strcmp(line, "screenshot")) s->screenshot("");   // the shell: Spotlight, menus
+            else if (!strncmp(line, "screenshot ", 11)) s->screenshot(line + 11);
         }
         return 0;
     }, this);

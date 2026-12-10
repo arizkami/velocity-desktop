@@ -9,7 +9,7 @@ namespace sphere {
 
 static const std::map<std::string, float>& defaults() {
     static const std::map<std::string, float> d = {
-        {"dock.size", 48}, {"dock.magnify", 1}, {"dock.indicators", 1},
+        {"dock.size", 48}, {"dock.magnify", 1}, {"dock.indicators", 1}, {"dock.minimizeToApp", 0},
         {"display.brightness", 0.72f}, {"sound.volume", 0.45f},
         {"wifi", 1}, {"bluetooth", 1}, {"nearby", 0}, {"focus", 0}, {"menubar.spotlight", 1},
     };

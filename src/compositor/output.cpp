@@ -21,6 +21,7 @@ Output::Output(Server* srv, wlr_output* o) : s(srv), out(o) {
 
     frame.on(&o->events.frame, [this](void*) {
         s->tickAnims();
+        s->tickOverview();
         s->updateBlur();
         wlr_scene_output_commit(so, nullptr);
         timespec now;

@@ -1,7 +1,12 @@
-// The xdg-desktop-portal FileChooser backend: every app's Open / Save dialog becomes a Finder panel.
+// SphereOS's xdg-desktop-portal backend:
 //   sphere-files --portal      (D-Bus activated as org.freedesktop.impl.portal.desktop.sphere)
-// For each OpenFile / SaveFile / SaveFiles call it starts `sphere-files --choose ...` (a Finder window
-// in panel mode) and answers with what it prints. Request.Close on the handle closes the panel.
+// FileChooser: every app's Open / Save dialog becomes a Finder panel. For each OpenFile / SaveFile /
+// SaveFiles call it starts `sphere-files --choose ...` (a Finder window in panel mode) and answers
+// with what it prints.
+// Access: "Allow Firefox to use the camera?" (camera, microphone, location, background apps,
+// screenshots... whatever xdg-desktop-portal asks about) is the shell's permission dialog, through
+// `sphere-shell --ask-access ...`. xdg-desktop-portal keeps the answer in its permission store.
+// Request.Close on the handle closes the panel / dialog.
 // Installed with session/sphere.portal + org.freedesktop.impl.portal.desktop.sphere.service, and
 // sphereos-portals.conf picks it for FileChooser in the SphereOS session.
 #include "common.h"
@@ -39,6 +44,15 @@ const char* kXml = R"(<node>
       <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
     </method>
     <property name="version" type="u" access="read"/>
+  </interface>
+  <interface name="org.freedesktop.impl.portal.Access">
+    <method name="AccessDialog">
+      <arg type="o" name="handle" direction="in"/><arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="s" name="subtitle" direction="in"/><arg type="s" name="body" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/><arg type="a{sv}" name="results" direction="out"/>
+    </method>
   </interface>
   <interface name="org.freedesktop.impl.portal.Request">
     <method name="Close"/>
@@ -228,6 +242,66 @@ GVariant* chooserProp(GDBusConnection*, const gchar*, const gchar*, const gchar*
 
 const GDBusInterfaceVTable kChooserVt = {chooserCall, chooserProp, nullptr, {}};
 
+// ------------------------------------------------------------------ Access
+void accessDone(GObject* src, GAsyncResult* res, gpointer data) {
+    auto* c = static_cast<Call*>(data);
+    gchar* out = nullptr;
+    GError* e = nullptr;
+    g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &out, nullptr, &e);
+    if (e) g_error_free(e);
+    bool allow = out && !strncmp(out, "allow", 5);
+    g_free(out);
+    fprintf(stderr, "[portal] access %s\n", allow ? "granted" : "denied");
+    GVariantBuilder r;
+    g_variant_builder_init(&r, G_VARIANT_TYPE("a{sv}"));
+    // choices (checkboxes / radio groups in the dialog) aren't offered: answered with their defaults
+    g_variant_builder_add(&r, "{sv}", "choices", g_variant_new_array(G_VARIANT_TYPE("(ss)"), nullptr, 0));
+    finish(c, allow ? 0 : 1, g_variant_builder_end(&r));
+}
+
+std::string shellExe() {
+    std::string dir = gExe.substr(0, gExe.rfind('/'));
+    std::string p = dir + "/sphere-shell";
+    return access(p.c_str(), X_OK) == 0 ? p : "sphere-shell";
+}
+
+void accessCall(GDBusConnection* conn, const gchar*, const gchar*, const gchar*, const gchar* method, GVariant* params,
+                GDBusMethodInvocation* inv, gpointer) {
+    const gchar *handle = nullptr, *appId = nullptr, *parent = nullptr, *title = nullptr, *subtitle = nullptr, *body = nullptr;
+    GVariant* opts = nullptr;
+    g_variant_get(params, "(&o&s&s&s&s&s@a{sv})", &handle, &appId, &parent, &title, &subtitle, &body, &opts);
+    auto* c = new Call;
+    c->inv = inv;
+    c->conn = conn;
+    c->method = method;
+    std::vector<std::string> argv = {shellExe(), "--ask-access", "--app", appId ? appId : "", "--title", title ? title : "",
+                                     "--subtitle", subtitle ? subtitle : "", "--body", body ? body : ""};
+    const gchar* s = nullptr;
+    if (g_variant_lookup(opts, "grant_label", "&s", &s) && s && *s) argv.insert(argv.end(), {"--grant", s});
+    if (g_variant_lookup(opts, "deny_label", "&s", &s) && s && *s) argv.insert(argv.end(), {"--deny", s});
+    if (g_variant_lookup(opts, "icon", "&s", &s) && s && *s) argv.insert(argv.end(), {"--icon", s});
+    g_variant_unref(opts);
+    std::vector<const gchar*> a;
+    for (auto& x : argv) a.push_back(x.c_str());
+    a.push_back(nullptr);
+    GError* e = nullptr;
+    c->proc = g_subprocess_newv(a.data(), G_SUBPROCESS_FLAGS_STDOUT_PIPE, &e);
+    if (!c->proc) {   // no shell to ask: refuse rather than grant without asking
+        fprintf(stderr, "[portal] can't ask: %s\n", e ? e->message : "?");
+        if (e) g_error_free(e);
+        GVariantBuilder r;
+        g_variant_builder_init(&r, G_VARIANT_TYPE("a{sv}"));
+        finish(c, 2, g_variant_builder_end(&r));
+        return;
+    }
+    c->requestId = g_dbus_connection_register_object(conn, handle, g_dbus_node_info_lookup_interface(gInfo, "org.freedesktop.impl.portal.Request"),
+                                                     &kRequestVt, c, nullptr, nullptr);
+    fprintf(stderr, "[portal] AccessDialog for %s: %s\n", appId && *appId ? appId : "(unsandboxed app)", title ? title : "");
+    g_subprocess_communicate_utf8_async(c->proc, nullptr, nullptr, accessDone, c);
+}
+
+const GDBusInterfaceVTable kAccessVt = {accessCall, nullptr, nullptr, {}};
+
 } // namespace
 
 int runPortal(int, char** argv) {
@@ -244,6 +318,12 @@ int runPortal(int, char** argv) {
                                                    g_dbus_node_info_lookup_interface(gInfo, "org.freedesktop.impl.portal.FileChooser"),
                                                    &kChooserVt, nullptr, nullptr, &e)) {
                 fprintf(stderr, "[portal] %s\n", e ? e->message : "can't register");
+                if (e) g_error_free(e);
+            }
+            if (!g_dbus_connection_register_object(conn, "/org/freedesktop/portal/desktop",
+                                                   g_dbus_node_info_lookup_interface(gInfo, "org.freedesktop.impl.portal.Access"),
+                                                   &kAccessVt, nullptr, nullptr, &e)) {
+                fprintf(stderr, "[portal] %s\n", e ? e->message : "can't register Access");
                 if (e) g_error_free(e);
             }
         },

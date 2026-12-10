@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+  <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef1f6"/></linearGradient>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aaaaae"/><stop offset="1" stop-color="#8e8e93"/></linearGradient>
+  <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="9" flood-opacity="0.22"/></filter>
+</defs>
+<g filter="url(#sh)">
+  <path d="M124,56 h178 l94,94 v282 a28,28 0 0 1 -28,28 h-244 a28,28 0 0 1 -28,-28 v-348 a28,28 0 0 1 28,-28z" fill="url(#pg)" stroke="#000" stroke-opacity="0.08" stroke-width="2"/>
+  <path d="M302,56 v66 a28,28 0 0 0 28,28 h66z" fill="#dfe4ec"/>
+</g>
+<rect x="150" y="180" width="212" height="12" rx="6" fill="#c5ccd8"/><rect x="150" y="214" width="172" height="12" rx="6" fill="#c5ccd8"/><rect x="150" y="248" width="132" height="12" rx="6" fill="#c5ccd8"/><rect x="150" y="282" width="212" height="12" rx="6" fill="#c5ccd8"/><rect x="150" y="316" width="172" height="12" rx="6" fill="#c5ccd8"/>
+<rect x="146" y="352" width="220" height="64" rx="18" fill="url(#bg)"/><rect x="150" y="355" width="212" height="22" rx="11" fill="#fff" fill-opacity="0.25"/><text x="256" y="398" text-anchor="middle" font-family="Inter, Cantarell, sans-serif" font-weight="800" font-size="40" fill="#fff" letter-spacing="2">TXT</text>
+</svg>

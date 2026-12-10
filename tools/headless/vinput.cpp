@@ -1,6 +1,6 @@
 // sphere-vinput: input for headless compositor tests (zwlr_virtual_pointer_v1, zwp_virtual_keyboard_v1).
 //   sphere-vinput WxH  move X Y | click [left|right] | down | up | key super+t | key super | wait MS |
-//                      hold super | release super ...
+//                      hold super | release super | scroll DY ...
 // X Y are logical pixels of the output layout, WxH its size.
 #include <cstdio>
 #include <cstdlib>
@@ -85,6 +85,12 @@ int main(int argc, char** argv) {
             if (c != "up") { zwlr_virtual_pointer_v1_button(ptr, now(), btn, 1); zwlr_virtual_pointer_v1_frame(ptr); }
             if (c == "click") { wl_display_roundtrip(dpy); usleep(30000); }
             if (c != "down") { zwlr_virtual_pointer_v1_button(ptr, now(), btn, 0); zwlr_virtual_pointer_v1_frame(ptr); }
+        } else if (c == "scroll" && i + 1 < argc) {   // scroll <dy>: wheel pixels, positive = down
+            double dy = atof(argv[++i]);
+            zwlr_virtual_pointer_v1_axis_source(ptr, WL_POINTER_AXIS_SOURCE_WHEEL);
+            zwlr_virtual_pointer_v1_axis(ptr, now(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(dy));
+            zwlr_virtual_pointer_v1_frame(ptr);
+            wl_display_roundtrip(dpy);
         } else if (c == "key" && i + 1 < argc) {
             // super+shift+3: modifiers down, the key, everything up in reverse
             std::vector<int> codes;

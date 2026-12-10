@@ -38,6 +38,23 @@ Motion blur: under the snapshot, more scene buffers on the same buffer posed at 
 the window is fast there, so a moving or growing window smears along its path and a still one shows
 none. `SPHERE_MOTION_BLUR=0` turns it off.
 
+**Mission Control and the window switcher** (`overview.cpp`): Super-Tab / F3 / Ctrl-Up (and the shell's
+Mission Control, which asks over the `.ctl` FIFO) take a picture of every window that is not minimised
+(`framePicture`: the frame without its shadow), hide the live windows (`lViews`) and glide the pictures
+into a grid per screen over a dimmed desktop, in `lOverview` (above windows, below the menu bar and Dock,
+which stay usable). Hover or arrow keys outline a window and show its title; click / Return picks it,
+Esc / the desktop leaves. Alt-Tab is a switcher in last-used order: a quick press swaps with the last
+window, held ~0.1 s it shows a panel of window pictures and titles; Tab / Shift-Tab / arrows / the
+pointer pick, letting go of Alt brings it forward (minimised windows come back), Esc cancels.
+
+**Screenshots** (`screenshot.cpp`): Super-Shift-3 / Print take every screen, Super-Shift-4 a dragged
+portion (Space: a window instead), Super-Shift-5 a bar with Entire Screen / Selected Window / Selected
+Portion and Capture (the portion stays, with handles to move and resize it). Ctrl held: to the
+clipboard (the compositor offers image/png itself), otherwise `~/Pictures/Screenshots`. The picture is
+the scene drawn again into our own buffer up to the screenshot's nodes, so the bar and outlines are
+never in it. A window is drawn alone into a transparent buffer (its shadow, titlebar, surface and subsurfaces, then its rounded corners cut, anti-aliased), whole even when covered; Alt leaves the shadow out. PNGs are written with libpng, premultiplied pixels turned back into straight alpha. Also `screenshot [screen|area|window]`
+on the control FIFO (the shell's Spotlight uses it).
+
 ## Dependencies
 
 ```bash

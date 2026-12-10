@@ -7,12 +7,16 @@
 // sub-pages with a back button.
 //   sphere-settings [wifi | bluetooth | network | battery | general | about | storage | datetime | login | language |
 //                    accessibility | appearance | controlcenter | dock | displays | wallpaper | notifications |
-//                    sound | focus | lock | privacy | users | keyboard | mouse | trackpad | printers]
+//                    sound | focus | lock | privacy | users | keyboard | mouse | trackpad | printers |
+//                    softwareupdate | mirrors]
+//   sphere-settings privacy camera | microphone | location | screenshot | background | speakers |
+//                   notification | disks     (what was allowed in the "Allow … ?" dialogs)
 #include "sphere/app.h"
 #include "sphere/sysinfo.h"
 #include "sphere/system.h"
 
 #include <gio/gio.h>
+#include <gio/gdesktopappinfo.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include <algorithm>
@@ -24,6 +28,11 @@
 #include <unistd.h>
 #include <map>
 #include <tuple>
+#include "updates.h"
+#include "mirrors.h"
+#include "appaccess.h"
+#include "sphere/appindex.h"
+#include "sphere/permissions.h"
 
 using namespace sphere;
 using namespace text;
@@ -52,6 +61,7 @@ struct Row {
     std::function<void()> act;            // Link, Button, Check
     std::string button;                   // Button caption ("…" on a Link: a "more" button)
     bool enabled = true, danger = false;
+    bool primary = false;                 // Button: the accent-coloured default button
     float height = 0;                     // Custom
     std::function<void(ui::Node&)> custom;
 };
@@ -99,6 +109,16 @@ const Color cBlue = Color::rgb(10, 122, 255), cGray = Color::rgb(142, 142, 147),
             cRed = Color::rgb(255, 59, 48), cPink = Color::rgb(255, 55, 95), cIndigo = Color::rgb(94, 92, 230),
             cTeal = Color::rgb(48, 176, 199), cOrange = Color::rgb(255, 149, 0), cPurple = Color::rgb(175, 82, 222),
             cBlack = Color::rgb(28, 28, 30);
+// Privacy & Security ▸ Allowed Access: each kind's colour (as on the shell's "Allow … ?" dialog)
+Color accessTint(const std::string& id) {
+    if (id == "camera") return cGreen;
+    if (id == "microphone") return cOrange;
+    if (id == "screenshot") return cPurple;
+    if (id == "background") return cIndigo;
+    if (id == "speakers") return cPink;
+    if (id == "notification") return cRed;
+    return cBlue;
+}
 
 Color lighter(Color c) {
     return Color{std::min(1.f, c.r * 1.15f + 0.04f), std::min(1.f, c.g * 1.15f + 0.04f), std::min(1.f, c.b * 1.15f + 0.04f), c.a};
@@ -312,6 +332,13 @@ private:
     Page batteryPage();
     Page generalPage();
     Page about();
+    Page softwareUpdate();
+    bool installWhenListed_ = false;
+    Page updateLog();
+    Page allUpdates();
+    Row updateRow(const upd::Pkg& k);
+    Page downloadServer();
+    void openDownloadServer();
     Page storage();
     Page loginItems();
     Page language();
@@ -332,6 +359,8 @@ private:
     Page focus();
     Page lockScreen();
     Page privacy();
+    Page accessPage(const appaccess::Kind& k);
+    Page disksPage();
     Page usersPage();
     Page keyboard();
     Page mouse();
@@ -363,7 +392,7 @@ void SystemSettings::started(const std::vector<std::string>& args) {
     int p = paneIndex("general");
     std::string sub;
     if (!args.empty()) {
-        static const char* subs[] = {"about", "storage", "datetime", "login", "language", "sharing"};
+        static const char* subs[] = {"about", "storage", "datetime", "login", "language", "sharing", "softwareupdate", "mirrors"};
         for (const char* s : subs)
             if (args[0] == s) sub = s;
         if (int i = paneIndex(args[0]); sub.empty() && i >= 0) p = i;
@@ -375,6 +404,19 @@ void SystemSettings::started(const std::vector<std::string>& args) {
     else if (sub == "login") push("Login Items", [this] { return loginItems(); });
     else if (sub == "language") push("Language & Region", [this] { return language(); });
     else if (sub == "sharing") push("Sharing", [this] { return sharing(); });
+    else if (sub == "softwareupdate") {
+        push("Software Update", [this] { return softwareUpdate(); });
+        upd::check(false);
+        installWhenListed_ = args.size() > 1 && args[1] == "install";   // softwareupdate install: start installing (tests, faked)
+    } else if (sub == "mirrors") {
+        push("Software Update", [this] { return softwareUpdate(); });
+        upd::check(false);
+        openDownloadServer();
+    } else if (args.size() > 1 && args[0] == "privacy") {   // privacy camera | microphone | ... | disks
+        if (args[1] == "disks") push("Disks", [this] { return disksPage(); });
+        for (const auto& k : appaccess::kinds())
+            if (args[1] == k.id) push(k.label, [this, k] { return accessPage(k); });
+    }
 }
 
 void SystemSettings::openPane(int i) {
@@ -714,6 +756,16 @@ Page SystemSettings::generalPage() {
     p.heroTile = cGray;
     Group a, b, c;
     a.rows.push_back(withIcon(link("About", [this] { push("About", [this] { return about(); }); }), "desktopcomputer", cGray));
+    {
+        const upd::Status& u = upd::status();
+        std::string v = u.state == upd::State::Ready && !u.pkgs.empty() ? std::to_string(u.pkgs.size()) + " available"
+                      : u.state == upd::State::Installing ? "Installing…" : "";
+        if (upd::detect() != upd::Pm::None)
+            a.rows.push_back(withIcon(link("Software Update", [this] {
+                push("Software Update", [this] { return softwareUpdate(); });
+                if (upd::status().state == upd::State::Idle) upd::check(false);
+            }, v), "gearshape.fill", cGray));
+    }
     a.rows.push_back(withIcon(link("Storage", [this] { push("Storage", [this] { return storage(); }); }), "internaldrive.fill", cGray));
     b.rows.push_back(withIcon(link("Login Items", [this] { push("Login Items", [this] { return loginItems(); }); }), "list.bullet", cGray));
     b.rows.push_back(withIcon(link("Language & Region", [this] { push("Language & Region", [this] { return language(); }); }), "globe", cBlue));
@@ -734,6 +786,412 @@ void SystemSettings::rename() {
             });
         },
         m.prettyName.empty() ? m.hostname : m.prettyName);
+}
+
+// ------------------------------------------------------- Software Update
+static std::string whenText(time_t t) {
+    if (!t) return "never";
+    time_t now = time(nullptr);
+    tm a{}, b{};
+    localtime_r(&t, &a);
+    localtime_r(&now, &b);
+    char hm[16];
+    strftime(hm, sizeof hm, "%H:%M", &a);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return std::string("Today at ") + hm;
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday - 1) return std::string("Yesterday at ") + hm;
+    char d[32];
+    strftime(d, sizeof d, "%e %b %Y", &a);
+    std::string s = d;
+    return s.substr(s.find_first_not_of(' '));
+}
+
+Page SystemSettings::softwareUpdate() {
+    using upd::State;
+    const upd::Status& u = upd::status();
+    const S::Machine& m = S::machine();
+    Page p;
+    int security = 0;
+    for (auto& k : u.pkgs) security += k.security;
+    const int n = (int)u.pkgs.size();
+    std::string title, sub;
+    switch (u.state) {
+    case State::Idle:
+    case State::Checking: title = "Checking for updates…"; break;
+    case State::Ready:
+        title = n ? (n == 1 ? "1 update is available" : std::to_string(n) + " updates are available") : "Your system is up to date";
+        break;
+    case State::Installing: title = "Installing updates…"; break;
+    case State::Done:
+        title = u.rebootRequired ? "Restart to finish installing updates"
+                                 : u.installed == 1 ? "1 update installed" : std::to_string(u.installed) + " updates installed";
+        break;
+    case State::Failed: title = "Couldn't update the system"; break;
+    }
+    std::string os = m.os.empty() ? "SphereOS" : m.os;
+    sub = os + " · " + upd::pmName(u.pm);
+    if (u.state == State::Installing) sub = u.stage.empty() ? "Preparing…" : u.stage;
+    else if (u.state == State::Failed) sub = u.error;
+    else if (u.state == State::Ready && n && security) sub = std::to_string(security) + (security == 1 ? " security update" : " security updates") + " · " + sub;
+
+    Group g;
+    Row hero;
+    hero.kind = Kind::Custom;
+    hero.height = u.state == State::Installing ? 104 : 84;
+    const bool spin = u.state == State::Checking || u.state == State::Idle || (u.state == State::Installing && u.progress < 0);
+    const bool bar = u.state == State::Installing;
+    const float prog = u.progress;
+    const State st = u.state;
+    hero.custom = [this, title, sub, spin, bar, prog, st](ui::Node& n) {
+        auto& L = layout();
+        auto& R = r();
+        n.row().align(YGAlignCenter).pad(14, 12).gap(14);
+        ui::Node& ic = L.box().size(52, 52).shrink(0);
+        ic.onPaint([this, &R, st](const Rect& f) {
+            Color c = st == State::Failed ? cRed : st == State::Done ? cGreen : cGray;
+            tile(f, 12, c, st == State::Failed ? "exclamationmark.triangle.fill" : st == State::Done ? "checkmark" : "gearshape.fill", 0.2f);
+        });
+        n.add(ic);
+        ui::Node& col = L.box().column().grow().shrink(1).gap(4);
+        col.add(L.label(title, Semibold, 15, kInk));
+        col.add(L.label(ts().ellipsize(Regular, 12, sub, 460), Regular, 12, kInk2));
+        if (bar) {
+            ui::Node& b = L.box().h(6).margin(YGEdgeTop, 8);
+            float t = now();
+            b.onPaint([&R, prog, t](const Rect& f) {
+                R.rect(f, 3, fg(0.12f));
+                if (prog >= 0) {
+                    R.rect({f.x, f.y, std::max(6.f, f.w * std::clamp(prog, 0.f, 1.f)), f.h}, 3, kAccent);
+                } else {   // not known yet: a segment sweeping across
+                    float w = f.w * 0.25f, x = f.x + std::fmod(t * 0.6f, 1.25f) * f.w - w;
+                    R.pushClip(f);
+                    R.rect({x, f.y, w, f.h}, 3, kAccent);
+                    R.popClip();
+                }
+            });
+            col.add(b);
+        }
+        n.add(col);
+        if (spin) {
+            ui::Node& sp = L.box().size(20, 20).shrink(0);
+            float t = now();
+            sp.onPaint([&R, t](const Rect& f) {
+                // eight dots, the bright one going round
+                for (int i = 0; i < 8; i++) {
+                    float a = i * 0.785398f;
+                    float k = std::fmod(8 + i - std::floor(t * 10), 8.f) / 8.f;
+                    float cx = f.cx() + std::cos(a) * 7, cy = f.cy() + std::sin(a) * 7;
+                    R.rect({cx - 1.5f, cy - 1.5f, 3, 3}, 1.5f, fg(0.15f + 0.7f * (1 - k)));
+                }
+            });
+            n.add(sp);
+        }
+    };
+    g.rows.push_back(hero);
+    if (st == State::Ready && n) {
+        Row b = button("Install all updates now", "Update Now", [] { upd::install(); });
+        b.primary = true;
+        b.detail = "You'll be asked for your password.";
+        g.rows.push_back(b);
+    }
+    if (st == State::Done && u.rebootRequired) {
+        Row b = button("Some updates need a restart", "Restart Now", [this] {
+            sheet_ = Sheet{true, false, false, false, "Restart now?", "Open apps will be closed.", "", "Restart",
+                           [](const std::string&) { S::sessionAction(S::SessionAction::Restart); }};
+            redraw();
+        });
+        b.primary = true;
+        g.rows.push_back(b);
+    }
+    if (st == State::Failed) g.rows.push_back(button("Try again", "Try Again", [] { upd::check(false); }));
+    if (st == State::Ready || st == State::Done || st == State::Failed) {
+        Row c = button("Last checked: " + whenText(u.lastCheck), "Check Now", [] { upd::check(true); });
+        c.enabled = u.refreshable;
+        if (!u.refreshable) c.detail = "Install pacman-contrib to check for new updates.";
+        g.rows.push_back(c);
+    }
+    p.groups.push_back(g);
+
+    if (st != State::Installing) {
+        const mir::State& ms = mir::state();
+        std::string where;
+        if (ms.pm == upd::Pm::Apt) where = mir::host(ms.primary);
+        else if (ms.pm == upd::Pm::Pacman) {
+            auto use = mir::pacInUse();
+            if (!use.empty()) where = mir::host(ms.pac[(size_t)use[0]].url) + (use.size() > 1 ? " +" + std::to_string(use.size() - 1) : "");
+        }
+        Group sv;
+        sv.rows.push_back(withIcon(link("Download Server", [this] { openDownloadServer(); }, where), "globe", cBlue));
+        p.groups.push_back(sv);
+    }
+
+    if (!u.pkgs.empty()) {
+        // the first five (security first); the rest on their own page
+        constexpr int kShown = 5;
+        Group l{n == 1 ? "1 Update" : std::to_string(n) + " Updates"};
+        for (int i = 0; i < std::min(n, kShown); i++) l.rows.push_back(updateRow(u.pkgs[(size_t)i]));
+        if (n > kShown)
+            l.rows.push_back(link("See More", [this] { push("All Updates", [this] { return allUpdates(); }); },
+                                  std::to_string(n - kShown) + " more"));
+        p.groups.push_back(l);
+    }
+    if (!u.log.empty() && st != State::Checking) {
+        Group d;
+        d.rows.push_back(link("Show Details", [this] { push("Details", [this] { return updateLog(); }); }));
+        p.groups.push_back(d);
+    }
+    return p;
+}
+
+// ------------------------------------------------------- Download Server (mirrors)
+void SystemSettings::openDownloadServer() {
+    if (!mir::busy()) mir::load();
+    push("Download Server", [this] { return downloadServer(); });
+}
+
+static std::string msText(int ms) {
+    return ms == -2 ? "" : ms < 0 ? "No answer" : std::to_string(ms) + " ms";
+}
+
+Page SystemSettings::downloadServer() {
+    const mir::State& m = mir::state();
+    const bool busy = mir::busy();
+    Page p;
+    auto ordinal = [](int i) {
+        static const char* sfx[] = {"th", "st", "nd", "rd"};
+        int n = i + 1, k = n % 100 >= 11 && n % 100 <= 13 ? 0 : n % 10 <= 3 ? n % 10 : 0;
+        return n == 1 ? std::string("First") : std::to_string(n) + sfx[k];
+    };
+
+    if (m.pm == upd::Pm::Apt) {
+        // ---- where the distribution's own software comes from
+        auto presets = mir::aptPresets();
+        std::vector<std::string> opts;
+        int sel = -1;
+        for (size_t i = 0; i < presets.size(); i++) {
+            opts.push_back(presets[i].label);
+            std::string a = presets[i].uri, b = m.primary;
+            while (!a.empty() && a.back() == '/') a.pop_back();
+            if (a == b) sel = (int)i;
+        }
+        opts.push_back("Other…");
+        std::string distro = m.distro == "ubuntu" ? "Ubuntu" : m.distro == "debian" ? "Debian" : m.distro;
+        Group g{"Download From", "Where " + distro + "'s software and updates are downloaded from."};
+        Row srv = popup("Server", opts, sel, [this, presets](int i) {
+            if (i < (int)presets.size()) { mir::setPrimary(presets[(size_t)i].uri); return; }
+            ask("Use a Different Server", "Enter the address of a mirror, for example https://mirror.example.org/ubuntu", "Use", false,
+                [](const std::string& s) { mir::setPrimary(s); }, mir::state().primary);
+        });
+        srv.detail = m.primary.empty() ? "No server found in the software sources" : m.primary;
+        srv.enabled = !busy;
+        g.rows.push_back(withIcon(srv, "globe", cBlue));
+
+        // ---- speed test
+        Row t = button(m.running == mir::Op::Probe ? "Testing servers…" : "Find the fastest server", "Test Speed", [] { mir::probe(); });
+        t.enabled = !busy;
+        t.detail = "Times the servers near you; this takes a few seconds.";
+        g.rows.push_back(t);
+        int shown = 0;
+        for (auto& pr : m.probes) {
+            if (shown++ >= 10) break;
+            std::string url = pr.url;
+            Row c = check(mir::host(url), url == m.primary, [url] { mir::setPrimary(url); });
+            c.detail = msText(pr.ms) + (pr.ms >= 0 ? " · " + url : "");
+            c.enabled = !busy && pr.ms >= 0;
+            g.rows.push_back(c);
+        }
+        p.groups.push_back(g);
+
+        // ---- components
+        static const std::map<std::string, std::string> what = {
+            {"main", m.distro == "ubuntu" ? "Free software supported by Canonical" : "Free software"},
+            {"restricted", "Proprietary drivers for devices"},
+            {"universe", "Free software maintained by the community"},
+            {"multiverse", "Software restricted by copyright or legal issues"},
+            {"contrib", "Free software that depends on non-free software"},
+            {"non-free", "Software with restrictive licences"},
+            {"non-free-firmware", "Firmware for devices"}};
+        Group c{"Software from " + distro};
+        for (auto& comp : mir::aptComponents()) {
+            auto it = what.find(comp);
+            Row r = toggle(comp, mir::compOn(comp), [comp](bool on) { mir::setComp(comp, on); },
+                           it == what.end() ? "" : it->second);
+            r.enabled = !busy && !(comp == "main");
+            c.rows.push_back(r);
+        }
+        p.groups.push_back(c);
+
+        // ---- everything else: PPAs, vendors
+        Group o{"Other Software"};
+        for (int i = 0; i < (int)m.entries.size(); i++) {
+            const mir::AptEntry& e = m.entries[(size_t)i];
+            if (mir::isPrimary(e) || e.uris.empty()) continue;
+            std::string file = m.files[(size_t)e.file].path;
+            file = file.substr(file.rfind('/') + 1);
+            std::string suite = e.suites.empty() ? "" : e.suites[0];
+            Row r = toggle(mir::host(e.uris[0]) + (suite.empty() || suite == "/" || suite == "./" ? "" : "  " + suite), e.enabled,
+                           [i](bool on) { mir::setEntryEnabled(i, on); });
+            std::string types;
+            for (auto& ty : e.types) types += (types.empty() ? "" : ", ") + std::string(ty == "deb-src" ? "Source" : "Binary");
+            std::string comps;
+            for (auto& x : e.comps) comps += (comps.empty() ? "" : " ") + x;
+            r.detail = file + (comps.empty() ? "" : " · " + comps) + (types == "Binary" ? "" : " · " + types);
+            r.enabled = !busy;
+            o.rows.push_back(r);
+        }
+        if (o.rows.empty()) o.rows.push_back(value("No other software sources", ""));
+        p.groups.push_back(o);
+    } else if (m.pm == upd::Pm::Pacman) {
+        // ---- in use, in order
+        auto use = mir::pacInUse();
+        Group g{"Mirrors in Use", "pacman tries them in this order and moves on when one fails."};
+        std::vector<std::string> order;
+        for (size_t i = 0; i < use.size(); i++) order.push_back(ordinal((int)i));
+        order.push_back("Don't Use");
+        for (size_t i = 0; i < use.size(); i++) {
+            const mir::PacMirror& pm = m.pac[(size_t)use[i]];
+            std::string url = pm.url;
+            int n = (int)use.size();
+            Row r = popup(mir::host(url), order, (int)i, [url, n](int k) {
+                if (k >= n) mir::setMirrorEnabled(url, false);
+                else mir::moveTo(url, k);
+            });
+            std::string ms = msText(mir::probeMs(url));
+            r.detail = pm.country + (ms.empty() ? "" : " · " + ms);
+            r.enabled = !busy && !(n == 1);
+            g.rows.push_back(r);
+        }
+        if (use.empty()) g.rows.push_back(value("No mirror is in use", "pacman can't download anything"));
+        Row add = button("Add a mirror by its address", "Add…", [this] {
+            ask("Add a Mirror", "Enter the mirror's address, for example https://mirror.example.org/archlinux", "Add", false,
+                [](const std::string& s) { mir::addMirror(s); });
+        });
+        add.enabled = !busy;
+        g.rows.push_back(add);
+        p.groups.push_back(g);
+
+        // ---- the others, by country
+        Group c{"More Mirrors"};
+        int sel = -1;
+        for (size_t i = 0; i < m.countries.size(); i++)
+            if (m.countries[i] == m.country) sel = (int)i;
+        Row cr = popup("Country", m.countries, sel, [](int i) {
+            const auto& cs = mir::state().countries;
+            if (i >= 0 && i < (int)cs.size()) mir::setCountry(cs[(size_t)i]);
+        });
+        cr.enabled = !busy;
+        c.rows.push_back(withIcon(cr, "globe", cBlue));
+        Row f = button(m.running == mir::Op::Fetch ? "Downloading the mirror list…" : "Latest mirrors from archlinux.org", "Update List",
+                       [] { mir::fetchCountry(); });
+        f.enabled = !busy;
+        c.rows.push_back(f);
+        Row t = button(m.running == mir::Op::Probe ? "Testing mirrors…" : "Test the mirrors in use and in " + m.country, "Test Speed",
+                       [] { mir::probe(); });
+        t.enabled = !busy;
+        c.rows.push_back(t);
+        int ok = 0;
+        for (auto& pr : m.probes) ok += pr.ms >= 0;
+        if (ok) {
+            Row u = button("Use the " + std::to_string(std::min(ok, 3)) + " fastest, in order", "Use Fastest", [] { mir::useFastest(3); });
+            u.enabled = !busy;
+            c.rows.push_back(u);
+        }
+        std::vector<const mir::PacMirror*> rest;
+        for (auto& pm : m.pac)
+            if (!pm.enabled && pm.country == m.country) rest.push_back(&pm);
+        // tested ones first, fastest first
+        std::stable_sort(rest.begin(), rest.end(), [](auto* a, auto* b) {
+            int x = mir::probeMs(a->url), y = mir::probeMs(b->url);
+            auto key = [](int v) { return v >= 0 ? v : v == -2 ? 1000000 : 2000000; };
+            return key(x) < key(y);
+        });
+        for (auto* pm : rest) {
+            std::string url = pm->url;
+            Row r = toggle(mir::host(url), false, [url](bool on) { if (on) mir::setMirrorEnabled(url, true); });
+            std::string ms = msText(mir::probeMs(url));
+            r.detail = url.rfind("https", 0) == 0 ? "HTTPS" : "HTTP";
+            if (!ms.empty()) r.detail += " · " + ms;
+            r.enabled = !busy;
+            c.rows.push_back(r);
+        }
+        if (rest.empty()) c.rows.push_back(value("No other mirrors in " + (m.country.empty() ? std::string("this list") : m.country), ""));
+        p.groups.push_back(c);
+    } else {
+        Group g;
+        g.rows.push_back(value("No supported package manager", "apt or pacman"));
+        p.groups.push_back(g);
+        return p;
+    }
+
+    // ---- saving
+    Group s;
+    if (!m.error.empty()) s.rows.push_back(withIcon(value(m.error, ""), "exclamationmark.triangle.fill", cOrange));
+    else if (!m.info.empty() && !busy) s.rows.push_back(withIcon(value(m.info, ""), "checkmark", cGreen));
+    const bool dirty = mir::dirty();
+    if (m.running == mir::Op::Apply) {
+        s.rows.push_back(value("Saving and reloading the package lists…", ""));
+    } else {
+        Row rv = button(dirty ? "You have changes that aren't saved yet" : "No changes", "Revert", [] { mir::load(); });
+        rv.enabled = dirty && !busy;
+        s.rows.push_back(rv);
+        Row ap = button("Save the changes and reload the package lists", "Apply", [] { mir::apply(); });
+        ap.primary = true;
+        ap.enabled = dirty && !busy;
+        ap.detail = "You'll be asked for your password. A copy of each file is kept as .sphere-bak.";
+        s.rows.push_back(ap);
+    }
+    p.groups.push_back(s);
+    return p;
+}
+
+Row SystemSettings::updateRow(const upd::Pkg& k) {
+    Row r = value(k.name, k.from.empty() ? k.to : k.from + "  →  " + k.to);
+    if (k.security) r.detail = "Security · " + k.repo;
+    else if (!k.repo.empty()) r.detail = k.repo;
+    if (k.security) r.trail = {"lock.fill"};
+    return r;
+}
+
+Page SystemSettings::allUpdates() {
+    const auto& pkgs = upd::status().pkgs;
+    const int n = (int)pkgs.size();
+    Page p;
+    Group sec{"Security Updates"}, other{"Other Updates"};
+    for (auto& k : pkgs) (k.security ? sec : other).rows.push_back(updateRow(k));
+    if (sec.rows.empty()) other.title = n == 1 ? "1 Update" : std::to_string(n) + " Updates";
+    if (!sec.rows.empty()) p.groups.push_back(sec);
+    if (!other.rows.empty()) p.groups.push_back(other);
+    if (n == 0) {   // installed meanwhile
+        Group g;
+        g.rows.push_back(value("No updates", ""));
+        p.groups.push_back(g);
+    }
+    return p;
+}
+
+Page SystemSettings::updateLog() {
+    const auto& log = upd::status().log;
+    Page p;
+    Group g{"Package manager output"};
+    Row out;
+    out.kind = Kind::Custom;
+    size_t first = log.size() > 200 ? log.size() - 200 : 0;
+    std::vector<std::string> lines(log.begin() + (long)first, log.end());
+    out.height = 20 + 15 * (float)lines.size();
+    out.custom = [this, lines](ui::Node& n) {
+        auto& R = r();
+        ui::Node& b = layout().box().grow().h(15 * (float)lines.size());
+        b.onPaint([this, &R, lines](const Rect& f) {
+            float y = f.y;
+            for (auto& l : lines) {
+                ts().draw(R, Mono, 11, f.x, y, ts().ellipsize(Mono, 11, l, f.w), kInk2);
+                y += 15;
+            }
+        });
+        n.pad(12, 10).add(b);
+    };
+    g.rows.push_back(out);
+    p.groups.push_back(g);
+    return p;
 }
 
 Page SystemSettings::about() {
@@ -1088,6 +1546,10 @@ Page SystemSettings::dock() {
         settings().set("dock.indicators", v ? 1 : 0);
         saveSettings();
     }));
+    g.rows.push_back(toggle("Minimize windows into application icon", settings().flag("dock.minimizeToApp"), [this](bool v) {
+        settings().set("dock.minimizeToApp", v ? 1 : 0);
+        saveSettings();
+    }, "Off: each minimized window gets its own tile next to the Trash"));
     p.groups.push_back(g);
     Group w{"Windows"};
     w.rows.push_back(gsEnum("Double-click a window's title bar to", WM, "action-double-click-titlebar",
@@ -1567,6 +2029,22 @@ Page SystemSettings::privacy() {
     g.rows.push_back(withIcon(gsToggle("Report technical problems", PRIV, "report-technical-problems"),
                               "exclamationmark.bubble.fill", cGray));
     p.groups.push_back(g);
+
+    // what was allowed in the "Allow … ?" dialogs
+    Group a{"Allowed Access", "Apps ask before they use these. Change your answers here."};
+    for (const auto& k : appaccess::kinds()) {
+        auto gs = appaccess::grantsFor(k);
+        int on = 0;
+        for (auto& x : gs) on += x.allowed();
+        std::string v = gs.empty() ? "None" : std::to_string(on) + " of " + std::to_string(gs.size());
+        a.rows.push_back(withIcon(link(k.label, [this, k] { push(k.label, [this, k] { return accessPage(k); }); }, v), k.symbol, accessTint(k.id)));
+    }
+    int disks = 0;
+    for (auto& e : sphere::perms::load()) disks += e.kind == "disk" && e.allow;
+    a.rows.push_back(withIcon(link("Disks", [this] { push("Disks", [this] { return disksPage(); }); },
+                                   settings().flag("disks.allowAll") ? "Always allowed" : disks ? std::to_string(disks) + " allowed" : "Ask"),
+                              "externaldrive", cGray));
+    p.groups.push_back(a);
     Group s{"Security"};
     s.rows.push_back(gsToggle("Protect against unknown USB devices", PRIV, "usb-protection", false,
                               "Block new USB devices while the screen is locked"));
@@ -1582,6 +2060,82 @@ Page SystemSettings::privacy() {
     t.rows.push_back(gsToggle("Remove old temporary files", PRIV, "remove-old-temp-files"));
     t.rows.push_back(gsIntChoice("Remove files older than", PRIV, "old-files-age", {{1, "1 day"}, {7, "7 days"}, {14, "14 days"}, {30, "30 days"}}));
     p.groups.push_back(t);
+    return p;
+}
+
+// an app by its id ("com.google.Chrome"): its name and icon file, from its desktop entry (even one
+// Launchpad doesn't show)
+static std::pair<std::string, std::string> appLook(const std::string& id) {
+    for (auto& app : sphere::apps::all())
+        if (app.id == id + ".desktop") return {app.name, app.iconPath};
+    std::string name = id, icon;
+    if (GDesktopAppInfo* d = g_desktop_app_info_new((id + ".desktop").c_str())) {
+        name = g_app_info_get_name(G_APP_INFO(d));
+        if (GIcon* gi = g_app_info_get_icon(G_APP_INFO(d))) {
+            if (G_IS_THEMED_ICON(gi)) {
+                const gchar* const* names = g_themed_icon_get_names(G_THEMED_ICON(gi));
+                if (names && names[0]) icon = sphere::apps::findIcon(names[0]);
+            } else if (G_IS_FILE_ICON(gi)) {
+                if (gchar* p = g_file_get_path(g_file_icon_get_file(G_FILE_ICON(gi)))) { icon = p; g_free(p); }
+            }
+        }
+        g_object_unref(d);
+    }
+    return {name, icon};
+}
+
+// one kind of access: every app that asked, on or off
+Page SystemSettings::accessPage(const appaccess::Kind& k) {
+    Page p;
+    p.heroTitle = k.label;
+    p.heroIcon = k.symbol;
+    p.heroTile = accessTint(k.id);
+    p.heroText = "Apps that asked to use this. An app that is switched off is told no without asking again.";
+    Group g;
+    auto gs = appaccess::grantsFor(k);
+    std::string err = appaccess::error();
+    for (auto& x : gs) {
+        auto [name, icon] = appLook(x.app);
+        Row r = toggle(name, x.allowed(), [x](bool v) { appaccess::set(x, v); });
+        if (name != x.app) r.detail = x.app;
+        r.image = icon;
+        r.icon = "@app";
+        g.rows.push_back(r);
+    }
+    if (gs.empty()) g.rows.push_back(value(err.empty() ? "No apps have asked yet" : err, ""));
+    p.groups.push_back(g);
+    if (!gs.empty()) {
+        Group r;
+        r.rows.push_back(button("Ask again", "Reset", [k] {
+            for (auto& x : appaccess::grantsFor(k)) appaccess::remove(x);
+        }));
+        r.rows.back().detail = "Forget every answer: apps ask the next time they need it";
+        p.groups.push_back(r);
+    }
+    return p;
+}
+
+// disks (USB sticks, SD cards) open only once allowed (sphere-shell asks)
+Page SystemSettings::disksPage() {
+    Page p;
+    Group g;
+    g.rows.push_back(toggle("Ask before opening new disks", !settings().flag("disks.allowAll"), [this](bool v) {
+        settings().set("disks.allowAll", v ? 0 : 1);
+        saveSettings();
+    }, "A disk you plug in opens only after you allow it"));
+    p.groups.push_back(g);
+    Group d{"Allowed Disks"};
+    for (auto& e : sphere::perms::load()) {
+        if (e.kind != "disk" || !e.allow) continue;
+        std::string id = e.id;
+        Row r = button(e.label.empty() ? id : e.label, "Forget", [id] { sphere::perms::forget("disk", id); });
+        r.detail = id;
+        r.icon = "externaldrive";
+        r.tile = cGray;
+        d.rows.push_back(r);
+    }
+    if (d.rows.empty()) d.rows.push_back(value("No disks yet", ""));
+    p.groups.push_back(d);
     return p;
 }
 
@@ -1817,6 +2371,13 @@ bool SystemSettings::key(const platform::InputEvent& e) {
 void SystemSettings::tick() {
     S::pump();
     if (r().takeDecoded()) redraw();   // wallpaper thumbnails
+    if (upd::poll()) redraw();
+    if (installWhenListed_ && upd::status().state == upd::State::Ready) {
+        installWhenListed_ = false;
+        upd::install();
+    }
+    if (mir::poll()) redraw();
+    if (upd::busy() || mir::busy()) animate();        // the spinner
     if (!pickResult_.empty() && access(pickResult_.c_str(), F_OK) == 0) {
         std::ifstream f(pickResult_);
         std::string line;
@@ -1892,6 +2453,12 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         std::string sym = rw.icon, img = rw.image;
         Color c = rw.tile;
         ic.onPaint([this, &R, sym, img, c](const Rect& f) {
+            if (sym == "@app") {   // an app's own icon, as it is ("app" in a tile if it has none)
+                gfx::Texture t = img.empty() ? gfx::Texture{} : R.loadImage(img, 52, 52);
+                if (t.id) R.image(f, t.id, 0);
+                else tile(f, 6.5f, c, "app", 0.19f);
+                return;
+            }
             if (img.empty()) { tile(f, 6.5f, c, sym, 0.19f); return; }
             gfx::Texture t = img == "@person" ? gfx::Texture{} : R.loadImage(img, 52, 52);
             if (t.id) { R.image(f, t.id, f.w / 2); return; }
@@ -1977,11 +2544,16 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         ui::Node& b = L.box().h(24).w(tw + 24).center().shrink(0);
         if (rw.enabled) b.hit("act:" + id);
         bool hotb = hover() == "act:" + id;
-        b.onPaint([&R, hotb](const Rect& f) {
+        bool prim = rw.primary && rw.enabled;
+        b.onPaint([&R, hotb, prim](const Rect& f) {
+            if (prim) {
+                R.rect(f, 6, hotb ? lighter(kAccent) : kAccent);
+                return;
+            }
             R.rect(f, 6, fg(hotb ? 0.18f : 0.11f));
             R.rectBorder(f, 6, Color::black(0), 0.5f, fg(0.08f));
         });
-        b.add(L.label(rw.button, Regular, 13, rw.danger ? cRed : ink));
+        b.add(L.label(rw.button, prim ? Medium : Regular, 13, prim ? Color::white() : rw.danger ? cRed : ink));
         row.add(b);
         break;
     }

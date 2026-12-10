@@ -137,8 +137,9 @@ if [ "$COMP" = sphere ] && [ -x "$HERE/sphere-compositor" ]; then
   mkdir -p "$SC"
   send="$HERE/sphere-shell --send"
   cat > "$SC/keys" <<KEYS
-A-Tab next-window
-A-S-Tab prev-window
+A-Tab switcher
+A-S-Tab switcher-back
+W-Tab mission-control
 A-F4 close
 W-w close
 W-q close
@@ -153,14 +154,16 @@ C-W-f fullscreen
 Super_L release exec $send launchpad
 F4 exec $send launchpad
 A-space exec $send spotlight
-F3 exec $send mission-control
-C-Up exec $send mission-control
+F3 mission-control
+C-Up mission-control
 W-t exec $HERE/sphere-terminal
 W-e exec $HERE/sphere-files
-Print exec $HERE/sphere-screenshot
-W-S-3 exec $HERE/sphere-screenshot
-W-S-4 exec $HERE/sphere-screenshot
-W-S-5 exec $HERE/sphere-screenshot
+Print screenshot screen
+W-S-3 screenshot screen
+C-W-S-3 screenshot screen
+W-S-4 screenshot area
+C-W-S-4 screenshot area
+W-S-5 screenshot
 XF86AudioRaiseVolume exec $send volume-up
 XF86AudioLowerVolume exec $send volume-down
 XF86AudioMute exec $send volume-mute
@@ -234,6 +237,7 @@ if [ "$COMP" = labwc ]; then
     <keybind key="A-space"><action name="Execute" command="$send spotlight"/></keybind>
     <keybind key="F3"><action name="Execute" command="$send mission-control"/></keybind>
     <keybind key="C-Up"><action name="Execute" command="$send mission-control"/></keybind>
+    <keybind key="W-Tab"><action name="Execute" command="$send mission-control"/></keybind>
     <keybind key="W-t"><action name="Execute" command="$HERE/sphere-terminal"/></keybind>
     <keybind key="W-e"><action name="Execute" command="$HERE/sphere-files"/></keybind>
     <keybind key="Print"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>

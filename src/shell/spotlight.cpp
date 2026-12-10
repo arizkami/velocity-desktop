@@ -11,6 +11,7 @@
 //   * the results panel drips out of the capsule's underside and tears away;
 //   * everything wobbles a little as it settles, like water.
 // SPHERE_ANIM_SLOW=10 plays it ten times slower.
+#include "shell/appmenus.h"
 #include "shell/shell.h"
 #include "sphere/appindex.h"
 #include "sphere/motion.h"
@@ -331,6 +332,8 @@ void Shell::spotlightOpen(const SpResult& r) {
         else if (r.arg == "finder") startApp("files", "");
         else if (r.arg == "terminal") startApp("terminal", "");
         else if (r.arg == "screenshot") {
+            // sphere-compositor: its screenshot bar (screen / window / portion); elsewhere the whole screen
+            if (compositorCtl("screenshot")) break;
             std::error_code ec;
             auto dir = fs::read_symlink("/proc/self/exe", ec).parent_path();
             spawnDetached({(dir / "sphere-screenshot").string()});

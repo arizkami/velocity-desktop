@@ -179,6 +179,9 @@ bool setAlsaOutput(const AlsaOutput& o, std::string* error = nullptr);
 // the output to come back to after the sound server restarted ("" = none): reopened when it is
 // not open and the default output is the server's dummy one
 void restoreAlsaOutput(const std::string& pcm);
+// the card's hardware controls on the way to `o` to 0 dB and on (done by refreshAudio for the ALSA
+// outputs SphereOS opened itself); the dB gained. dry: print what it would do, change nothing
+float alsaHardwareGain(const AlsaOutput& o, bool dry);
 void setDefaultInput(const std::string& name);
 // Record from this ALSA input: its source if the server has one, else the server opens the PCM
 // (module-alsa-source, "sphere_alsa_in_<card>_<dev>"), which becomes the default input; the
@@ -233,8 +236,8 @@ std::vector<std::pair<std::string, std::string>> inputSources();
 // ------------------------------------------------------------ wallpaper
 // the desktop-wide picture (org.gnome.desktop.background, light and dark)
 void setWallpaper(const std::string& path);
-// pictures to offer: ~/Pictures/Wallpapers (all), ~/Pictures (top level), SphereOS's wallpapers/,
-// /usr/share/backgrounds; the user's own first
+// pictures to offer: SphereOS's own (share/sphereos/wallpapers, CC-licensed), ~/Pictures/Wallpapers (all),
+// ~/Pictures (top level), a local wallpapers/, /usr/share/backgrounds
 std::vector<std::string> wallpaperChoices();
 bool isPicture(const std::string& path);   // by extension: jpg jpeg png webp bmp gif tif tiff avif heic
 

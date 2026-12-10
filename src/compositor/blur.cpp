@@ -361,7 +361,9 @@ bool sceneWalk(wlr_scene_node* n, int ox, int oy, wlr_scene_node* stop, std::vec
         out.push_back({n, x, y, r->width, r->height});
     } else if (n->type == WLR_SCENE_NODE_BUFFER) {
         wlr_scene_buffer* b = wlr_scene_buffer_from_node(n);
-        if (!b->buffer) return true;
+        // wlroots lets go of a non-client buffer once its texture is uploaded (our titlebars,
+        // shadows): the texture is what there is to draw then
+        if (!b->buffer && !b->WLR_PRIVATE.texture) return true;
         int w = b->dst_width > 0 ? b->dst_width : b->WLR_PRIVATE.buffer_width;
         int h = b->dst_height > 0 ? b->dst_height : b->WLR_PRIVATE.buffer_height;
         out.push_back({n, x, y, w, h});

@@ -3,6 +3,7 @@
 // Backends follow wlroots: a TTY (DRM + libinput), a window on the current desktop (nested), or
 // WLR_BACKENDS=headless (tests: tools/headless/comp-shot.sh).
 #include "server.h"
+#include <filesystem>
 #include <csignal>
 #include <sys/wait.h>
 
@@ -78,7 +79,7 @@ int main(int argc, char** argv) {
     s->layout = wlr_output_layout_create(s->dpy);
     s->sceneLayout = wlr_scene_attach_output_layout(s->scene, s->layout);
     wlr_xdg_output_manager_v1_create(s->dpy, s->layout);
-    for (auto** t : {&s->lBackground, &s->lBottom, &s->lViews, &s->lAnim, &s->lTop, &s->lFull, &s->lOverlay, &s->lPopups,
+    for (auto** t : {&s->lBackground, &s->lBottom, &s->lViews, &s->lAnim, &s->lOverview, &s->lTop, &s->lFull, &s->lOverlay, &s->lPopups,
                      &s->lUnmanaged, &s->lDrag})
         *t = wlr_scene_tree_create(&s->scene->tree);
 
@@ -119,6 +120,10 @@ int main(int argc, char** argv) {
     if (!startup.empty()) s->spawn(startup);
     wl_display_run(s->dpy);
     if (!s->ctlPath.empty()) unlink(s->ctlPath.c_str());
+    if (!s->minimizedDir.empty()) {   // the minimised windows' pictures go with the session
+        std::error_code ec;
+        std::filesystem::remove_all(s->minimizedDir, ec);
+    }
     if (!s->layoutFile.empty()) unlink(s->layoutFile.c_str());
     if (!s->appmenuFile.empty()) unlink(s->appmenuFile.c_str());
 

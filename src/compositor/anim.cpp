@@ -11,11 +11,16 @@
 //   genie     minimise into the Dock icon through a funnel, 360 ms ease-in-out;
 //             the snapshot is cut into horizontal strips, the bottom ones
 //             leave first; restore plays it backwards                        (genio.rs)
+//             With GLES2 the window is drawn as a mesh (a row of vertices every ~2 px of its
+//             height, rows joined by triangles) into a buffer of its own each frame, so its
+//             edges bend smoothly instead of stepping strip by strip; ghosts go in the same buffer.
 // Motion blur: behind the snapshot, kGhosts copies of it posed a few ms earlier and later (sharing
 // its buffer), faint where the window moves fast and gone where it hardly moves: a smear along the
 // path like a camera shutter's. SPHERE_MOTION_BLUR=0 turns it off.
 #include "server.h"
 #include "../sphere/motion.h"
+#include <cairo.h>
+#include <cctype>
 
 namespace sc {
 
@@ -42,6 +47,12 @@ struct Anim {
     wlr_box ref{};               // the window frame when the snapshot was taken
     double t0 = 0, dur = 0;
     bool revealed = false;
+    // genie as a mesh (GLES2): the snapshot as a texture, drawn into chain's buffers over `area`
+    bool mesh = false;
+    wlr_texture* tex = nullptr;
+    wlr_swapchain* chain = nullptr;
+    wlr_box area{};              // layout box the buffers cover
+    int areaW = 0, areaH = 0;    // their pixels
 };
 
 // wlroots asserts 0 <= opacity <= 1; float rounding at the end of a fade lands just below 0
@@ -136,6 +147,107 @@ static wlr_buffer* softSnapshot(Server* s, const Snap& snap) {
     return src;
 }
 
+// part of `src` (buffer pixels) drawn into a new dw x dh buffer, bilinear
+static wlr_buffer* scaledCopy(Server* s, wlr_buffer* src, const wlr_fbox& box, int dw, int dh) {
+    const wlr_drm_format* fmt = argbFormat(s);
+    wlr_buffer* dst = fmt ? wlr_allocator_create_buffer(s->allocator, dw, dh, fmt) : nullptr;
+    wlr_texture* tex = dst ? wlr_texture_from_buffer(s->renderer, src) : nullptr;
+    wlr_render_pass* pass = tex ? wlr_renderer_begin_buffer_pass(s->renderer, dst, nullptr) : nullptr;
+    if (!pass) {
+        if (tex) wlr_texture_destroy(tex);
+        if (dst) wlr_buffer_drop(dst);
+        return nullptr;
+    }
+    wlr_render_rect_options clear{};
+    clear.box = {0, 0, dw, dh};
+    clear.color = {0, 0, 0, 0};
+    clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+    wlr_render_pass_add_rect(pass, &clear);
+    wlr_render_texture_options to{};
+    to.texture = tex;
+    to.src_box = box;
+    to.dst_box = {0, 0, dw, dh};
+    to.filter_mode = WLR_SCALE_FILTER_BILINEAR;
+    to.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+    wlr_render_pass_add_texture(pass, &to);
+    wlr_render_pass_submit(pass);
+    wlr_texture_destroy(tex);
+    return dst;
+}
+
+// The window's frame (titlebar and content, no shadow), at most maxSide pixels a side (0: as it is).
+wlr_buffer* Server::framePicture(View* v, int maxSide, int* bwOut, int* bhOut) {
+    if (!v->mapped) return nullptr;
+    Snap snap;
+    if (!snapshot(this, v, snap)) return nullptr;
+    wlr_box f = v->frameBox();
+    double kx = (double)snap.bw / snap.box.width, ky = (double)snap.bh / snap.box.height;
+    double x0 = std::max(0.0, (f.x - snap.box.x) * kx), y0 = std::max(0.0, (f.y - snap.box.y) * ky);
+    double x1 = std::min((double)snap.bw, (f.x + f.width - snap.box.x) * kx);
+    double y1 = std::min((double)snap.bh, (f.y + f.height - snap.box.y) * ky);
+    wlr_fbox box{x0, y0, x1 - x0, y1 - y0};
+    if (box.width < 2 || box.height < 2) {
+        wlr_buffer_drop(snap.buf);
+        return nullptr;
+    }
+    double k = maxSide > 0 ? std::min(1.0, maxSide / std::max(box.width, box.height)) : 1.0;
+    int dw = std::max(1, (int)std::lround(box.width * k)), dh = std::max(1, (int)std::lround(box.height * k));
+    // halve first (each a 2x2 average) so the last step doesn't skip pixels
+    wlr_buffer* cur = snap.buf;
+    while (cur && (box.width > dw * 2 || box.height > dh * 2)) {
+        int hw = std::max(dw, (int)std::ceil(box.width / 2)), hh = std::max(dh, (int)std::ceil(box.height / 2));
+        wlr_buffer* next = scaledCopy(this, cur, box, hw, hh);
+        if (cur != snap.buf) wlr_buffer_drop(cur);
+        cur = next;
+        box = {0, 0, (double)hw, (double)hh};
+    }
+    wlr_buffer* out = cur ? scaledCopy(this, cur, box, dw, dh) : nullptr;
+    if (cur && cur != snap.buf) wlr_buffer_drop(cur);
+    wlr_buffer_drop(snap.buf);
+    dropTempTextures(this);
+    if (out) {
+        if (bwOut) *bwOut = dw;
+        if (bhOut) *bhOut = dh;
+    }
+    return out;
+}
+
+// The window as the Dock shows it while it is minimised (macOS: a tile by the Trash): the frame
+// (titlebar and content, no shadow) at most 256 px a side, as a PNG the shell picks up by app id
+// and order. Written before the minimised state goes out, so it is there when the shell hears of it.
+void Server::saveMinimizedPicture(View* v) {
+    if (minimizedDir.empty() || !v->mapped || !v->tree->node.enabled) return;
+    int dw = 0, dh = 0;
+    wlr_buffer* out = framePicture(v, 256, &dw, &dh);
+    if (!out) return;
+    std::vector<uint32_t> px((size_t)dw * dh);
+    wlr_texture* tex = wlr_texture_from_buffer(renderer, out);
+    bool ok = false;
+    if (tex) {
+        wlr_texture_read_pixels_options ro{};
+        ro.data = px.data();
+        ro.format = DRM_FORMAT_ARGB8888;
+        ro.stride = (uint32_t)dw * 4;
+        ok = wlr_texture_read_pixels(tex, &ro);
+        wlr_texture_destroy(tex);
+    }
+    wlr_buffer_drop(out);
+    dropTempTextures(this);
+    if (!ok) return;
+    static unsigned seq = 0;
+    std::string app = v->appId();
+    for (char& c : app)
+        if (!isalnum((unsigned char)c) && c != '.' && c != '-' && c != '_') c = '_';
+    char name[32];
+    snprintf(name, sizeof name, "%06u-", ++seq);
+    std::string path = minimizedDir + "/" + name + app + ".png", tmp = path + ".tmp";
+    // DRM ARGB8888 and cairo's ARGB32 are the same premultiplied, native-endian words
+    cairo_surface_t* cs = cairo_image_surface_create_for_data((unsigned char*)px.data(), CAIRO_FORMAT_ARGB32, dw, dh, dw * 4);
+    if (cairo_surface_write_to_png(cs, tmp.c_str()) == CAIRO_STATUS_SUCCESS) rename(tmp.c_str(), path.c_str());
+    else unlink(tmp.c_str());
+    cairo_surface_destroy(cs);
+}
+
 static void scheduleAll(Server* s) {
     for (Output* o : s->outputs) wlr_output_schedule_frame(o->out);
 }
@@ -170,7 +282,7 @@ static std::vector<wlr_scene_buffer*> makeLayer(wlr_scene_tree* parent, wlr_buff
     return out;
 }
 
-static Anim* start(Server* s, Anim::Kind kind, View* v, Snap snap, double dur, int strips = 1) {
+static Anim* start(Server* s, Anim::Kind kind, View* v, Snap snap, double dur, int strips = 1, bool mesh = false) {
     auto* a = new Anim;
     a->kind = kind;
     a->v = v;
@@ -179,7 +291,11 @@ static Anim* start(Server* s, Anim::Kind kind, View* v, Snap snap, double dur, i
     a->dur = dur * mo::slow();
     a->tree = wlr_scene_tree_create(s->lAnim);
     // scene order = creation order: the oldest ghost at the bottom, the snapshot itself on top
-    if (motionBlur()) {
+    a->mesh = mesh;
+    if (mesh) {   // ghosts are drawn into the mesh's buffer
+        a->ghostDt = kGenieDt;
+        a->ghostAlpha = kGenieAlpha;
+    } else if (motionBlur()) {
         bool genie = strips > 1;
         a->ghostDt = genie ? kGenieDt : kGhostDt;
         a->ghostAlpha = genie ? kGenieAlpha : kGhostAlpha;
@@ -213,6 +329,8 @@ static void finish(Server* s, Anim* a, bool showView) {
     if (getenv("SPHERE_ANIM_DEBUG")) fprintf(stderr, "[anim] %.3f end\n", mo::now());
     if (showView && !a->revealed) reveal(a->v);
     wlr_scene_node_destroy(&a->tree->node);
+    if (a->tex) wlr_texture_destroy(a->tex);
+    if (a->chain) wlr_swapchain_destroy(a->chain);
     if (a->snap.buf) wlr_buffer_drop(a->snap.buf);
     s->anims.remove(a);
     delete a;
@@ -249,29 +367,42 @@ static void scaleAbout(Anim* a, wlr_scene_buffer* n, const wlr_box& f, double k)
 
 // ------------------------------------------------------------------------------- genie
 
-static void genieFrame(Anim* a, const std::vector<wlr_scene_buffer*>& nodes, float p, float alpha) {
-    const wlr_box& W = a->snap.box;
-    const wlr_box& I = a->to;
-    int n = (int)nodes.size();
-    float A = mo::easeInOut(mo::clamp01(p / 0.4f));         // the funnel forms
-    float B = mo::clamp01((p - 0.22f) / 0.78f);              // the window pours through it
-    const float stagger = 0.35f;
-    auto rowY = [&](float v) {
+// The genie at progress p: snapshot row v (0 top .. 1 bottom) is at layout y = row(v), and a
+// layout row y spans xl .. xr (the funnel narrows towards the icon as it gets lower).
+struct GenieShape {
+    wlr_box W, I;
+    float A, B, span, fade;
+    static constexpr float stagger = 0.35f;
+    GenieShape(const Anim* a, float p) : W(a->snap.box), I(a->to) {
+        A = mo::easeInOut(mo::clamp01(p / 0.4f));         // the funnel forms
+        B = mo::clamp01((p - 0.22f) / 0.78f);              // the window pours through it
+        span = std::max(1.f, (float)(I.y - W.y));
+        fade = 1 - mo::clamp01((p - 0.88f) / 0.12f);
+    }
+    float row(float v) const {
         float q = mo::clamp01((B - (1 - v) * stagger) / (1 - stagger));
         q = mo::easeInOut(q);
         return mo::lerp(W.y + v * W.height, I.y + v * I.height, q);
-    };
-    float span = std::max(1.f, (float)(I.y - W.y));
-    float fade = 1 - mo::clamp01((p - 0.88f) / 0.12f);
-    float prevY = rowY(0);
+    }
+    void xs(float y, float& xl, float& xr) const {
+        float t = mo::clamp01((y - W.y) / span);
+        float bend = A * t * t * (3 - 2 * t);
+        xl = mo::lerp((float)W.x, (float)I.x, bend);
+        xr = mo::lerp((float)(W.x + W.width), (float)(I.x + I.width), bend);
+    }
+};
+
+static void genieFrame(Anim* a, const std::vector<wlr_scene_buffer*>& nodes, float p, float alpha) {
+    GenieShape g(a, p);
+    int n = (int)nodes.size();
+    float fade = g.fade;
+    float prevY = g.row(0);
     for (int i = 0; i < n; i++) {
         float v1 = (i + 1) / (float)n;
-        float ya = prevY, yb = rowY(v1);
+        float ya = prevY, yb = g.row(v1);
         prevY = yb;
-        float ym = (ya + yb) / 2;
-        float t = mo::clamp01((ym - W.y) / span);
-        float bend = A * t * t * (3 - 2 * t);
-        float xl = mo::lerp((float)W.x, (float)I.x, bend), xr = mo::lerp((float)(W.x + W.width), (float)(I.x + I.width), bend);
+        float xl, xr;
+        g.xs((ya + yb) / 2, xl, xr);
         int iy0 = (int)std::lround(ya), iy1 = (int)std::lround(yb);
         int ix0 = (int)std::lround(xl), ix1 = (int)std::lround(xr);
         wlr_scene_buffer* node = nodes[i];
@@ -284,6 +415,235 @@ static void genieFrame(Anim* a, const std::vector<wlr_scene_buffer*>& nodes, flo
         wlr_scene_buffer_set_dest_size(node, ix1 - ix0, iy1 - iy0);
         setOpacity(node, fade * alpha);
     }
+}
+
+// ---------------------------------------------------------------- genie as a mesh (GLES2)
+
+struct MeshGL {
+    EGLDisplay dpy = EGL_NO_DISPLAY;
+    EGLContext ctx = EGL_NO_CONTEXT;
+    GLuint prog[2] = {0, 0};   // sampler2D / samplerExternalOES
+    EGLDisplay prevDpy = EGL_NO_DISPLAY;
+    EGLContext prevCtx = EGL_NO_CONTEXT;
+    EGLSurface prevRead = EGL_NO_SURFACE, prevDraw = EGL_NO_SURFACE;
+    void begin() {
+        prevDpy = eglGetCurrentDisplay();
+        prevCtx = eglGetCurrentContext();
+        prevRead = eglGetCurrentSurface(EGL_READ);
+        prevDraw = eglGetCurrentSurface(EGL_DRAW);
+        eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx);
+    }
+    void end() {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glUseProgram(0);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        glDisableVertexAttribArray(2);
+        glDisable(GL_BLEND);
+        glFlush();
+        if (prevCtx != EGL_NO_CONTEXT) eglMakeCurrent(prevDpy, prevDraw, prevRead, prevCtx);
+        else eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
+};
+
+static const char* kMeshVs = R"(
+attribute vec2 aPos;
+attribute vec2 aUv;
+attribute vec2 aEdge;
+uniform vec2 uSize;
+varying vec2 vUv;
+varying vec2 vEdge;
+void main() { vUv = aUv; vEdge = aEdge; gl_Position = vec4(aPos / uSize * 2.0 - 1.0, 0.0, 1.0); }
+)";
+static const char* kMeshFs = R"(
+uniform SAMPLER uTex;
+uniform float uAlpha;
+varying vec2 vUv;
+varying vec2 vEdge;   // px (across the edge) inside the left / right side: anti-aliased sides
+void main() {
+    float c = clamp(vEdge.x + 0.5, 0.0, 1.0) * clamp(vEdge.y + 0.5, 0.0, 1.0);
+    gl_FragColor = texture2D(uTex, vUv) * (uAlpha * c);
+}
+)";
+
+static GLuint meshProgram(bool external) {
+    std::string head = external ? "#extension GL_OES_EGL_image_external : require\nprecision highp float;\n#define SAMPLER samplerExternalOES\n"
+                                : "precision highp float;\n#define SAMPLER sampler2D\n";
+    auto compile = [](GLenum type, const std::string& src) -> GLuint {
+        GLuint sh = glCreateShader(type);
+        const char* p = src.c_str();
+        glShaderSource(sh, 1, &p, nullptr);
+        glCompileShader(sh);
+        GLint ok = 0;
+        glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[1024];
+            glGetShaderInfoLog(sh, sizeof log, nullptr, log);
+            fprintf(stderr, "[compositor] genie shader: %s\n", log);
+            glDeleteShader(sh);
+            return 0;
+        }
+        return sh;
+    };
+    GLuint v = compile(GL_VERTEX_SHADER, std::string("precision highp float;\n") + kMeshVs);
+    GLuint f = compile(GL_FRAGMENT_SHADER, head + kMeshFs);
+    if (!v || !f) return 0;
+    GLuint p = glCreateProgram();
+    glAttachShader(p, v);
+    glAttachShader(p, f);
+    glBindAttribLocation(p, 0, "aPos");
+    glBindAttribLocation(p, 1, "aUv");
+    glBindAttribLocation(p, 2, "aEdge");
+    glLinkProgram(p);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    GLint ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        glDeleteProgram(p);
+        return 0;
+    }
+    return p;
+}
+
+// null without GLES2 (the strips are used then); SPHERE_GENIE_MESH=0 turns the mesh off
+static MeshGL* meshGL(Server* s) {
+    static MeshGL* g = nullptr;
+    static bool tried = false;
+    if (tried) return g;
+    tried = true;
+    const char* e = getenv("SPHERE_GENIE_MESH");
+    if ((e && *e == '0') || !wlr_renderer_is_gles2(s->renderer)) return nullptr;
+    auto* m = new MeshGL;
+    wlr_egl* egl = wlr_gles2_renderer_get_egl(s->renderer);
+    m->dpy = wlr_egl_get_display(egl);
+    m->ctx = wlr_egl_get_context(egl);
+    m->begin();
+    m->prog[0] = meshProgram(false);
+    if (wlr_gles2_renderer_check_ext(s->renderer, "GL_OES_EGL_image_external")) m->prog[1] = meshProgram(true);
+    m->end();
+    if (!m->prog[0]) {
+        delete m;
+        return nullptr;
+    }
+    g = m;
+    return g;
+}
+
+// the mesh at progress p: a triangle strip, two vertices (left, right side) per snapshot row,
+// positions in the buffer's pixels, each side pushed out a pixel (across the side) for its
+// anti-aliasing ramp; edge = px inside the left / right side; box = its layout bounds
+struct Mesh { std::vector<GLfloat> pos, uv, edge; };
+static void genieMesh(const Anim* a, float p, Mesh& m, float& fade, double box[4]) {
+    GenieShape g(a, p);
+    fade = g.fade;
+    int rows = std::clamp(a->snap.box.height / 2, 32, 600);
+    double kx = (double)a->areaW / a->area.width, ky = (double)a->areaH / a->area.height;
+    std::vector<double> Y(rows + 1), L(rows + 1), R(rows + 1);
+    box[0] = box[1] = 1e9;
+    box[2] = box[3] = -1e9;
+    for (int i = 0; i <= rows; i++) {
+        float y = g.row(i / (float)rows), xl, xr;
+        g.xs(y, xl, xr);
+        Y[i] = (y - a->area.y) * ky;
+        L[i] = (xl - a->area.x) * kx;
+        R[i] = (xr - a->area.x) * kx;
+        box[0] = std::min(box[0], (double)xl);
+        box[2] = std::max(box[2], (double)xr);
+        box[1] = std::min(box[1], (double)y);
+        box[3] = std::max(box[3], (double)y);
+    }
+    m.pos.clear();
+    m.uv.clear();
+    m.edge.clear();
+    for (int i = 0; i <= rows; i++) {
+        int i0 = std::max(0, i - 1), i1 = std::min(rows, i + 1);
+        double dy = Y[i1] - Y[i0];
+        // a side's slope: 1 px across it is 1/k px along the row
+        auto across = [&](const std::vector<double>& X) {
+            double s = std::fabs(dy) > 1e-3 ? (X[i1] - X[i0]) / dy : 0;
+            return 1 / std::sqrt(1 + s * s);
+        };
+        double kl = across(L), kr = across(R);
+        double w = std::max(1e-3, R[i] - L[i]);
+        double xl = L[i] - 1 / kl, xr = R[i] + 1 / kr;
+        float v = i / (float)rows;
+        m.pos.insert(m.pos.end(), {(GLfloat)xl, (GLfloat)Y[i], (GLfloat)xr, (GLfloat)Y[i]});
+        m.uv.insert(m.uv.end(), {(GLfloat)((xl - L[i]) / w), v, (GLfloat)((xr - L[i]) / w), v});
+        m.edge.insert(m.edge.end(), {-1.f, (GLfloat)((R[i] - xl) * kr), (GLfloat)((xr - L[i]) * kl), -1.f});
+    }
+}
+
+// one frame of the genie: the ghosts (where it was / will be a moment from now) then the window
+static void drawGenieMesh(Server* s, Anim* a, float p, const std::function<float(double)>& progress, double now) {
+    MeshGL* g = meshGL(s);
+    wlr_buffer* out = g && a->chain ? wlr_swapchain_acquire(a->chain) : nullptr;
+    if (!out) return;
+    auto shapeAt = [a](float lin) { return a->reverse ? 1 - mo::easeInOut(lin) : mo::easeInOut(lin); };
+    struct Layer { Mesh m; float alpha; };
+    std::vector<Layer> layers;
+    Layer main;
+    double mb[4];
+    float fade;
+    genieMesh(a, shapeAt(p), main.m, fade, mb);
+    main.alpha = fade;
+    if (motionBlur() && p < 1)
+        for (int k = 0; k < kGenieGhosts; k++) {
+            float pg = progress(now + a->ghostDt[k] * mo::slow());
+            if (pg == p) continue;
+            Layer l;
+            double gb[4];
+            float gf;
+            genieMesh(a, shapeAt(pg), l.m, gf, gb);
+            double d = std::max({std::fabs(gb[0] - mb[0]), std::fabs(gb[1] - mb[1]), std::fabs(gb[2] - mb[2]), std::fabs(gb[3] - mb[3])});
+            l.alpha = gf * a->ghostAlpha[k] * mo::clamp01((float)((d - 1.5) / 10.0));
+            if (l.alpha >= 0.01f) layers.push_back(std::move(l));
+        }
+    layers.push_back(std::move(main));
+
+    wlr_gles2_texture_attribs ta{};
+    wlr_gles2_texture_get_attribs(a->tex, &ta);
+    GLuint prog = ta.target == GL_TEXTURE_EXTERNAL_OES ? g->prog[1] : g->prog[0];
+    g->begin();
+    GLuint fbo = wlr_gles2_renderer_get_buffer_fbo(s->renderer, out);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, a->areaW, a->areaH);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (prog) {
+        glUseProgram(prog);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(ta.target, ta.tex);
+        glTexParameteri(ta.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(ta.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(ta.target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(ta.target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glUniform1i(glGetUniformLocation(prog, "uTex"), 0);
+        glUniform2f(glGetUniformLocation(prog, "uSize"), (float)a->areaW, (float)a->areaH);
+        GLint uAlpha = glGetUniformLocation(prog, "uAlpha");
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   // premultiplied
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        for (const Layer& l : layers) {
+            glUniform1f(uAlpha, l.alpha);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, l.m.pos.data());
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, l.m.uv.data());
+            glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, l.m.edge.data());
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)(l.m.pos.size() / 2));
+        }
+        glBindTexture(ta.target, 0);
+    }
+    g->end();
+    wlr_scene_buffer* n = a->nodes[0];
+    wlr_scene_buffer_set_buffer(n, out);
+    wlr_buffer_unlock(out);
+    wlr_scene_buffer_set_dest_size(n, a->area.width, a->area.height);
+    wlr_scene_node_set_position(&n->node, a->area.x, a->area.y);
+    wlr_scene_node_set_enabled(&n->node, true);
 }
 
 // ------------------------------------------------------------------------------- per frame
@@ -353,6 +713,11 @@ void Server::tickAnims() {
         Anim* a = *it++;
         auto progress = [a](double t) { return a->dur > 0 ? (float)mo::clamp01((float)((t - a->t0) / a->dur)) : 1.f; };
         float p = progress(now);
+        if (a->mesh) {
+            drawGenieMesh(this, a, p, progress, now);
+            if (p >= 1) finish(this, a, a->reverse);
+            continue;
+        }
         pose(a, a->nodes, p, 1);
         if (a->soft) {   // cross-fade with the out-of-focus copy, keeping the total opacity
             wlr_scene_buffer* n = a->nodes[0];
@@ -466,7 +831,34 @@ void Server::animMinimize(View* v, bool on) {
     }
     int strips = std::clamp(snap.box.height / 5, 24, 120);
     Anim* a;
-    if (icon.y + icon.height / 2 > snap.box.y + snap.box.height / 2) {
+    if (icon.y + icon.height / 2 > snap.box.y + snap.box.height / 2 && meshGL(this)) {
+        // the mesh: one node showing a buffer redrawn every frame over the window and the icon
+        wlr_box area = snap.box;
+        int x1 = std::max(area.x + area.width, icon.x + icon.width), y1 = std::max(area.y + area.height, icon.y + icon.height);
+        area.x = std::min(area.x, icon.x) - 2;
+        area.y = std::min(area.y, icon.y) - 2;
+        area.width = x1 + 2 - area.x;
+        area.height = y1 + 2 - area.y;
+        float sc = viewScale(this, v);
+        int aw = std::min(8192, (int)std::ceil(area.width * sc)), ah = std::min(8192, (int)std::ceil(area.height * sc));
+        const wlr_drm_format* fmt = argbFormat(this);
+        wlr_swapchain* chain = fmt ? wlr_swapchain_create(allocator, aw, ah, fmt) : nullptr;
+        wlr_texture* tex = chain ? wlr_texture_from_buffer(renderer, snap.buf) : nullptr;
+        if (!tex) {
+            if (chain) wlr_swapchain_destroy(chain);
+            wlr_buffer_drop(snap.buf);
+            return;
+        }
+        a = start(this, Anim::Genie, v, snap, 0.36, 1, true);
+        a->to = icon;
+        a->reverse = !on;
+        a->chain = chain;
+        a->tex = tex;
+        a->area = area;
+        a->areaW = aw;
+        a->areaH = ah;
+        drawGenieMesh(this, a, 0, [](double) { return 0.f; }, mo::now());
+    } else if (icon.y + icon.height / 2 > snap.box.y + snap.box.height / 2) {
         a = start(this, Anim::Genie, v, snap, 0.36, strips);
         a->to = icon;
         a->reverse = !on;

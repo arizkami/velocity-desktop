@@ -146,7 +146,7 @@ if [ "$SESSION" = 1 ]; then
   # Open / Save dialogs as Finder panels: xdg-desktop-portal only reads backends from /usr/share
   portals="$DEST/usr/share/xdg-desktop-portal/portals"
   services="$DEST/usr/share/dbus-1/services"
-  say "file chooser portal: $portals/sphere.portal"
+  say "portal (file chooser, permission dialogs): $portals/sphere.portal"
   run mkdir -p "$portals" "$services"
   run install -m 644 "$ROOT/session/sphere.portal" "$portals/sphere.portal"
   sed "s|@PREFIX@|$PREFIX|g" "$ROOT/session/org.freedesktop.impl.portal.desktop.sphere.service" |

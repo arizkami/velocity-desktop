@@ -1382,6 +1382,69 @@ void loadedCb(pa_context*, uint32_t idx, void* d) {
 }
 }  // namespace
 
+// A device SphereOS opened itself (module-alsa-sink on the raw PCM, when the sound server has no
+// devices of its own) has no hardware mixer behind its volume: the sink's volume is software only, so
+// the card's own controls would keep the sound down however high the slider goes (an HDA headphone
+// output left at -28 dB). The controls on the way to this output go to 0 dB (never above) and on; the
+// other analog output's switch goes off (as auto-mute would). Returns how many dB louder the path got.
+// dry: only says what it would do (sphere-audio-probe).
+static void pulseVolume(bool sink, float v);
+float alsaHardwareGain(const AlsaOutput& o, bool dry) {
+    if (o.card < 0 || o.kind == AlsaOutput::Hdmi) return 0;
+    snd_mixer_t* m = nullptr;
+    if (snd_mixer_open(&m, 0) < 0) return 0;
+    std::string hw = "hw:" + std::to_string(o.card);
+    if (snd_mixer_attach(m, hw.c_str()) < 0 || snd_mixer_selem_register(m, nullptr, nullptr) < 0 || snd_mixer_load(m) < 0) {
+        snd_mixer_close(m);
+        return 0;
+    }
+    const bool hp = o.kind == AlsaOutput::Headphones, spk = o.kind == AlsaOutput::Speaker;
+    float gained = 0;
+    for (snd_mixer_elem_t* e = snd_mixer_first_elem(m); e; e = snd_mixer_elem_next(e)) {
+        if (!snd_mixer_selem_is_active(e) || snd_mixer_selem_get_index(e) != 0) continue;
+        const std::string n = snd_mixer_selem_get_name(e);
+        // 1: on this output's path, 2: the other analog output
+        int role = n == "Master" || n == "PCM" || n == "Front" ? 1
+                 : n == "Headphone" ? (hp ? 1 : spk ? 2 : 0)
+                 : n == "Speaker" || n == "Bass Speaker" ? (spk ? 1 : hp ? 2 : 0) : 0;
+        if (!role) continue;
+        if (role == 2) {
+            if (snd_mixer_selem_has_playback_switch(e)) {
+                if (dry) fprintf(stderr, "[audio] %s: switch off\n", n.c_str());
+                else snd_mixer_selem_set_playback_switch_all(e, 0);
+            }
+            continue;
+        }
+        if (snd_mixer_selem_has_playback_volume(e)) {
+            long lo = 0, hi = 0, before = 0, after = 0;
+            bool db = snd_mixer_selem_get_playback_dB_range(e, &lo, &hi) == 0 && hi > lo &&
+                      snd_mixer_selem_get_playback_dB(e, SND_MIXER_SCHN_FRONT_LEFT, &before) == 0;
+            if (db) {
+                long target = lo <= 0 && hi >= 0 ? 0 : hi < 0 ? hi : lo;   // 0 dB, else the nearest to it
+                if (dry) {
+                    fprintf(stderr, "[audio] %s: %.2f dB -> %.2f dB\n", n.c_str(), before / 100.f, target / 100.f);
+                    after = target;
+                } else {
+                    snd_mixer_selem_set_playback_dB_all(e, target, -1);
+                    snd_mixer_selem_get_playback_dB(e, SND_MIXER_SCHN_FRONT_LEFT, &after);
+                }
+                gained += (after - before) / 100.f;
+            } else {   // no dB scale: the top of the range
+                long vlo = 0, vhi = 0;
+                snd_mixer_selem_get_playback_volume_range(e, &vlo, &vhi);
+                if (dry) fprintf(stderr, "[audio] %s: (no dB) -> %ld\n", n.c_str(), vhi);
+                else snd_mixer_selem_set_playback_volume_all(e, vhi);
+            }
+        }
+        if (snd_mixer_selem_has_playback_switch(e)) {
+            if (dry) fprintf(stderr, "[audio] %s: switch on\n", n.c_str());
+            else snd_mixer_selem_set_playback_switch_all(e, 1);
+        }
+    }
+    snd_mixer_close(m);
+    return gained;
+}
+
 void refreshAudio() {
     Audio a;
     a.alsa = readAlsa(false);
@@ -1408,6 +1471,24 @@ void refreshAudio() {
                 o.active = o.active || d.isDefault;
             }
     gAudio = a;
+    // our own ALSA sink plays: the card's hardware path at 0 dB (again when headphones go in or out)
+    static std::string gained;
+    for (auto& o : a.alsa) {
+        if (!o.active || o.sink.rfind("sphere_alsa_", 0) != 0) continue;
+        std::string key = o.pcm + "#" + std::to_string((int)o.kind);
+        if (key == gained) break;
+        gained = key;
+        float db = alsaHardwareGain(o, false);
+        // as loud as before right now: the software volume takes back what the hardware gained,
+        // and the slider has the whole range above it
+        if (db > 0.5f && a.volume > 0) {
+            double cur = pa_sw_volume_to_dB((pa_volume_t)std::lround(a.volume * PA_VOLUME_NORM));
+            float v = (float)pa_sw_volume_from_dB(cur - db) / PA_VOLUME_NORM;
+            fprintf(stderr, "[audio] %s: hardware +%.1f dB, volume %.0f%% -> %.0f%%\n", o.name.c_str(), db, a.volume * 100, v * 100);
+            pulseVolume(true, v);
+        }
+        break;
+    }
 }
 
 static void pulseVolume(bool sink, float v) {
@@ -1989,6 +2070,9 @@ std::vector<std::string> wallpaperChoices() {
     };
     // dir, recursive, cap for this dir
     const std::tuple<std::string, bool, size_t> dirs[] = {
+        // SphereOS's own (CC-licensed photos, data/wallpapers/CREDITS.md): installed, or next to the build
+        {exeDir + "/../share/sphereos/wallpapers", false, 60}, {exeDir + "/../data/wallpapers", false, 60},
+        {"data/wallpapers", false, 60},
         {home + "/Pictures/Wallpapers", true, 60}, {home + "/Pictures", false, 40},
         {exeDir + "/../wallpapers", true, 60},     {"wallpapers", true, 60},
         {"/usr/share/backgrounds", true, 60}};

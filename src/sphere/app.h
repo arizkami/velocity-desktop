@@ -84,6 +84,12 @@ protected:
     virtual std::vector<Menu> menus() { return {}; }
     virtual void action(int id) {}
     virtual void settingsChanged() {}
+    // Ctrl+letter goes to key() as it is (a terminal's ^W, ^H, ^Q...), not as ⌘ shortcuts:
+    // only Super is ⌘ then
+    virtual bool wantsCtrlKeys() const { return false; }
+    // every pointer event first (window coordinates); true = handled here (the window's own
+    // buttons, title bar and resize edges never see it)
+    virtual bool pointer(const platform::InputEvent& e) { return false; }
 
     // helpers
     gfx::Renderer& r() { return r_; }
@@ -111,6 +117,10 @@ protected:
     // call `cb` (on the UI thread) whenever fd is readable
     void watchFd(int fd, std::function<void()> cb);
     void unwatchFd(int fd);
+    // the clipboard (text)
+    void copyText(const std::string& s);
+    void pasteText(std::function<void(std::string)> done);
+    void setPointerCursor(const char* name);   // "text", "default", "pointer"...
     // modifiers of the latest pointer button press (shift-click, ⌘-click)
     bool clickShift() const { return clickShift_; }
     bool clickCmd() const { return clickCmd_; }

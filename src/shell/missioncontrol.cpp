@@ -11,6 +11,7 @@
 // GNOME (Shell.Introspect is restricted to GNOME itself); that needs the
 // SphereOS compositor (docs/compositor-plan.md).
 #include "shell/shell.h"
+#include "shell/appmenus.h"   // compositorCtl
 #include "sphere/sysinfo.h"
 
 #include <algorithm>
@@ -31,6 +32,16 @@ std::string runtimeDir() {
 
 void Shell::openMissionControl() {
     if (mcOpen_) return;
+    // sphere-compositor has every window's picture: its Mission Control (src/compositor/overview.cpp)
+    if (compositorCtl("mission-control")) {
+        closeLaunchpad();
+        menuOpen_ = -1;
+        dockMenuFor_.clear();
+        ccOpen_ = false;
+        ncOpen_ = false;
+        redrawAll();
+        return;
+    }
     closeLaunchpad();
     menuOpen_ = -1;
     dockMenuFor_.clear();

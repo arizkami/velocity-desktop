@@ -462,8 +462,21 @@ static const char* edgeCursor(uint32_t e) {
 }
 
 // -------------------------------------------------------------------- input
+void App::copyText(const std::string& s) { dpy_.setClipboard(s); }
+void App::pasteText(std::function<void(std::string)> done) { dpy_.readClipboard(std::move(done)); }
+void App::setPointerCursor(const char* name) {
+    if (surf_) surf_->setCursor(name);
+}
+
 void App::input(const platform::InputEvent& e) {
     using platform::EventType;
+    if ((e.type == EventType::Motion || e.type == EventType::Button || e.type == EventType::Scroll) && pointer(e)) {
+        mx_ = e.x;
+        my_ = e.y;
+        if (e.type == EventType::Button && !e.pressed) buttonDown_ = false;
+        redraw();
+        return;
+    }
     switch (e.type) {
     case EventType::Leave:
         mx_ = my_ = -1;
@@ -522,15 +535,16 @@ void App::input(const platform::InputEvent& e) {
         break;
     case EventType::Key: {
         if (!e.pressed) return;
-        bool cmd = e.ctrl || e.super;
+        bool cmd = e.super || (e.ctrl && !wantsCtrlKeys());
         if (cmd && !e.shift) {
+            if (wantsCtrlKeys() && key(e)) break;   // its own ⌘ shortcuts first (a terminal's ⌘W closes a tab)
             switch (e.keysym) {
             case XKB_KEY_q: case XKB_KEY_Q: baseAction(ActQuit); return;
             case XKB_KEY_w: case XKB_KEY_W: baseAction(ActClose); return;
             case XKB_KEY_m: case XKB_KEY_M: baseAction(ActMinimize); break;
             case XKB_KEY_h: case XKB_KEY_H: baseAction(ActHide); break;
             case XKB_KEY_comma: baseAction(ActSettings); break;
-            default: key(e); break;
+            default: if (!wantsCtrlKeys()) key(e); break;
             }
         } else {
             key(e);

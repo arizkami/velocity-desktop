@@ -144,6 +144,10 @@ void Display::bindGlobal(wl_registry* r, uint32_t name, const char* iface, uint3
     } else if (!strcmp(iface, wl_seat_interface.name) && !seat_) {
         seat_ = (wl_seat*)wl_registry_bind(r, name, &wl_seat_interface, std::min(ver, 5u));
         wl_seat_add_listener(seat_, &kSeat, this);
+        makeDataDevice();
+    } else if (!strcmp(iface, wl_data_device_manager_interface.name)) {
+        dataMgr_ = (wl_data_device_manager*)wl_registry_bind(r, name, &wl_data_device_manager_interface, std::min(ver, 3u));
+        makeDataDevice();
     } else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name)) {
         layerShell_ = (zwlr_layer_shell_v1*)wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, std::min(ver, 4u));
     } else if (!strcmp(iface, wl_subcompositor_interface.name)) {
@@ -440,6 +444,11 @@ void Display::emitKey(uint32_t key, bool pressed) {
     e.pressed = pressed;
     e.keysym = xkb_state_key_get_one_sym(xkbState_, key + 8);
     e.utf32 = xkb_state_key_get_utf32(xkbState_, key + 8);
+    {
+        const xkb_keysym_t* syms = nullptr;
+        int n = xkb_keymap_key_get_syms_by_level(xkbKeymap_, key + 8, 0, 0, &syms);
+        e.latin = n > 0 ? syms[0] : e.keysym;
+    }
     e.ctrl = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
     e.alt = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0;
     e.shift = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;

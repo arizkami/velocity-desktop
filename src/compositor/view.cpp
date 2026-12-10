@@ -114,6 +114,7 @@ void View::setFullscreen(bool on) {
 
 void View::setMinimized(bool on) {
     if (minimized == on) return;
+    if (on) s->saveMinimizedPicture(this);   // for the Dock's tile, before the shell hears of it
     if (on) s->animMinimize(this, true);   // snapshot while it is still shown
     minimized = on;
     if (xw) wlr_xwayland_surface_set_minimized(xw, on);
@@ -216,10 +217,13 @@ void View::onMap() {
         ftl = nullptr;
     });
     s->focusView(this);
+    s->overviewMapped(this);
     s->animOpen(this);
 }
 
 void View::onUnmap() {
+    s->overviewForget(this);
+    s->shotForget(this);
     s->animClose(this);   // a snapshot before the tree goes
     mapped = false;
     wlr_scene_node_set_enabled(&tree->node, false);
@@ -483,6 +487,8 @@ static void freeView(View* v) {
     Server* s = v->s;
     if (v->mapped) v->onUnmap();
     s->endAnims(v, false);
+    s->overviewForget(v);
+    s->shotForget(v);
     if (v->ftl) wlr_foreign_toplevel_handle_v1_destroy(v->ftl);
     v->deco.destroy();
     s->views.remove(v);

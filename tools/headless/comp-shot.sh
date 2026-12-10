@@ -19,9 +19,13 @@ cat > "$T/keys" <<KEYS
 W-t exec echo W-t >> $T/keys.log
 Super_L release exec echo Super_L >> $T/keys.log
 W-S-3 exec echo W-S-3 >> $T/keys.log
-A-Tab next-window
+A-Tab switcher
+A-S-Tab switcher-back
+W-Tab mission-control
 W-Left snap-left
 W-Up maximize
+W-S-4 screenshot area
+W-S-5 screenshot
 KEYS
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 SPHERE_SCALE="${SCALE:-1}" SPHERE_HEADLESS_SIZE="${SIZE:-}" \
   "$ROOT/build/sphere-compositor" ${COMP_ARGS:-} --keys "$T/keys" -s "echo \"\$WAYLAND_DISPLAY \$DISPLAY\" > $T/env" > "$T/comp.log" 2>&1 &

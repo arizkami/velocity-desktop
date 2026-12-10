@@ -27,7 +27,7 @@ License: [GPL-3.0](LICENSE)
 | Corners | Apple-style continuous (squircle, 60 % smoothing) corners for every rounded shape (`shaders/lib_shape.glsl`); windows use a 24 px radius (about macOS 26's toolbar windows; WacOS uses 16) with concentric 17 px inner panels |
 | Shapes | SDF rounded rects, erf gaussian shadows, procedural SDF icons (`shaders/icon_fs.glsl`) |
 | Wallpaper | Procedural golden-hour scene from the rocky shore under the bridge, with the bridge in true perspective (`shaders/wallpaper_fs.glsl`), baked once per resize — see [wallpaper.png](screenshots/wallpaper.png) |
-| Text | CoreText-style: HarfBuzz shaping (GPOS kerning, ligatures), unhinted FreeType outlines at 1/4-px horizontal positions with the baseline on the pixel grid, unrounded hhea metrics. Fonts (see [Fonts](#fonts)): **Inter Variable** for the UI, its optical size switched from 14 to 32 at 20 pt and its weight set on the variable axes; characters Inter lacks come from **Google Sans** (Thai and most other scripts), then **Noto Sans CJK** (Han, kana, Hangul, the JP / KR / SC cut by script), then fontconfig's fallback for that character and language, at the run's weight. Without Inter it falls back to SF Pro / Ubuntu / DejaVu, whichever is installed |
+| Text | CoreText-style: HarfBuzz shaping (GPOS kerning, ligatures), unhinted FreeType outlines at 1/4-px horizontal positions with the baseline on the pixel grid, unrounded hhea metrics. Fonts (see [Fonts](#fonts)): **Inter Variable** for the UI, its optical size switched from 14 to 32 at 20 pt and its weight set on the variable axes; characters Inter lacks come from **Google Sans** (Thai and most other scripts), then **Noto Sans CJK** (Han, kana, Hangul, the JP / KR / SC cut by script), then fontconfig's fallback for that character and language, at the run's weight. Emoji come in colour from **Noto Color Emoji**. Its bitmaps are area-averaged down to the text size and drawn as premultiplied RGBA. Sequences become one glyph: ZWJ families, skin tones, flags, keycaps, and VS16 (❤️). Without Inter it falls back to SF Pro / Ubuntu / DejaVu, whichever is installed |
 | Layout | Yoga flexbox, rebuilt every frame (immediate-mode style), used for menu bar, dock, menus and windows |
 
 ## Architecture
@@ -108,8 +108,12 @@ can't see other clients); real blur of whatever is behind needs the compositor �
 Shell features: transparent menu bar (dark text over a bright wallpaper, white text with a soft halo over a
 dark one, measured from the wallpaper's top edge, as in macOS 26) with working dark drop-down menus and live clock/battery,
 Control Center (see below), a Liquid Glass dock laid
-out like macOS (pinned apps · open unpinned apps · Downloads, minimised-window miniatures, Trash
-empty/full), with cos² magnification, tooltips, bounce, running indicators and right-click menus
+out like macOS (pinned apps · open unpinned apps · Downloads, minimised windows, Trash
+empty/full). A **minimised window** gets its own tile just left of the Trash, in the order they went:
+a picture of the window (saved by the compositor as it goes) with its app's icon on the corner; a click
+brings it back out of the tile, right-click offers Show Window / Close Window. Desktop & Dock ›
+"Minimize windows into application icon" (`dock.minimizeToApp = 1`) puts them in the app's icon instead,
+as before. The Dock has cos² magnification, tooltips, bounce, running indicators and right-click menus
 (window list / New Window / Hide / Quit, Open), notification banners, and **Launchpad** in the
 Golden Gate style (the Apps icon in the Dock): a milky glass panel in the middle of the screen with a
 search field and sections (Suggestions = recently opened, then Productivity, Creativity, Utilities,
@@ -127,8 +131,18 @@ forward. The pictures are real: each SphereOS app renders its window into a PNG 
 (`snapshot` over IPC). Other programs' windows can't be seen by a client on GNOME
 (`org.gnome.Shell.Introspect` is restricted to GNOME itself), so they need the SphereOS compositor.
 
-**The menu bar works**: the Sphere menu has App Store / Software Update (the installed store or
-updater), Recent Items (apps opened last), Force Quit (SphereOS apps, plus the system monitor), Sleep
+**Tray icons** (`src/shell/tray.cpp`): other apps' tray icons (Discord, Steam, Telegram, Nextcloud,
+anything using libappindicator / libayatana-appindicator, Qt, Electron or KDE's StatusNotifierItem) appear in the
+menu bar left of the system items. They are drawn **monochrome** in the bar's ink, like macOS's menu bar extras:
+an app's `-symbolic` / `-panel` icon when it has one; otherwise its icon's shape. For an icon that is a coloured
+tile or disc with a logo on it, only the logo is kept. NeedsAttention adds an orange dot; Passive items are hidden.
+A click opens the app's menu (com.canonical.dbusmenu; submenus are listed under their title). An item without a
+menu is activated instead. The shell is the session's `org.kde.StatusNotifierWatcher`. Where another watcher
+already runs (GNOME's AppIndicator extension), the shell registers as a host of that one instead.
+`tools/headless/tray-item.py tile|shape|name:ICON [Active|NeedsAttention]` is a test item.
+
+**The menu bar works**: the Sphere menu has Software Update… (System Settings ▸ General ▸
+Software Update), Recent Items (apps opened last), Force Quit (SphereOS apps, plus the system monitor), Sleep
 and Lock Screen (logind), Restart / Shut Down / Log Out (GNOME's session manager, which asks for
 confirmation itself; elsewhere logind after a SphereOS alert). The desktop's Files menu empties the
 Trash (after an alert) and quits the shell. Status items open their menus: Wi-Fi (on/off, known and
@@ -184,7 +198,8 @@ Launchpad, alerts, the password prompt and Spotlight (`Renderer::blurShape` / `b
   backdrop once a frame.
 - Menus, pop-ups, alerts and sheets inside a window are frosted glass over the window's content
   (`popoverGlass`), not holes onto the desktop.
-- Terminal uses macOS 26's "Clear Dark": the whole window is tinted glass over the compositor's blur.
+- Terminal follows FUXX Terminal's look: tabs in the title bar, the terminal on a card inset in the
+  window. With see-through windows the window is tinted glass over the compositor's blur.
 - Control Center is Tahoe's grid of Liquid Glass modules with no panel behind them:
   - Wi-Fi, Bluetooth, Nearby and Airplane Mode (2×2).
   - Now Playing (2×2): any MPRIS player, through `playerctl` when it is installed.
@@ -196,8 +211,43 @@ Launchpad, alerts, the password prompt and Spotlight (`Renderer::blurShape` / `b
 - Quick Look floats its controls over the picture in the same material.
 
 The apps: **Files** (browses your real filesystem; list view with Date Modified/Size/Kind or icon
-view, floating glass toolbar, history), **Terminal** (runs commands non-interactively via `sh -c`
-with a 3 s timeout, supports `cd`/`clear`/`exit`), and **System Settings** (below).
+view, floating glass toolbar, history), **Terminal** (below), and **System Settings** (below).
+
+### Terminal
+
+A real terminal. Each program runs on a PTY (`forkpty`, `TERM=xterm-256color`, `COLORTERM=truecolor`)
+and is drawn by its own VT emulator in `src/apps/terminal/vt.cpp`, with no libvterm and no new dependencies.
+
+- **The emulator** handles:
+  - UTF-8 text, including wide East Asian characters, emoji widths, and Thai and other combining marks.
+  - 16, 256 and true colour, plus bold, dim, underline, double underline, strikethrough and inverse.
+  - Scroll regions, insert and delete, tab stops, DEC line drawing, and the alternate screen
+    (vim, less, nano, htop).
+  - Cursor shapes, bracketed paste, focus events, and mouse reporting (X10 and SGR).
+  - The OSC 0/2 title, OSC 7 working directory, OSC 4/10/11/12 colour queries and OSC 52 copy.
+  - Scrollback of 10,000 lines.
+- **Tabs** sit in the title bar. `+` opens a tab with your login shell. `⌄` lists the installed shells
+  (bash, zsh, fish...) and the coding agents found on `PATH` or in `~/.local/bin`, `~/.bun/bin` and
+  similar folders. The agents are Claude Code, Codex, Gemini CLI, OpenCode, Aider, Copilot CLI and others.
+  Agents run through your login shell, so they get your environment.
+  - A tab shows the program's title, or the program in the foreground.
+  - An orange dot marks a bell in a background tab.
+  - A tab closes when its program exits, and the window closes with its last tab.
+- **Selection:**
+  - Drag to select, double-click for a word, triple-click for a line, Shift-click to extend.
+  - The right-click menu has Copy, Paste, Select All and Clear Scrollback. A middle click pastes.
+  - Copy and paste go through the Wayland clipboard (`src/platform/clipboard.cpp`).
+- **Scrolling:** the wheel scrolls back, and a badge shows how far back you are (click it to return).
+  In full-screen programs the wheel sends arrow keys, or mouse events when the program asks for them.
+  Shift+PageUp/PageDown/Home/End scroll from the keyboard.
+- **Ctrl keys** go to the program, so `^C`, `^W` and `^R` work. Terminal shortcuts use Super (⌘) or Ctrl+Shift:
+  - `T` new tab, `N` new window, `W` close tab.
+  - `C` copy, `V` paste, `K` clear scrollback.
+  - `[` and `]` switch tabs, and so does Ctrl+Tab. Super+1…9 jumps to a tab.
+- **Line and block characters** (`─│┌╭━═█▄░`...) are drawn rather than taken from the font, so boxes
+  join without gaps.
+- `sphere-terminal DIR` starts in DIR. `sphere-terminal [DIR] -e CMD...` runs a command.
+- `build/sphere-vt-test` runs the emulator's and the PTY's unit tests. It needs no display.
 
 ### System Settings and Control Center talk to the real system
 
@@ -210,8 +260,9 @@ Center. Nothing is simulated: every pane reads the machine and every switch, sli
 | Bluetooth | BlueZ (D-Bus): power, discovery while the pane is open, pair + trust + connect, disconnect, battery % |
 | Battery | UPower (level, charging, time left, health, cycle count), power-profiles-daemon (Energy Mode), GSettings power plugin (idle actions, power button) |
 | Displays | sysfs backlight written through logind `SetBrightness` (no root); Mutter DisplayConfig `ApplyMonitorsConfig` for resolution, refresh rate (incl. VRR), scale, rotation and main display: each change is verified first (method 0), then applied persistently so GNOME Shell asks to keep it and reverts after 20 s; Night Light. In the SphereOS session (no Mutter) monitors and modes come from DRM; changes are applied by sphere-displays (labwc) or at the next login (Weston) |
-| Sound | PulseAudio protocol via libpulse (PipeWire's pipewire-pulse): output/input volume and mute, default device. **Audio Output** lists the hardware's outputs from ALSA (alsa-lib): each card's playback PCMs, named from their jacks (Speakers / Headphones), HDMI / DisplayPort ports with the monitor's name from its ELD (unplugged ones dimmed), USB interfaces. Picking one uses the sound server's sink for it, or has the server open the PCM (`module-alsa-sink`, sink `sphere_alsa_<card>_<dev>`), makes it the default output and closes the ones opened for earlier picks, so a DAW can have the device again. The pick is kept in `settings.conf` (`sound.output`); the shell reopens it after the sound server restarts. Control Center: the button at the end of the Sound slider opens the same lists (Output, then Input; only what is plugged in), with Audio Settings… **Audio Input** does the same for microphones: the capture PCMs (Built-in Microphone from the DMIC array, External Microphone on the mic / headset jack, dimmed while nothing is plugged in, USB interfaces), opened with `module-alsa-source` (`sphere_alsa_in_<card>_<dev>`) when the server has no source for them; kept as `sound.input` and reopened at login like the output |
+| Sound | PulseAudio protocol via libpulse (PipeWire's pipewire-pulse): output/input volume and mute, default device. **Audio Output** lists the hardware's outputs from ALSA (alsa-lib): each card's playback PCMs, named from their jacks (Speakers / Headphones), HDMI / DisplayPort ports with the monitor's name from its ELD (unplugged ones dimmed), USB interfaces. Picking one uses the sound server's sink for it, or has the server open the PCM (`module-alsa-sink`, sink `sphere_alsa_<card>_<dev>`), makes it the default output and closes the ones opened for earlier picks, so a DAW can have the device again. A sink opened that way has only a software volume, so SphereOS also sets the card's own mixer controls. On the way to that output (Master/PCM and Headphone or Speaker) they go to 0 dB and on; the other analog output is switched off, as auto-mute would. Without this an HDA headphone output left at −28 dB stays quiet even at 100%. The same step lowers the software volume by the dB the hardware gained, so nothing gets suddenly louder. It runs again when headphones go in or out. `build/sphere-audio-probe CARD headphones|speakers` shows what it would set and changes nothing. The pick is kept in `settings.conf` (`sound.output`); the shell reopens it after the sound server restarts. Control Center: the button at the end of the Sound slider opens the same lists (Output, then Input; only what is plugged in), with Audio Settings… **Audio Input** does the same for microphones: the capture PCMs (Built-in Microphone from the DMIC array, External Microphone on the mic / headset jack, dimmed while nothing is plugged in, USB interfaces), opened with `module-alsa-source` (`sphere_alsa_in_<card>_<dev>`) when the server has no source for them; kept as `sound.input` and reopened at login like the output |
 | General | hostnamed (rename, asks polkit), timedated (NTP, time zone picker), localed, AccountsService, mounted disks (statvfs), XDG autostart login items, systemd service states (Sharing) |
+| Software Update | General ▸ Software Update (`sphere-settings softwareupdate`), `src/apps/settings/updates.cpp`. It uses the distribution's package manager. **apt** (Debian, Ubuntu): `apt list --upgradable` reads the cached lists without root; **Check Now** runs `pkexec apt-get update`; **Update Now** runs `pkexec apt-get upgrade --with-new-pkgs`, non-interactive, keeping local config files and removing nothing, with progress from `APT::Status-Fd`. **pacman** (Arch): `checkupdates` (pacman-contrib) syncs a copy of the databases as the user, so a check never leaves a partial upgrade (without it, `pacman -Qu`); **Update Now** runs `pkexec pacman -Syu --noconfirm`, with progress from its `(n/m) upgrading` lines. The password prompt is SphereOS's own polkit dialog. Security updates come first. **Restart Now** appears when `/var/run/reboot-required` exists, or on Arch when the running kernel's modules are gone. The output goes to a file, not a pipe, so closing Settings mid-install doesn't stop apt or dpkg. `SPHERE_UPDATE_FAKE=apt\|pacman\|fail` runs canned scripts for testing. |
 | Appearance, Accessibility, Desktop & Dock, Notifications, Focus, Lock Screen, Privacy, Keyboard, Mouse, Trackpad | GSettings `org.gnome.desktop.*` / `org.gnome.settings-daemon.*` (color scheme, accent, text size, a11y, per-app notifications, idle/lock, privacy, repeat rate, pointer speed, tap to click...); the dock's own options stay in `settings.conf` |
 | Wallpaper | `org.gnome.desktop.background` (picture + fit); choices from `~/Pictures/Wallpapers`, `~/Pictures`, `wallpapers/`, `/usr/share/backgrounds` (rescanned when the pane opens, thumbnails decoded off the UI thread through the shared `~/.cache/thumbnails`); **Choose…** picks any picture with the desktop file chooser (xdg-desktop-portal, zenity as fallback) |
 | Printers | CUPS (`lpstat`, `lpoptions -d`) |
@@ -241,11 +292,23 @@ the colour scheme prefers dark, slideshow `.xml` files give their first picture)
 (JPEG/PNG, decoded straight at screen size, cover-fit) for one run:
 
 ```bash
-scripts/run-headless.sh out.png --wallpaper icons/bloqueio/tahoe-escuro.jpg
+scripts/run-headless.sh out.png --wallpaper data/wallpapers/golden-gate-fog.jpg
 ```
 
-Those icon packs and wallpapers are third-party/Apple artwork for personal use: `icons/` and
-`wallpapers/` are git-ignored and must not be redistributed with the project.
+Those icon packs are third-party/Apple artwork for personal use: `icons/` and a local `wallpapers/` are
+git-ignored and must not be redistributed with the project.
+
+**Wallpapers that ship with SphereOS** are four Creative Commons photos of the Golden Gate Bridge from
+Wikimedia Commons, in `data/wallpapers/` (installed to `share/sphereos/wallpapers`):
+
+- Baker Beach at sunset, by Christian Mehlführer (CC BY 3.0).
+- Marshall's Beach, by Frank Schulenburg (CC BY-SA 4.0).
+- Battery East, by Frank Schulenburg (CC BY-SA 4.0).
+- North view in fog, by Radomianin (CC BY-SA 4.0).
+
+System Settings › Wallpaper lists them first. Authors, links and licenses are in
+[data/wallpapers/CREDITS.md](data/wallpapers/CREDITS.md). Without a pick, the desktop keeps the procedural
+Golden Gate scene, or GNOME's picture if one is set.
 
 ### SphereOS Symbols
 
@@ -297,6 +360,7 @@ from Google Fonts under the SIL Open Font License. They aren't kept in the repos
 ```bash
 scripts/get-fonts.sh               # Inter + Google Sans (about 6 MB) -> data/fonts/ (git-ignored)
 sudo apt install fonts-noto-cjk    # Noto Sans CJK, if your system doesn't have it
+sudo apt install fonts-noto-color-emoji   # colour emoji, if your system doesn't have them
 ```
 
 The apps add `$SPHERE_FONTS`, `./data/fonts`, `<exe>/../data/fonts` or `share/sphereos/fonts` to fontconfig for
@@ -385,9 +449,10 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
   on labwc). Tuning: `SPHERE_BLUR_SIGMA` (logical px, default 14; 0 turns it off),
   `SPHERE_BLUR_SATURATION` (default 1.6); `SPHERE_SEE_THROUGH=0` makes the shell draw its old wallpaper glass.
   **Window animations** (WacOS / macOS timings): windows grow in when they open, shrink and fade when they
-  close, glide when zoomed, full-screened or snapped, and **genie** into their Dock icon when minimised (the
-  shell tells the compositor where each icon is) and back out when restored, with **motion blur** along
-  the way (`SPHERE_MOTION_BLUR=0` turns that off). `SPHERE_REDUCE_MOTION=1` turns them off;
+  close, glide when zoomed, full-screened or snapped, and **genie** into their own new tile by the Trash
+  when minimised (or into the app's icon, see the Dock; the shell tells the compositor where each is) and back out when restored, with **motion blur** along
+  the way (`SPHERE_MOTION_BLUR=0` turns that off). With GLES2 the genie is drawn as a smooth mesh with
+  anti-aliased sides instead of stepped strips (`SPHERE_GENIE_MESH=0` brings the strips back). `SPHERE_REDUCE_MOTION=1` turns them off;
   `SPHERE_ANIM_SLOW=10` plays them ten times slower.
   Opening windows come into focus as they grow in, and closing ones go out of focus as they shrink.
   Not yet: Night Shift (gamma works), a lock screen, rounded bottom corners.
@@ -457,7 +522,7 @@ menu bar and dock become real panels and apps are ordinary windows next to any o
 
 Shortcuts in apps (Ctrl or Super): `Q` quit, `W` close, `M` minimise, `H` hide, `,` settings; Files:
 `N` new window, `T` new Terminal, `1`/`2` icon/list view, `[`/`]` back/forward, `Up` enclosing folder;
-Terminal: `N` new window, `L` clear. Shell: `Esc` closes menus, `Ctrl+Q` quits when fullscreen.
+Terminal: see [Terminal](#terminal) (Ctrl goes to the program there). Shell: `Esc` closes menus, `Ctrl+Q` quits when fullscreen.
 
 ## Layout
 
@@ -503,6 +568,9 @@ Vendored and fetched pieces keep their own licenses, all compatible with the GPL
   - `kde-appmenu.xml`, from plasma-wayland-protocols, is under the LGPL-2.1-or-later.
   - Each file carries its own notice.
 - **Yoga**, when CMake fetches it, is under the MIT license.
+
+The wallpapers in `data/wallpapers/` are photos under Creative Commons licenses (CC BY 3.0, CC BY-SA 4.0),
+not the GPL; see [data/wallpapers/CREDITS.md](data/wallpapers/CREDITS.md) for each author and license.
 
 The fonts fetched by `scripts/get-fonts.sh` (Inter, Google Sans) are under the SIL Open Font License 1.1;
 their license texts are saved next to them. "Google Sans" is a trademark of Google LLC.

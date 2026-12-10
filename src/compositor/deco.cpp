@@ -46,6 +46,9 @@ static wlr_buffer* toBuffer(cairo_surface_t* surf) {
 
 static bool noInput(wlr_scene_buffer*, double*, double*) { return false; }
 
+// for overview.cpp: its pictures are cairo-drawn too
+wlr_buffer* cairoBuffer(cairo_surface_t* surf) { return toBuffer(surf); }
+
 static void rgb(cairo_t* cr, uint32_t c, double a = 1) {
     cairo_set_source_rgba(cr, ((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0, a);
 }

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+  <linearGradient id="bin" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#dfe6f0" stop-opacity="0.55"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.25"/>
+    <stop offset="1" stop-color="#c3cddb" stop-opacity="0.6"/>
+  </linearGradient>
+  <linearGradient id="rimg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d1d6de"/>
+  </linearGradient>
+  <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-opacity="0.28"/></filter>
+</defs>
+<g filter="url(#sh)">
+  <path d="M150,190 L176,430 a26,26 0 0 0 26,24 h108 a26,26 0 0 0 26,-24 L362,190z" fill="url(#bin)" stroke="#fff" stroke-opacity="0.85" stroke-width="4"/>
+  <path d="M196,196 L189,420" stroke="#fff" stroke-opacity="0.45" stroke-width="7" stroke-linecap="round"/><path d="M236,196 L234,420" stroke="#fff" stroke-opacity="0.45" stroke-width="7" stroke-linecap="round"/><path d="M276,196 L278,420" stroke="#fff" stroke-opacity="0.45" stroke-width="7" stroke-linecap="round"/><path d="M316,196 L323,420" stroke="#fff" stroke-opacity="0.45" stroke-width="7" stroke-linecap="round"/>
+  
+  <rect x="134" y="168" width="244" height="34" rx="17" fill="url(#rimg)" stroke="#9aa3b0" stroke-opacity="0.5" stroke-width="2"/>
+  <rect x="150" y="172" width="200" height="8" rx="4" fill="#fff" fill-opacity="0.9"/>
+</g>
+</svg>

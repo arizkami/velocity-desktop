@@ -53,6 +53,8 @@ struct View;
 struct BlurSurf;
 struct BlurGL;
 struct Anim;
+struct Overview;
+struct Shot;
 
 // scene nodes point back at what they belong to (node->data)
 enum class Kind { View, Layer, Deco, Unmanaged };
@@ -202,7 +204,7 @@ struct Server {
     wlr_scene_output_layout* sceneLayout;
     wlr_output_layout* layout;
     // stacking, bottom to top
-    wlr_scene_tree *lBackground, *lBottom, *lViews, *lAnim, *lTop, *lFull, *lOverlay, *lPopups, *lUnmanaged, *lDrag;
+    wlr_scene_tree *lBackground, *lBottom, *lViews, *lAnim, *lOverview, *lTop, *lFull, *lOverlay, *lPopups, *lUnmanaged, *lDrag;
     std::list<Output*> outputs;
     std::list<View*> views;                  // front = top
     std::list<LayerSurf*> layers;
@@ -263,8 +265,35 @@ struct Server {
     void animClose(View* v);                 // from onUnmap, before the tree goes
     void animZoom(View* v, const wlr_box& fromFrame, const wlr_box& toFrame);
     void animMinimize(View* v, bool on);     // genie into / out of its Dock icon
+    // the window as the Dock shows it while minimised: <minimizedDir>/<seq>-<app id>.png
+    std::string minimizedDir;
+    void saveMinimizedPicture(View* v);
     void endAnims(View* v, bool reveal);     // stop v's animations now
     bool animating(View* v) const;
+
+    // the window's frame (titlebar + content, no shadow) as a new buffer at the screen's scale,
+    // at most maxSide pixels a side (0: full size); null if it has nothing drawn
+    wlr_buffer* framePicture(View* v, int maxSide, int* bw = nullptr, int* bh = nullptr);
+
+    // overview.cpp: Mission Control (every window side by side) and the window switcher (Alt-Tab)
+    Overview* ov = nullptr;
+    void missionControl(int want);           // -1 toggle, 0 leave, 1 enter
+    void switcher(bool backward);            // Alt-Tab: show it, or step to the next / previous window
+    bool overviewKey(uint32_t mods, xkb_keysym_t sym, bool pressed);   // true: the key is used up
+    void overviewModifiers(uint32_t mods);   // the switcher picks its window when Alt goes up
+    bool overviewMotion();                   // true: the pointer is the overview's
+    bool overviewButton(bool press);
+    void tickOverview();
+    void overviewForget(View* v);            // v unmapped or went away
+    void overviewMapped(View* v);            // a new window: Mission Control steps aside
+
+    // screenshot.cpp: Super-Shift-3 / 4 / 5 (screen, a portion or a window; the bar)
+    Shot* shot = nullptr;
+    void screenshot(const std::string& how);   // "screen", "area", "window", "" (the bar)
+    bool shotKey(uint32_t mods, xkb_keysym_t sym, bool pressed);   // true: the key is used up
+    bool shotMotion();                       // true: the pointer is the screenshot's
+    bool shotButton(bool press);
+    void shotForget(View* v);
 
     // main.cpp
     void spawn(const std::string& cmd);
@@ -292,7 +321,7 @@ struct Server {
     // "layout next" to the .ctl FIFO next to it switches (the menu bar's input menu)
     std::string layoutFile, ctlPath;
     int ctlFd = -1, layoutShown = -1;
-    void setupControl(const char* socket);
+    void setupControl(const char* socket);   // also sets minimizedDir (emptied)
     void layoutChanged(wlr_keyboard* from);
     void publishLayout(int group);
     void setLayout(int index);   // -1: the next one
