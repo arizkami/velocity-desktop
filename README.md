@@ -50,7 +50,13 @@ Duplicate (⌘D), Copy / Cut / Paste (⌘C ⌘X ⌘V, between Finder windows; co
 background), Move to Trash (⌘⌫), Put Back and Empty Trash (freedesktop Trash, so GNOME's Trash agrees),
 Get Info (⌘I), search this folder (⌘F), sort by any column, hidden files (⇧⌘.), shift / ⌘-click and
 arrow-key selection, type-to-select, a right-click menu, picture thumbnails, mounted drives in the
-sidebar. Not yet: drag and drop, the system clipboard (Nautilus can't paste Finder's copies), undo.
+sidebar. Drag and drop (Wayland's `text/uri-list`, so other apps take part too): drag items (or the
+whole selection) out of a window — the pointer carries their icons, name and a count — onto a folder, a
+sidebar place, the Trash, another Finder window or any app that takes files; and drop files from anywhere
+onto a folder, a sidebar place or the window's folder. On the same disk it moves, onto another disk it
+copies; hold Option (or Ctrl) to copy, Shift (or ⌘) to move (sphere-compositor turns the keys into the
+drop's action). Dragged out of the Trash, items move, and lose their Trash record. Not yet: the system
+clipboard (Nautilus can't paste Finder's copies), spring-loaded folders, undo.
 
 **Quick Look** (Space, or File > Quick Look): a window of its own (`sphere-files --quicklook`) that shows
 pictures at their own shape and edge to edge (no title bar: the window lights, the name and a Liquid

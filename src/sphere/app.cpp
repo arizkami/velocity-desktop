@@ -248,6 +248,19 @@ int App::run(int argc, char** argv) {
         redraw();
     };
     surf_->onInput = [this](const platform::InputEvent& e) { input(e); };
+    surf_->onDragOver = [this](const platform::DragOffer& o) {
+        platform::DropAnswer a = dragOver(o);
+        redraw();
+        return a;
+    };
+    surf_->onDragLeave = [this] {
+        dragLeave();
+        redraw();
+    };
+    surf_->onDrop = [this](float x, float y, uint32_t action, const std::string& mime, const std::string& data) {
+        drop(x, y, action, mime, data);
+        redraw();
+    };
     surf_->onClose = [this] { quit(); };
     surf_->onActivated = [this](bool) { syncShell(); redraw(); };
     r_.setLite(dpy_.lite());
@@ -475,6 +488,26 @@ void App::copyText(const std::string& s) { dpy_.setClipboard(s); }
 void App::pasteText(std::function<void(std::string)> done) { dpy_.readClipboard(std::move(done)); }
 void App::setPointerCursor(const char* name) {
     if (surf_) surf_->setCursor(name);
+}
+
+bool App::startDrag(std::vector<std::pair<std::string, std::string>> data, uint32_t actions, float w, float h, float hotX,
+                    float hotY, const std::function<void(const Rect&)>& paint, std::function<void(uint32_t)> done) {
+    platform::DragImage img;
+    w = std::floor(w);
+    h = std::floor(h);
+    if (paint && w > 0 && h > 0) {
+        int pw = 0, ph = 0;
+        img.argb = r_.paintPixels(w, h, [&] { paint({0, 0, w, h}); }, pw, ph);
+        img.width = pw;
+        img.height = ph;
+        img.scale = std::max(1, surf_->scale());
+        img.hotX = (int)std::lround(hotX);
+        img.hotY = (int)std::lround(hotY);
+        redraw();   // that used the scene target
+    }
+    // the compositor holds the pointer until the drop: no button release comes here
+    buttonDown_ = false;
+    return dpy_.startDrag(surf_, std::move(data), actions, img.argb.empty() ? nullptr : &img, std::move(done));
 }
 
 void App::input(const platform::InputEvent& e) {

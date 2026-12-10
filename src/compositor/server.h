@@ -262,7 +262,7 @@ struct Server {
     const CsdRule* ruleFor(const std::string& appId) const;
 
     Hook newOutput, newXdgToplevel, newXdgPopup, newLayer, newInput, newXdgDeco, outApply, outTest, layoutChange,
-        reqActivate, reqCursor, reqSetSel, reqSetPrimary, reqStartDrag, startDrag, cursorMotion, cursorMotionAbs,
+        reqActivate, reqCursor, reqSetSel, reqSetPrimary, reqStartDrag, startDrag, dragIconGone, cursorMotion, cursorMotionAbs,
         cursorButton, cursorAxis, cursorFrame, reqShape, newVKeyboard, newVPointer, setGamma, newInhibitor, xReady, xNewSurface, newKdeDeco;
     int inhibitors = 0;
 
@@ -379,6 +379,8 @@ struct Server {
     void beginResize(View* v, uint32_t edges);
     void setCursor(const char* name);
     void pointerRefocus();
+    void dragModifiers(uint32_t mods);   // Option / Shift during a drag: copy or move
+    wlr_scene_tree* dragIcon = nullptr;  // the drag icon on lDrag, while there is one
 };
 
 // lite graphics (no motion blur either); set by Server::goLite

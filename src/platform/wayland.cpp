@@ -377,6 +377,7 @@ void Display::destroy(Surface* s) {
     if (it == surfaces_.end()) return;
     if (pointerFocus_ == s) pointerFocus_ = nullptr;
     if (keyboardFocus_ == s) keyboardFocus_ = nullptr;
+    if (dndSurface_ == s) dndSurface_ = nullptr;
     if (s->eglSurface_ != EGL_NO_SURFACE) {
         eglMakeCurrent(eglDisplay_, EGL_NO_SURFACE, EGL_NO_SURFACE, eglContext_);
         eglDestroySurface(eglDisplay_, s->eglSurface_);
@@ -451,6 +452,7 @@ void Display::pointerMotion(float x, float y) {
 
 void Display::pointerButton(uint32_t serial, uint32_t button, bool pressed) {
     inputSerial_ = serial;
+    if (pressed) pressSerial_ = serial;
     if (!pointerFocus_ || !pointerFocus_->onInput) return;
     InputEvent e{EventType::Button, px_, py_};
     e.button = button;

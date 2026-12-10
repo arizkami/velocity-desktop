@@ -108,7 +108,7 @@ because it can't run custom shaders; damage tracking is done with `wlr_damage_ri
 | xdg-activation-v1 | focus hand-over when the dock launches/raises apps (already used by shell and apps) |
 | wlr-foreign-toplevel-management | dock: all windows of all apps (not only SphereOS ones), minimised windows, activate/close |
 | cursor-shape, viewporter, fractional-scale, presentation-time | standard client support |
-| data-device, primary-selection | copy/paste, drag and drop |
+| data-device, primary-selection | copy/paste, drag and drop (drag icon follows any pointer motion; Option / Ctrl → copy, Shift / ⌘ → move via the source's compositor action) |
 | ext-session-lock, ext-idle-notify | lock screen, idle |
 | xwayland | X11 apps (later) |
 

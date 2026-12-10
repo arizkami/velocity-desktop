@@ -90,6 +90,12 @@ protected:
     // every pointer event first (window coordinates); true = handled here (the window's own
     // buttons, title bar and resize edges never see it)
     virtual bool pointer(const platform::InputEvent& e) { return false; }
+    // Drag and drop onto the window. dragOver: a drag is at (o.x, o.y) (window coordinates): what would a
+    // drop there do? (no actions = not here). dragLeave: it went away (also right after a drop). drop: the
+    // data in the mime type dragOver asked for, and the action the two sides settled on (DndCopy / DndMove).
+    virtual platform::DropAnswer dragOver(const platform::DragOffer& o) { return {}; }
+    virtual void dragLeave() {}
+    virtual void drop(float x, float y, uint32_t action, const std::string& mime, const std::string& data) {}
 
     // helpers
     gfx::Renderer& r() { return r_; }
@@ -121,6 +127,14 @@ protected:
     void copyText(const std::string& s);
     void pasteText(std::function<void(std::string)> done);
     void setPointerCursor(const char* name);   // "text", "default", "pointer"...
+    // Drags `data` (mime type -> bytes) out of the window; call from drag(), while the button is held.
+    // The pointer carries a w x h picture of it, held at (hotX, hotY): paint draws it into the box it gets
+    // (window coordinates, on a transparent background); none if paint is empty. done gets what the
+    // target did (DndCopy / DndMove), DndNone if it was dropped nowhere. No release() follows.
+    bool startDrag(std::vector<std::pair<std::string, std::string>> data, uint32_t actions, float w, float h, float hotX,
+                   float hotY, const std::function<void(const Rect&)>& paint, std::function<void(uint32_t)> done);
+    bool dragging() const { return dpy_.dragging(); }
+    std::string hitAt(float x, float y) const;   // the hit id under (x, y) in the last frame
     // modifiers of the latest pointer button press (shift-click, ⌘-click)
     bool clickShift() const { return clickShift_; }
     bool clickCmd() const { return clickCmd_; }
@@ -138,7 +152,6 @@ private:
     void shellMessage(const Msg& m);
     void syncShell();
     void loadScript(const std::string& s);
-    std::string hitAt(float x, float y) const;
 
     AppDesc desc_;
     int initW_, initH_;

@@ -1,6 +1,8 @@
 #pragma once
 #include "gfx/gl_util.h"
 #include "gfx/types.h"
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -141,6 +143,11 @@ public:
     bool screenshot(const std::string& path);
     // Part of the scene (logical rect), RGBA, box-filtered down to at most maxW px wide.
     bool snapshot(const std::string& path, const Rect& crop, int maxW);
+    // Draws something off screen and reads it back: paint() draws into the box (0, 0, w, h) (logical px,
+    // window coordinates) on a transparent background. Premultiplied ARGB (wl_shm's ARGB8888), physical
+    // px, top row first; pw / ph get the size. Call between frames (it uses the scene target, which the
+    // next frame clears).
+    std::vector<uint32_t> paintPixels(float w, float h, const std::function<void()>& paint, int& pw, int& ph);
     // Forgets cached images whose path starts with `path` (a file that was replaced or removed).
     void dropImage(const std::string& path);
     std::string glRendererName() const;

@@ -17,7 +17,7 @@
 
 struct wl_display; struct wl_registry; struct wl_compositor; struct wl_surface; struct wl_region;
 struct wl_seat; struct wl_pointer; struct wl_keyboard; struct wl_shm; struct wl_output;
-struct wl_callback; struct wl_egl_window; struct wl_cursor_theme;
+struct wl_callback; struct wl_egl_window; struct wl_cursor_theme; struct wl_buffer;
 struct wl_subcompositor; struct wl_subsurface; struct weston_desktop_shell;
 struct xdg_wm_base; struct xdg_surface; struct xdg_toplevel;
 struct zwlr_layer_shell_v1; struct zwlr_layer_surface_v1;
@@ -80,6 +80,27 @@ struct OutputInfo {
     bool ready = false;              // got its first done
 };
 
+// ---- drag and drop
+enum DndAction : uint32_t { DndNone = 0, DndCopy = 1, DndMove = 2 };   // wl_data_device_manager.dnd_action
+// What a drag that is over one of our surfaces carries.
+struct DragOffer {
+    float x = 0, y = 0;                  // surface-local, logical px
+    std::vector<std::string> mimes;
+    uint32_t sourceActions = 0;          // DndCopy | DndMove the source allows
+    bool fromUs = false;                 // started by this process (maybe from this very surface)
+};
+// The answer to it at this spot: no actions (or no mime) = can't drop here.
+struct DropAnswer {
+    uint32_t actions = DndNone, preferred = DndNone;
+    std::string mime;
+};
+// The picture that follows the pointer while dragging: premultiplied ARGB, physical px.
+struct DragImage {
+    int width = 0, height = 0, scale = 1;
+    std::vector<uint32_t> argb;
+    int hotX = 0, hotY = 0;              // where the pointer holds it, logical px
+};
+
 class Display;
 
 // Another client's window, as the compositor reports it (wlr-foreign-toplevel-management:
@@ -136,6 +157,12 @@ public:
     std::function<void(const InputEvent&)> onInput;
     std::function<void()> onClose;                  // compositor asked to close
     std::function<void(bool)> onActivated;
+    // Drag and drop onto this surface. onDragOver: the drag came in or moved (answer what a drop there
+    // would do); onDragLeave: it went away (also right after a drop); onDrop: the data, and the action the
+    // two sides settled on.
+    std::function<DropAnswer(const DragOffer&)> onDragOver;
+    std::function<void()> onDragLeave;
+    std::function<void(float x, float y, uint32_t action, const std::string& mime, const std::string& data)> onDrop;
 
     // --- plumbing (public for the C listeners)
     void handleConfigure(int w, int h, const uint32_t* states, size_t n);
@@ -268,6 +295,24 @@ public:
     void sourceSend(wl_data_source* s, const char* mime, int fd);
     void sourceCancelled(wl_data_source* s);
 
+    // ---- drag and drop (clipboard.cpp)
+    // Starts dragging `data` (mime type -> bytes) out of `from`, while a pointer button is held on it
+    // (the press's serial is used). `done` runs when it is over, with the action the target performed
+    // (DndCopy, DndMove), or DndNone if it was dropped nowhere or refused.
+    bool startDrag(Surface* from, std::vector<std::pair<std::string, std::string>> data, uint32_t actions,
+                   const DragImage* image, std::function<void(uint32_t)> done);
+    bool dragging() const { return dragSource_ != nullptr; }
+    // protocol callbacks
+    void offerSourceActions(wl_data_offer* o, uint32_t a);
+    void offerAction(wl_data_offer* o, uint32_t a);
+    void dndEnter(uint32_t serial, wl_surface* s, float x, float y, wl_data_offer* o);
+    void dndMotion(float x, float y);
+    void dndLeave();
+    void dndDrop();
+    void sourceAction(wl_data_source* s, uint32_t a);
+    void sourceDropped(wl_data_source* s);
+    void sourceFinished(wl_data_source* s);
+
 private:
     friend class Surface;
     Surface* find(wl_surface* s) const;
@@ -317,10 +362,34 @@ private:
     wl_data_device_manager* dataMgr_ = nullptr;
     wl_data_device* dataDevice_ = nullptr;
     wl_data_offer* selectionOffer_ = nullptr;
-    std::vector<std::pair<wl_data_offer*, std::vector<std::string>>> offers_;
+    struct Offer {
+        wl_data_offer* o = nullptr;
+        std::vector<std::string> mimes;
+        uint32_t sourceActions = 0, action = 0;
+        bool busy = false;               // a drop being read: kept until it is
+    };
+    std::vector<Offer> offers_;
+    Offer* offerOf(wl_data_offer* o);
     wl_data_source* source_ = nullptr;
     std::string clipText_;
     void makeDataDevice();
+    void readFd(int fd, std::function<void(std::string)> done);
+    // drag and drop: ours (the source)...
+    wl_data_source* dragSource_ = nullptr;
+    std::vector<std::pair<std::string, std::string>> dragData_;
+    std::function<void(uint32_t)> dragDone_;
+    uint32_t dragAction_ = 0;
+    wl_surface* dragIcon_ = nullptr;
+    wl_buffer* dragIconBuf_ = nullptr;
+    void endDrag(uint32_t action);
+    // ...and one over our surfaces (the target)
+    wl_data_offer* dndOffer_ = nullptr;
+    Surface* dndSurface_ = nullptr;
+    uint32_t dndSerial_ = 0;
+    float dndX_ = 0, dndY_ = 0;
+    DropAnswer dndAnswer_;
+    void dndUpdate();
+    uint32_t pressSerial_ = 0;           // the latest pointer button press (starts drags)
   public:
     struct FtHandle { zwlr_foreign_toplevel_handle_v1* h; ForeignToplevel t; bool fresh = true; };
   private:

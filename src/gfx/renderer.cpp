@@ -965,6 +965,44 @@ bool Renderer::snapshot(const std::string& path, const Rect& crop, int maxW) {
     return rename(tmp.c_str(), path.c_str()) == 0;
 }
 
+std::vector<uint32_t> Renderer::paintPixels(float w, float h, const std::function<void()>& paint, int& pw, int& ph) {
+    flush();
+    pw = std::min(pw_, (int)std::lround(w * scale_));
+    ph = std::min(ph_, (int)std::lround(h * scale_));
+    if (pw <= 0 || ph <= 0) {
+        pw = ph = 0;
+        return {};
+    }
+    auto clips = std::move(clips_);
+    clips_.clear();
+    float ox = ox_, oy = oy_, op = opacity_;
+    ox_ = oy_ = 0;
+    opacity_ = 1;
+    bindScene();
+    pushClip({0, 0, w, h});
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    paint();
+    flush();
+    std::vector<unsigned char> px((size_t)pw * ph * 4);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, ph_ - ph, pw, ph, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    clips_ = std::move(clips);
+    ox_ = ox;
+    oy_ = oy;
+    opacity_ = op;
+    applyScissor();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    std::vector<uint32_t> out((size_t)pw * ph);
+    for (int y = 0; y < ph; y++) {   // GL rows are bottom-up
+        const unsigned char* s = &px[(size_t)(ph - 1 - y) * pw * 4];
+        uint32_t* d = &out[(size_t)y * pw];
+        for (int x = 0; x < pw; x++, s += 4)
+            d[x] = (uint32_t)s[3] << 24 | (uint32_t)s[0] << 16 | (uint32_t)s[1] << 8 | s[2];
+    }
+    return out;
+}
+
 void Renderer::dropImage(const std::string& path) {
     for (auto it = images_.begin(); it != images_.end();) {
         if (it->first.rfind(path, 0) == 0) {

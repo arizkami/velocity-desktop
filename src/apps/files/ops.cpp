@@ -306,6 +306,8 @@ static void runTransfer(std::shared_ptr<Transfer> t, std::vector<std::string> pa
                 fs::copy(src, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
                 if (!ec) fs::remove_all(src, ec);
             }
+            // dragged out of the Trash: it no longer needs its "where from" note
+            if (!ec && from == trashFiles()) unlink(trashInfo(src).c_str());
         } else {
             fs::copy(src, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
         }

@@ -98,6 +98,7 @@ void Server::setCursor(const char* name) {
 // ================================================================== pointer
 void Server::processMotion(uint32_t timeMs) {
     wlr_idle_notifier_v1_notify_activity(idle, seat);
+    if (dragIcon) wlr_scene_node_set_position(&dragIcon->node, (int)std::lround(cursor->x), (int)std::lround(cursor->y));
     if (mode == CursorMode::Move && grabView) {
         View* v = grabView;
         int nx = (int)std::lround(cursor->x - grabX), ny = (int)std::lround(cursor->y - grabY);
@@ -490,6 +491,7 @@ static Keyboard* addKeyboard(Server* s, wlr_input_device* dev) {
         wlr_seat_keyboard_notify_modifiers(k->s->seat, &k->kb->modifiers);
         k->s->layoutChanged(k->kb);
         k->s->overviewModifiers(wlr_keyboard_get_modifiers(k->kb));
+        k->s->dragModifiers(wlr_keyboard_get_modifiers(k->kb));
     });
     k->key.on(&k->kb->events.key, [k](void* d) { onKey(k, static_cast<wlr_keyboard_key_event*>(d)); });
     k->destroy.on(&dev->events.destroy, [k](void*) {
@@ -604,16 +606,30 @@ void Server::setupInput() {
     });
     startDrag.on(&seat->events.start_drag, [this](void* d) {
         auto* drag = static_cast<wlr_drag*>(d);
+        wlr_keyboard* kb = wlr_seat_get_keyboard(seat);
+        dragModifiers(kb ? wlr_keyboard_get_modifiers(kb) : 0);
         if (!drag->icon) return;
-        wlr_scene_tree* t = wlr_scene_drag_icon_create(lDrag, drag->icon);
-        struct D { Server* s; wlr_scene_tree* t; Hook motion, destroy; };
-        auto* dd = new D{this, t, {}, {}};
-        wlr_scene_node_set_position(&t->node, (int)cursor->x, (int)cursor->y);
-        dd->motion.on(&cursor->events.motion, [dd](void*) {
-            wlr_scene_node_set_position(&dd->t->node, (int)dd->s->cursor->x, (int)dd->s->cursor->y);
+        // the icon follows the pointer (processMotion), whatever moves it
+        dragIcon = wlr_scene_drag_icon_create(lDrag, drag->icon);
+        wlr_scene_node_set_position(&dragIcon->node, (int)std::lround(cursor->x), (int)std::lround(cursor->y));
+        dragIconGone.on(&drag->icon->events.destroy, [this](void*) {
+            dragIcon = nullptr;   // wlr_scene_drag_icon removes its own nodes
+            dragIconGone.off();
         });
-        dd->destroy.on(&drag->icon->events.destroy, [dd](void*) { delete dd; });
     });
+}
+
+// Modifier keys while dragging pick what the drop does (the client underneath gets no keys during
+// a drag): Option or Ctrl copies, Shift or ⌘ moves; none leaves it to the drop target.
+void Server::dragModifiers(uint32_t mods) {
+    if (!seat->drag || !seat->drag->source) return;
+    uint32_t want = (mods & (WLR_MODIFIER_ALT | WLR_MODIFIER_CTRL))    ? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY
+                    : (mods & (WLR_MODIFIER_SHIFT | WLR_MODIFIER_LOGO)) ? WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE
+                                                                       : WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+    if (seat->drag->source->compositor_action == want) return;
+    seat->drag->source->compositor_action = want;
+    // a motion event: the target answers with its actions again, and the choice is made anew
+    pointerRefocus();
 }
 
 

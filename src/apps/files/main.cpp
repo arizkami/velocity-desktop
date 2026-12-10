@@ -2,7 +2,9 @@
 //   sphere-files [PATH | downloads | trash | applications]
 // Opens files in their default apps (and Open With), launches applications, keeps up with the folder
 // on disk (GFileMonitor), and does what Finder does to files: new folder, rename in place, duplicate,
-// copy / cut / paste (between Finder windows), Move to Trash, Put Back, Empty Trash, Get Info.
+// copy / cut / paste (between Finder windows), Move to Trash, Put Back, Empty Trash, Get Info, and drag and
+// drop (Wayland's text/uri-list): items out to other Finder windows and apps, and files dropped onto a
+// folder, a sidebar place, the Trash or the window's own folder.
 #include "common.h"
 #include "ops.h"
 #include "sphere/app.h"
@@ -143,6 +145,11 @@ protected:
     void scroll(const std::string&, float dy) override { scroll_ = std::clamp(scroll_ + dy * 2.5f, 0.f, maxScroll_); }
     void tick() override;
     void build(ui::Node& root, bool focused) override;
+    void drag(float x, float y) override;
+    void release() override;
+    platform::DropAnswer dragOver(const platform::DragOffer& o) override;
+    void dragLeave() override;
+    void drop(float x, float y, uint32_t action, const std::string& mime, const std::string& data) override;
 
 private:
     // ---- folder
@@ -187,6 +194,21 @@ private:
     std::string qlShown_;
     void spawnInfo(const std::vector<std::string>& paths);
 
+    // ---- drag and drop
+    struct { bool armed = false, deferSelect = false; float x = 0, y = 0; int item = -1; } press_;   // may become a drag
+    std::vector<std::string> dragging_;   // what we are dragging out (until it lands)
+    void beginDrag();
+    void paintDragImage(const Rect& f, const std::vector<FileEntry>& shown, size_t n, bool thumbs);
+    struct DropTarget {
+        std::string dest;                 // "" = can't drop here
+        bool trash = false;               // moves them to the Trash
+        int item = -1, side = -1;         // the folder / sidebar place it goes into
+        bool here = false;                // into this window's folder
+    };
+    DropTarget dropTarget(float x, float y);
+    int dropItem_ = -1, dropSide_ = -1;   // highlighted while a drag is over them
+    bool dropHere_ = false, dropFromUs_ = false;
+
     // ---- drawing
     void buildMenu(ui::Node& root);
     void buildAlert(ui::Node& root);
@@ -225,7 +247,7 @@ private:
     std::vector<files::Opener> openers_;
     std::string openersFor_;
 
-    std::shared_ptr<files::Transfer> transfer_;
+    std::vector<std::shared_ptr<files::Transfer>> transfers_;   // copies / moves going on
     GFileMonitor* monitor_ = nullptr;
     bool dirty_ = false;
     float lastReload_ = 0;
@@ -597,14 +619,20 @@ void Files::tick() {
     while (g_main_context_iteration(nullptr, FALSE)) {}   // file monitor, volume monitor
     if (r().takeDecoded()) redraw();                        // thumbnails
     if (dirty_ && renaming_ < 0 && now() - lastReload_ > 0.25f) reload();
-    if (transfer_ && transfer_->done) {
-        auto t = transfer_;
-        transfer_.reset();
+    for (size_t k = 0; k < transfers_.size();) {
+        auto t = transfers_[k];
+        if (!t->done) {
+            k++;
+            continue;
+        }
+        transfers_.erase(transfers_.begin() + (long)k);
         if (t->dest == cwd_) {
             reload();
             std::vector<std::string> names;
             for (auto& p : t->created) names.push_back(files::baseName(p));
             selectNames(names);
+        } else if (t->move) {
+            dirty_ = true;   // moved out of here (the file monitor says so too, a little later)
         }
         if (!t->error.empty()) alert(t->move ? "The items couldn't be moved" : "The items couldn't be copied", t->error);
         redraw();
@@ -792,16 +820,16 @@ void Files::copySelection(bool cut) {
 void Files::paste() {
     std::vector<std::string> paths;
     bool cut = false;
-    if (isApps() || isTrash() || transfer_ || !files::clipGet(paths, cut)) return;
-    transfer_ = files::transfer(paths, cwd_, cut);
+    if (isApps() || isTrash() || !files::clipGet(paths, cut)) return;
+    transfers_.push_back(files::transfer(paths, cwd_, cut));
     if (cut) files::clipClear();   // moved: nothing left to paste
     redraw();
 }
 
 void Files::duplicate() {
     auto paths = selectedPaths();
-    if (paths.empty() || isApps() || isTrash() || transfer_) return;
-    transfer_ = files::transfer(paths, cwd_, false);
+    if (paths.empty() || isApps() || isTrash()) return;
+    transfers_.push_back(files::transfer(paths, cwd_, false));
 }
 
 void Files::spawnInfo(const std::vector<std::string>& paths) {
@@ -1262,6 +1290,8 @@ void Files::click(const std::string& part, bool dbl) {
     } else if (part.rfind("item:", 0) == 0) {
         int i = std::stoi(part.substr(5));
         if (i >= (int)entries_.size()) return;
+        // a press that moves far enough drags the selection (release() otherwise)
+        press_ = {!dbl && !gChooser.on, false, mouseX(), mouseY(), i};
         if (clickCmd()) {   // ⌘-click: add or remove one
             if (sel_.count(i)) sel_.erase(i);
             else sel_.insert(i);
@@ -1278,6 +1308,10 @@ void Files::click(const std::string& part, bool dbl) {
                 if (gChooser.save) nameEdit_.set(entries_[i].name, 0, entries_[i].name.size());
                 choose();
             }
+        } else if (sel_.count(i) && sel_.size() > 1 && !gChooser.on) {
+            // a press on a selection: it stays whole, to be dragged; a plain click picks this one (on release)
+            press_.deferSelect = true;
+            anchor_ = lead_ = i;
         } else {
             if (gChooser.on && !enabled(entries_[i])) return;
             selectOnly(i);
@@ -1316,6 +1350,212 @@ void Files::click(const std::string& part, bool dbl) {
     redraw();
 }
 
+// ======================================================================= drag and drop
+// Out: a press on an item that moves 5 px drags the selection, as text/uri-list (and the GNOME
+// and plain-text forms other apps look for). In: a drag carrying file URIs lands on the folder under it,
+// a sidebar place (the Trash: moved there), or else this window's folder. On the same disk it is a move,
+// across disks a copy; Option (or Ctrl) held copies, Shift (or ⌘) moves (sphere-compositor tells us).
+
+namespace {
+
+bool sameDisk(const std::string& a, const std::string& b) {
+    struct stat sa, sb;
+    return stat(a.c_str(), &sa) == 0 && stat(b.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev;
+}
+
+bool offers(const platform::DragOffer& o, const char* mime) {
+    return std::find(o.mimes.begin(), o.mimes.end(), mime) != o.mimes.end();
+}
+
+// text/uri-list ("file:///a\r\nfile:///b\r\n", # comments) or x-special/gnome-copied-files
+// ("copy\nfile:///a\nfile:///b"): the local paths in it
+std::vector<std::string> pathsOf(const std::string& data) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos < data.size()) {
+        size_t end = data.find('\n', pos);
+        if (end == std::string::npos) end = data.size();
+        std::string line = data.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\0')) line.pop_back();
+        if (line.empty() || line[0] == '#' || line.rfind("file:", 0) != 0) continue;
+        if (gchar* f = g_filename_from_uri(line.c_str(), nullptr, nullptr)) {
+            std::string p = f;
+            g_free(f);
+            while (p.size() > 1 && p.back() == '/') p.pop_back();
+            if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+void Files::drag(float x, float y) {
+    if (!press_.armed || std::hypot(x - press_.x, y - press_.y) < 5) return;
+    press_.armed = false;
+    if (renaming_ >= 0 || menu_.open || alert_.open || !sel_.count(press_.item)) return;
+    beginDrag();
+}
+
+void Files::release() {
+    if (press_.armed && press_.deferSelect && press_.item < (int)entries_.size()) selectOnly(press_.item);
+    press_.armed = false;
+    redraw();
+}
+
+void Files::beginDrag() {
+    auto paths = selectedPaths();
+    if (paths.empty()) return;
+    std::string uris, gnome = "copy", plain;
+    for (auto& p : paths) {
+        if (gchar* u = g_filename_to_uri(p.c_str(), nullptr, nullptr)) {
+            uris += std::string(u) + "\r\n";
+            gnome += "\n" + std::string(u);
+            g_free(u);
+        }
+        plain += (plain.empty() ? "" : "\n") + p;
+    }
+    if (uris.empty()) return;
+    // the item under the pointer on top, then (a few of) the others
+    std::vector<FileEntry> shown;
+    if (press_.item >= 0 && press_.item < (int)entries_.size()) shown.push_back(entries_[press_.item]);
+    for (int i : sel_)
+        if (i != press_.item && i < (int)entries_.size() && shown.size() < 3) shown.push_back(entries_[i]);
+    size_t n = paths.size();
+    bool thumbs = !isTrash();
+    // out of the Trash things move (copies of trashed things aren't wanted)
+    uint32_t actions = isTrash() ? platform::DndMove : platform::DndCopy | platform::DndMove;
+    dragging_ = paths;
+    bool ok = startDrag({{"text/uri-list", uris}, {"x-special/gnome-copied-files", gnome},
+                         {"text/plain;charset=utf-8", plain}, {"text/plain", plain}},
+                        actions, 132, 112, 66, 44,
+                        [this, shown, n, thumbs](const Rect& f) { paintDragImage(f, shown, n, thumbs); },
+                        [this](uint32_t action) {
+                            dragging_.clear();
+                            if (action == platform::DndMove) dirty_ = true;   // they left this folder
+                            redraw();
+                        });
+    if (!ok) dragging_.clear();
+}
+
+// What follows the pointer: the icons (a small fanned stack for several), the name, and a count badge.
+void Files::paintDragImage(const Rect& f, const std::vector<FileEntry>& shown, size_t n, bool thumbs) {
+    auto& R = r();
+    Rect ic{f.cx() - 32, f.y + 12, 64, 64};
+    for (int k = (int)std::min<size_t>(shown.size(), 3) - 1; k >= 0; k--) {
+        R.setOpacity(k ? 0.55f : 0.9f);
+        drawIcon(shown[k], {ic.x + k * 7.f, ic.y - k * 4.f, 64, 64}, true, thumbs);
+    }
+    R.setOpacity(0.9f);
+    if (!shown.empty()) {
+        std::string name = ts().ellipsize(Regular, 12, shown[0].name, f.w - 14);
+        float tw = ts().measure(Regular, 12, name);
+        Rect lb{f.cx() - tw / 2 - 5, ic.bottom() + 6, tw + 10, 18};
+        R.rect(lb, 5, kAccent);
+        ts().drawIn(R, Regular, 12, lb, name, Color::white(), 1);
+    }
+    if (n > 1) {
+        std::string c = std::to_string(n);
+        float bw = std::max(20.f, ts().measure(Semibold, 11.5f, c) + 12);
+        Rect b{std::min(ic.right() - 6, f.right() - bw - 1), f.y + 1, bw, 20};
+        R.setOpacity(1);
+        R.rect(b, 10, Color::rgb(255, 59, 48));
+        ts().drawIn(R, Semibold, 11.5f, b, c, Color::white(), 1);
+    }
+    R.setOpacity(1);
+}
+
+Files::DropTarget Files::dropTarget(float x, float y) {
+    DropTarget t;
+    if (gChooser.on || alert_.open || menu_.open) return t;
+    std::string h = hitAt(x, y);
+    auto dragged = [&](const std::string& p) { return std::find(dragging_.begin(), dragging_.end(), p) != dragging_.end(); };
+    if (h.rfind("side:", 0) == 0) {
+        auto pl = places();
+        int i = std::stoi(h.substr(5));
+        if (i < 0 || i >= (int)pl.size() || pl[i].header || pl[i].path == kAppsPlace || dragged(pl[i].path)) return t;
+        t.side = i;
+        t.dest = pl[i].path;
+        t.trash = pl[i].path == files::trashFiles();
+        return t;
+    }
+    if (h.rfind("item:", 0) == 0) {
+        int i = std::stoi(h.substr(5));
+        if (i >= 0 && i < (int)entries_.size() && entries_[i].dir && !entries_[i].path.empty() && !isTrash()) {
+            if (dragged(entries_[i].path)) return t;   // not into itself
+            t.item = i;
+            t.dest = entries_[i].path;
+            return t;
+        }
+    }
+    // anywhere else in the window: this folder
+    if (isApps() || cwd_.empty()) return t;
+    t.dest = cwd_;
+    t.trash = isTrash();
+    t.here = true;
+    return t;
+}
+
+platform::DropAnswer Files::dragOver(const platform::DragOffer& o) {
+    bool uris = offers(o, "text/uri-list"), gnome = offers(o, "x-special/gnome-copied-files");
+    DropTarget t = (uris || gnome) ? dropTarget(o.x, o.y) : DropTarget{};
+    // ours, into the folder they are already in: nothing to do
+    if (!t.dest.empty() && o.fromUs && !dragging_.empty() &&
+        std::all_of(dragging_.begin(), dragging_.end(), [&](const std::string& p) { return files::parentOf(p) == t.dest; }))
+        t = {};
+    // things only the source may copy don't go to the Trash
+    if (t.trash && !(o.sourceActions & platform::DndMove)) t = {};
+    dropItem_ = t.item;
+    dropSide_ = t.side;
+    dropHere_ = t.here && !t.dest.empty();
+    dropFromUs_ = o.fromUs;
+    if (t.dest.empty()) return {};
+    platform::DropAnswer a;
+    a.mime = uris ? "text/uri-list" : "x-special/gnome-copied-files";
+    if (t.trash) {
+        a.actions = a.preferred = platform::DndMove;
+    } else {
+        a.actions = platform::DndCopy | platform::DndMove;
+        // Finder's rule: a move on the same disk, a copy onto another (known now only for our own drags;
+        // other sources' items are checked at the drop)
+        a.preferred = o.fromUs && !dragging_.empty() && !sameDisk(dragging_[0], t.dest) ? platform::DndCopy : platform::DndMove;
+    }
+    return a;
+}
+
+void Files::dragLeave() {
+    dropItem_ = dropSide_ = -1;
+    dropHere_ = false;
+}
+
+void Files::drop(float x, float y, uint32_t action, const std::string&, const std::string& data) {
+    DropTarget t = dropTarget(x, y);
+    dragLeave();
+    std::vector<std::string> paths = pathsOf(data);
+    if (t.dest.empty() || paths.empty()) return;
+    if (t.trash) {
+        std::vector<std::string> go;
+        for (auto& p : paths)
+            if (!files::inTrash(p)) go.push_back(p);
+        if (go.empty()) return;
+        if (std::string e = files::trash(go); !e.empty()) alert("The items couldn't be moved to the Trash.", e);
+        dirty_ = true;
+        return;
+    }
+    bool move = action == platform::DndMove;
+    // another app's items, from another disk: copied, as Finder does (ours were settled while dragging)
+    if (move && !dropFromUs_ && !sameDisk(paths[0], t.dest)) move = false;
+    // a folder can't go into itself (transfer() says so too, but only after starting)
+    for (auto& p : paths)
+        if (t.dest == p || t.dest.rfind(p + "/", 0) == 0) {
+            alert(std::string("\"") + files::baseName(p) + "\" can't be " + (move ? "moved" : "copied") + " into itself.", "");
+            return;
+        }
+    transfers_.push_back(files::transfer(paths, t.dest, move));
+    redraw();
+}
+
 // ======================================================================= drawing
 
 void Files::build(ui::Node& root, bool focused) {
@@ -1343,11 +1583,12 @@ void Files::build(ui::Node& root, bool focused) {
             continue;
         }
         std::string hid = "side:" + std::to_string(i);
-        bool sel = side_ == (int)i, hot = hover() == hid;
+        bool sel = side_ == (int)i, hot = hover() == hid, target = dropSide_ == (int)i;
         ui::Node& row = L.box().row().h(32).pad(6, 0).gap(8).align(YGAlignCenter).hit(hid);
-        row.onPaint([&R, sel, hot](const Rect& f) {
+        row.onPaint([&R, sel, hot, target](const Rect& f) {
             Rect r = f.inset(0, 2);
-            if (sel) R.rect(r, 8, fg(0.09f));
+            if (target) R.rectBorder(r, 8, Color{kAccent.r, kAccent.g, kAccent.b, 0.2f}, 2.f, kAccent);
+            else if (sel) R.rect(r, 8, fg(0.09f));
             else if (hot) R.rect(r, 8, kHover);
         });
         ui::Node& ic = L.box().size(18, 18);
@@ -1491,8 +1732,10 @@ void Files::build(ui::Node& root, bool focused) {
             bool sel = sel_.count((int)i) > 0;
             ui::Node& cell = L.box().column().size(98, 100).align(YGAlignCenter).hit("item:" + std::to_string(i));
             ui::Node& ic = L.box().size(64, 64);
-            ic.onPaint([this, &R, sel, i](const Rect& f) {
-                if (sel) R.rect(f.inset(-3), 9, fg(0.12f));
+            bool target = dropItem_ == (int)i;
+            ic.onPaint([this, &R, sel, target, i](const Rect& f) {
+                if (target) R.rectBorder(f.inset(-4), 10, Color{kAccent.r, kAccent.g, kAccent.b, 0.22f}, 2.f, kAccent);
+                else if (sel) R.rect(f.inset(-3), 9, fg(0.12f));
                 drawIcon(entries_[i], f, true, !isTrash());
             });
             cell.add(ic);
@@ -1515,9 +1758,11 @@ void Files::build(ui::Node& root, bool focused) {
             ui::Node& row = L.box().row().h(24).pad(10, 0).gap(8).align(YGAlignCenter).hit("item:" + std::to_string(i));
             bool odd = i % 2;
             bool on = focused;
-            row.onPaint([&R, sel, odd, on](const Rect& f) {
+            bool target = dropItem_ == (int)i;
+            row.onPaint([&R, sel, odd, on, target](const Rect& f) {
                 if (sel) R.rect(f, 6, on ? kAccent : fg(0.16f));
                 else if (odd) R.rect(f, 6, fg(0.035f));
+                if (target) R.rectBorder(f, 6, Color{kAccent.r, kAccent.g, kAccent.b, sel ? 0.f : 0.18f}, 2.f, sel ? Color::white(0.9f) : kAccent);
             });
             ui::Node& ic = L.box().size(17, 17);
             ic.onPaint([this, i](const Rect& f) { drawIcon(entries_[i], f, false, !isTrash()); });
@@ -1545,6 +1790,9 @@ void Files::build(ui::Node& root, bool focused) {
         scroll_ = std::clamp(scroll_, 0.f, maxScroll_);
         areaH_ = f.h - topPad_;   // what is not under the toolbar
         cols_ = std::max(1, (int)((f.w - 28 + 4) / 102));
+        if (dropHere_)   // a drag from elsewhere would land in this folder
+            r().rectBorder({f.x + 4, f.y + topPad_ + 2, f.w - 8, f.h - topPad_ - 6}, 10, Color::black(0), 3.f,
+                           Color{kAccent.r, kAccent.g, kAccent.b, 0.8f});
     });
     if (listView_) {
         ui::Node& head = L.box().row().h(headH).padEdge(YGEdgeLeft, 18).padEdge(YGEdgeRight, 18).gap(8).align(YGAlignCenter);
@@ -1577,9 +1825,14 @@ void Files::build(ui::Node& root, bool focused) {
     ui::Node& status = L.box().row().h(26).center();
     status.onPaint([&R](const Rect& f) { R.rect({f.x, f.y, f.w, 1}, 0, kLine); });
     std::string st;
-    if (transfer_) {
-        int n = transfer_->count;
-        st = std::string(transfer_->move ? "Moving " : "Copying ") + std::to_string(n) + (n == 1 ? " item" : " items") + "…";
+    if (!transfers_.empty()) {
+        int n = 0;
+        bool move = true;
+        for (auto& t : transfers_) {
+            n += t->count;
+            move = move && t->move;
+        }
+        st = std::string(move ? "Moving " : "Copying ") + std::to_string(n) + (n == 1 ? " item" : " items") + "…";
     } else {
         size_t n = entries_.size();
         st = sel_.empty() ? std::to_string(n) + (n == 1 ? " item" : " items")
