@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.93 1.43 22.04 20.74" width="22.04" height="20.74">
+  <!-- SphereOS Symbols: plus.forwardslash.minus (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-1.07" y="-0.57" width="26.04" height="24.74">
+    <path d="M6.2 2.8 L6.2 10.6" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M2.3 6.7 L10.1 6.7" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M18.6 3.2 L5.4 20.8" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M13.8 17.4 L21.6 17.4" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-1.07" y="-0.57" width="26.04" height="24.74" fill="currentColor" mask="url(#m)"/>
+</svg>

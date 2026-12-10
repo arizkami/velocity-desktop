@@ -152,12 +152,15 @@ W-f fullscreen
 C-W-f fullscreen
 Super_L release exec $send launchpad
 F4 exec $send launchpad
+A-space exec $send spotlight
 F3 exec $send mission-control
 C-Up exec $send mission-control
 W-t exec $HERE/sphere-terminal
 W-e exec $HERE/sphere-files
 Print exec $HERE/sphere-screenshot
 W-S-3 exec $HERE/sphere-screenshot
+W-S-4 exec $HERE/sphere-screenshot
+W-S-5 exec $HERE/sphere-screenshot
 XF86AudioRaiseVolume exec $send volume-up
 XF86AudioLowerVolume exec $send volume-down
 XF86AudioMute exec $send volume-mute
@@ -228,12 +231,15 @@ if [ "$COMP" = labwc ]; then
     <keybind key="W-f"><action name="ToggleFullscreen"/></keybind>
     <keybind key="Super_L" onRelease="yes"><action name="Execute" command="$send launchpad"/></keybind>
     <keybind key="F4"><action name="Execute" command="$send launchpad"/></keybind>
+    <keybind key="A-space"><action name="Execute" command="$send spotlight"/></keybind>
     <keybind key="F3"><action name="Execute" command="$send mission-control"/></keybind>
     <keybind key="C-Up"><action name="Execute" command="$send mission-control"/></keybind>
     <keybind key="W-t"><action name="Execute" command="$HERE/sphere-terminal"/></keybind>
     <keybind key="W-e"><action name="Execute" command="$HERE/sphere-files"/></keybind>
     <keybind key="Print"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>
     <keybind key="W-S-3"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>
+    <keybind key="W-S-4"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>
+    <keybind key="W-S-5"><action name="Execute" command="$HERE/sphere-screenshot"/></keybind>
     <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="$send volume-up"/></keybind>
     <keybind key="XF86AudioLowerVolume"><action name="Execute" command="$send volume-down"/></keybind>
     <keybind key="XF86AudioMute"><action name="Execute" command="$send volume-mute"/></keybind>

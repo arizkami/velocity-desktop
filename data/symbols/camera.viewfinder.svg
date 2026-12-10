@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.54 1.54 20.92 20.92" width="20.92" height="20.92">
+  <!-- SphereOS Symbols: camera.viewfinder (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.46" y="-0.46" width="24.92" height="24.92">
+    <path d="M2.8 8 V5.2 C2.8 3.9 3.9 2.8 5.2 2.8 H8" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M16 2.8 H18.8 C20.1 2.8 21.2 3.9 21.2 5.2 V8" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M21.2 16 V18.8 C21.2 20.1 20.1 21.2 18.8 21.2 H16" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M8 21.2 H5.2 C3.9 21.2 2.8 20.1 2.8 18.8 V16" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="7.6" y="9.6" width="8.8" height="6" rx="1.54" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="10.4" y="8.2" width="3.2" height="0.8" rx="0.37" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="12" cy="12.6" r="2" fill="black"/>
+  </mask>
+  <rect x="-0.46" y="-0.46" width="24.92" height="24.92" fill="currentColor" mask="url(#m)"/>
+</svg>

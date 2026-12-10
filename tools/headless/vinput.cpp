@@ -1,5 +1,6 @@
 // sphere-vinput: input for headless compositor tests (zwlr_virtual_pointer_v1, zwp_virtual_keyboard_v1).
-//   sphere-vinput WxH  move X Y | click [left|right] | down | up | key super+t | key super | wait MS ...
+//   sphere-vinput WxH  move X Y | click [left|right] | down | up | key super+t | key super | wait MS |
+//                      hold super | release super ...
 // X Y are logical pixels of the output layout, WxH its size.
 #include <cstdio>
 #include <cstdlib>
@@ -121,6 +122,21 @@ int main(int argc, char** argv) {
                 sendMods();
                 wl_display_roundtrip(dpy);
             }
+        } else if ((c == "hold" || c == "release") && i + 1 < argc) {
+            // a key held across the commands that follow (hold super move .. down move .. up release super)
+            std::string part = argv[++i];
+            std::string name = part == "super" ? "Super_L" : part == "alt" ? "Alt_L" : part == "ctrl" ? "Control_L"
+                             : part == "shift" ? "Shift_L" : part;
+            int code = keycodeFor(xkb_keysym_from_name(name.c_str(), XKB_KEYSYM_CASE_INSENSITIVE));
+            if (code < 0) { fprintf(stderr, "no key for %s\n", part.c_str()); return 1; }
+            bool down = c == "hold";
+            zwp_virtual_keyboard_v1_key(kb, now(), code, down ? 1 : 0);
+            xkb_state_update_key(st, code + 8, down ? XKB_KEY_DOWN : XKB_KEY_UP);
+            zwp_virtual_keyboard_v1_modifiers(kb, xkb_state_serialize_mods(st, XKB_STATE_MODS_DEPRESSED),
+                                              xkb_state_serialize_mods(st, XKB_STATE_MODS_LATCHED),
+                                              xkb_state_serialize_mods(st, XKB_STATE_MODS_LOCKED),
+                                              xkb_state_serialize_layout(st, XKB_STATE_LAYOUT_EFFECTIVE));
+            wl_display_roundtrip(dpy);
         } else if (c == "wait" && i + 1 < argc) {
             wl_display_flush(dpy);
             usleep(atoi(argv[++i]) * 1000);

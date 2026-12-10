@@ -18,5 +18,7 @@ service=/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.sphere.se
 if [ -f "$service" ] && grep -q "^Exec=$PREFIX/bin/sphere-files" "$service"; then
   rm -f "$service" /usr/share/xdg-desktop-portal/portals/sphere.portal
 fi
+xdpw=/etc/xdg/xdg-desktop-portal-wlr/SphereOS
+if [ -f "$xdpw" ] && grep -q "^chooser_cmd=$PREFIX/bin/sphere-shell" "$xdpw"; then rm -f "$xdpw"; fi
 rm -rf "$PREFIX"
 echo "[sphereos] removed $PREFIX"

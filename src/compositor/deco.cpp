@@ -431,7 +431,7 @@ void Deco::update() {
 
 // ================================================================== window rules
 // window-rules: one app per line, e.g.
-//   com.anthropic.Claude  cover=8,8,103,27  lights=21.5,21.5  sample=116,6  bg=#191919
+//   com.anthropic.Claude  cover=8,8,103,27  lights=21.5,21.5  sample=4,4  bg=#191919
 // cover=x,y,w,h   an area of the app's own buttons to paint over (window-local; x < 0: from the right edge)
 // lights=x,y      centre of the first traffic light; sample=x,y  where to read the titlebar colour;
 // bg=#rrggbb      the colour when it cannot be read

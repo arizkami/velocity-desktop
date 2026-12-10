@@ -44,6 +44,8 @@ uniform vec4  uBlob[6];
 uniform float uBlobR[6];
 uniform float uBlobK;
 uniform float uThick;
+// 1: blur what is already drawn inside the shape (alpha kept): panels blur in and out
+uniform float uBlurOnly;
 out vec4 frag;
 
 //@lib_shape
@@ -99,10 +101,23 @@ vec3 backdrop(vec2 fragPx, vec2 offLogical) {
     return mix(texture(uLight, uv).rgb, texture(uHeavy, uv).rgb, k);
 }
 
+vec4 backdrop4(vec2 fragPx) {
+    vec2 uv = clamp(fragPx / uFbSize, vec2(0.5) / uFbSize, 1.0 - vec2(0.5) / uFbSize);
+    float s = uSigma;
+    if (s <= 0.01) return texture(uScene, uv);
+    if (s <= uLightSigma) return mix(texture(uScene, uv), texture(uLight, uv), s / uLightSigma);
+    float k = clamp((s - uLightSigma) / (uHeavySigma - uLightSigma), 0.0, 1.0);
+    return mix(texture(uLight, uv), texture(uHeavy, uv), k);
+}
+
 void main() {
     float d = shapeD(vPos);
     float cover = clamp(0.5 - d * uScale, 0.0, 1.0);
     if (cover <= 0.0) discard;
+    if (uBlurOnly > 0.5) {   // drawn with blending off: the pixels become their blurred selves
+        frag = backdrop4(gl_FragCoord.xy);
+        return;
+    }
     vec2 n = shapeN(vPos);
     float inside = max(-d, 0.0);
     float hh = uBlobN > 0 ? uThick : min(uBox.z, uBox.w);

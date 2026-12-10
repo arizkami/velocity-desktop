@@ -27,9 +27,10 @@ i.e. the custom renderer below.
 **Window animations** (`anim.cpp`, curves from `src/sphere/motion.h`): wlr_scene cannot transform a live
 tree, so the window's tree is drawn once into a snapshot buffer (the same scene walk as the blur), the
 real tree is hidden, and scene buffers showing the snapshot are moved / scaled / faded per frame in
-`lAnim` (above windows, below the Dock). Open (.94→1, 150 ms), close (→.95 + fade, 150 ms), zoom /
-full screen / snap (glide 210 ms, the live window cross-fades in for the last 30 %), genie (440 ms
-`ease`: the snapshot is cut into up to 120 strips, each a scene buffer with its own source box, laid
+`lAnim` (above windows, below the Dock). Open (.94→1, 140 ms ease-in-out), close (→.94 + fade, 120 ms
+ease-in), both cross-fading with an out-of-focus copy of the snapshot (halved three times, shown at full
+size); zoom / full screen / snap (glide 180 ms ease-in-out, the live window cross-fades in for the
+last 30 %), genie (360 ms ease-in-out: the snapshot is cut into up to 120 strips, each a scene buffer with its own source box, laid
 along a funnel to the Dock icon from foreign-toplevel `set_rectangle`). Snapshots are taken before
 wlroots hides the surface (the unmap listener runs first). Content is frozen during an animation.
 Motion blur: under the snapshot, more scene buffers on the same buffer posed at the frame time ± up to

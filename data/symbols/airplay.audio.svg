@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.1 1.59 19.8 20.46" width="19.8" height="20.46">
+  <!-- SphereOS Symbols: airplay.audio (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="0.1" y="-0.41" width="23.8" height="24.46">
+    <path d="M8.396 14.024 A4.4 4.4 0 1 1 15.604 14.024" fill="none" stroke="white" stroke-width="2.13" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M5.412 17.028 A8.6 8.6 0 1 1 18.588 17.028" fill="none" stroke="white" stroke-width="2.13" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M12 14.2 L16.8 21 L7.2 21 Z" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="0.1" y="-0.41" width="23.8" height="24.46" fill="currentColor" mask="url(#m)"/>
+</svg>

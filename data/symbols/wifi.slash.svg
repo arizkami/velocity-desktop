@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3.05 -0.25 30.1 22.93" width="30.1" height="22.93">
+  <!-- SphereOS Symbols: wifi.slash (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-5.05" y="-2.25" width="34.1" height="26.93">
+    <path d="M12 20.6 L7.333 15.933 A6.6 6.6 0 0 1 16.667 15.933 Z" fill="#4d4d4d" stroke="#4d4d4d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M2.666 11.266 A13.2 13.2 0 0 1 21.334 11.266 L18.364 14.236 A9 9 0 0 0 5.636 14.236 Z" fill="#4d4d4d" stroke="#4d4d4d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M-2.001 6.599 A19.8 19.8 0 0 1 26.001 6.599 L23.031 9.569 A15.6 15.6 0 0 0 0.969 9.569 Z" fill="#4d4d4d" stroke="#4d4d4d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M4 2.6 L20 21.2" fill="none" stroke="black" stroke-width="4.93" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M4 2.6 L20 21.2" fill="none" stroke="white" stroke-width="2.46" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-5.05" y="-2.25" width="34.1" height="26.93" fill="currentColor" mask="url(#m)"/>
+</svg>

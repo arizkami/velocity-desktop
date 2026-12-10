@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.15 5.95 22.7 12.1" width="22.7" height="12.1">
+  <!-- SphereOS Symbols: battery.75percent (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.85" y="3.95" width="26.7" height="16.1">
+    <rect x="2.2" y="7" width="17.8" height="10" rx="3.6" fill="#4d4d4d" stroke="#4d4d4d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="22.3" y="10.4" width="0.5" height="3.2" rx="0.25" fill="#4d4d4d" stroke="#4d4d4d" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <clipPath id="m-c"><rect x="0.4" y="5.2" width="15.55" height="13.6"/></clipPath>
+    <g clip-path="url(#m-c)">
+    <rect x="2.2" y="7" width="17.8" height="10" rx="3.6" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  </mask>
+  <rect x="-0.85" y="3.95" width="26.7" height="16.1" fill="currentColor" mask="url(#m)"/>
+</svg>

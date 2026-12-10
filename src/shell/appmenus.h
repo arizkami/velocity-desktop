@@ -25,6 +25,10 @@
 
 namespace shell {
 
+// sphere-compositor's control FIFO (shell.cpp): "layout N", "key ctrl+c"; false without one (labwc)
+bool compositorCtl(const std::string& line);
+bool compositorCtlAvailable();
+
 class AppMenus {
 public:
     AppMenus();

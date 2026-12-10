@@ -39,10 +39,9 @@ struct MenuEntry {
     bool checked = false;       // ✓ in the left gutter (also sent over IPC)
     bool header = false;        // small grey section title (shell menus)
     // shell menus only (not sent over IPC): a round symbol badge on the left
-    // (Wi-Fi networks), its strength 0..1 (lit part, from the bottom), blue when on,
+    // (Wi-Fi networks: wifi.1 / wifi.2 / wifi by strength), blue when on,
     // and a small symbol on the right (lock.fill for secured networks)
     std::string icon, trailing;
-    float iconLevel = 1;
     bool iconOn = false;
 };
 struct Menu {

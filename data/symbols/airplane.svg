@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.15 1.35 21.7 21.3" width="21.7" height="21.3">
+  <!-- SphereOS Symbols: airplane (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.85" y="-0.65" width="25.7" height="25.3">
+    <path d="M21.8 12 L20.2 13.4 L14.6 13.4 L9.8 21.6 L7.8 21.6 L10.2 13.4 L5.6 13.4 L3.8 15.8 L2.2 15.8 L3.2 12 L2.2 8.2 L3.8 8.2 L5.6 10.6 L10.2 10.6 L7.8 2.4 L9.8 2.4 L14.6 10.6 L20.2 10.6 Z" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-0.85" y="-0.65" width="25.7" height="25.3" fill="currentColor" mask="url(#m)"/>
+</svg>

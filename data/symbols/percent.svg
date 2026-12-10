@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.34 2.23 19.32 19.54" width="19.32" height="19.54">
+  <!-- SphereOS Symbols: percent (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="0.34" y="0.23" width="23.32" height="23.54">
+    <circle cx="6.8" cy="6.8" r="3.2" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="17.2" cy="17.2" r="3.2" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M19.2 3.6 L4.8 20.4" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="0.34" y="0.23" width="23.32" height="23.54" fill="currentColor" mask="url(#m)"/>
+</svg>

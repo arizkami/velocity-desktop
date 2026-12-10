@@ -116,6 +116,16 @@ run env DESTDIR="$DEST" cmake --install "$BUILD_DIR" --prefix "$PREFIX" >/dev/nu
 # only our files: drop anything a bundled dependency (Yoga) installs
 run rm -rf "$DEST$PREFIX/include" "$DEST$PREFIX/lib" "$DEST$PREFIX/share/cmake"
 
+# SphereOS fonts (Inter, Google Sans; OFL): scripts/get-fonts.sh puts them in data/fonts
+if [ -d "$ROOT/data/fonts" ] && ls "$ROOT"/data/fonts/*.ttf >/dev/null 2>&1; then
+  say "copying fonts (Inter, Google Sans)"
+  run rm -rf "$DEST$PREFIX/share/sphereos/fonts"
+  run mkdir -p "$DEST$PREFIX/share/sphereos"
+  run cp -r "$ROOT/data/fonts" "$DEST$PREFIX/share/sphereos/fonts"
+else
+  say "note: no data/fonts (run scripts/get-fonts.sh for Inter and Google Sans; until then the system's fonts are used)"
+fi
+
 if [ "$ASSETS" = 1 ]; then
   # icons/ and wallpapers/ are your own local, personal-use copies (git-ignored, never distributed)
   for d in icons wallpapers; do
@@ -142,6 +152,16 @@ if [ "$SESSION" = 1 ]; then
   sed "s|@PREFIX@|$PREFIX|g" "$ROOT/session/org.freedesktop.impl.portal.desktop.sphere.service" |
     run tee "$services/org.freedesktop.impl.portal.desktop.sphere.service" >/dev/null
   run chmod 644 "$services/org.freedesktop.impl.portal.desktop.sphere.service"
+  # screen sharing: xdg-desktop-portal-wlr asks in the shell's "Choose what to share" sheet. It reads
+  # its config only from /etc/xdg (or ~/.config), in a file named after the desktop
+  xdpw="$DEST/etc/xdg/xdg-desktop-portal-wlr"
+  say "screen sharing chooser: $xdpw/SphereOS"
+  run mkdir -p "$xdpw"
+  sed "s|@PREFIX@|$PREFIX|g" "$ROOT/session/xdg-desktop-portal-wlr.conf" | run tee "$xdpw/SphereOS" >/dev/null
+  run chmod 644 "$xdpw/SphereOS"
+  if [ ! -x /usr/libexec/xdg-desktop-portal-wlr ] && [ ! -x /usr/lib/xdg-desktop-portal-wlr ]; then
+    say "note: screen sharing needs xdg-desktop-portal-wlr (sudo apt install xdg-desktop-portal-wlr)"
+  fi
 fi
 # readable and runnable by every user of the machine
 run chmod -R a+rX "$DEST$PREFIX"

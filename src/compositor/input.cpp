@@ -5,6 +5,10 @@
 //   A-Tab    next-window      actions: exec CMD, close, minimize, maximize, unmaximize, fullscreen,
 //                                      snap-left, snap-right, next-window, prev-window, exit
 #include "server.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 
@@ -388,6 +392,9 @@ static void onKey(Keyboard* k, wlr_keyboard_key_event* ev) {
     const xkb_keysym_t* raw;
     xkb_layout_index_t lay = xkb_state_key_get_layout(k->kb->xkb_state, code);
     int nr = xkb_keymap_key_get_syms_by_level(k->kb->keymap, code, lay, 0, &raw);
+    // and as on the first layout (usually US): shortcuts work the same while typing Thai
+    const xkb_keysym_t* base;
+    int nb = lay == 0 ? 0 : xkb_keymap_key_get_syms_by_level(k->kb->keymap, code, 0, 0, &base);
     uint32_t mods = wlr_keyboard_get_modifiers(k->kb) & (WLR_MODIFIER_LOGO | WLR_MODIFIER_ALT | WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT);
     bool handled = false;
 
@@ -406,6 +413,7 @@ static void onKey(Keyboard* k, wlr_keyboard_key_event* ev) {
         if (!superKey) s->superAlone = false;
         for (int i = 0; i < n && !handled; i++) handled = s->runBinding(mods, syms[i], false);
         for (int i = 0; i < nr && !handled; i++) handled = s->runBinding(mods, raw[i], false);
+        for (int i = 0; i < nb && !handled; i++) handled = s->runBinding(mods, base[i], false);
     } else {
         for (int i = 0; i < n; i++)
             if ((syms[i] == XKB_KEY_Super_L || syms[i] == XKB_KEY_Super_R) && s->superAlone) {
@@ -422,6 +430,7 @@ static Keyboard* addKeyboard(Server* s, wlr_input_device* dev);
 
 static void newKeyboard(Server* s, wlr_input_device* dev) {
     Keyboard* k = addKeyboard(s, dev);
+    k->own = true;
     xkb_context* ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     xkb_keymap* km = xkb_keymap_new_from_names(ctx, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);   // XKB_DEFAULT_* from the session
     if (!km) {
@@ -442,6 +451,7 @@ static Keyboard* addKeyboard(Server* s, wlr_input_device* dev) {
     k->modifiers.on(&k->kb->events.modifiers, [k](void*) {
         wlr_seat_set_keyboard(k->s->seat, k->kb);
         wlr_seat_keyboard_notify_modifiers(k->s->seat, &k->kb->modifiers);
+        k->s->layoutChanged(k->kb);
     });
     k->key.on(&k->kb->events.key, [k](void* d) { onKey(k, static_cast<wlr_keyboard_key_event*>(d)); });
     k->destroy.on(&dev->events.destroy, [k](void*) {
@@ -566,6 +576,153 @@ void Server::setupInput() {
         });
         dd->destroy.on(&drag->icon->events.destroy, [dd](void*) { delete dd; });
     });
+}
+
+
+// ------------------------------------------------------------- keyboard layouts
+
+void Server::setupControl(const char* socket) {
+    const char* rt = getenv("XDG_RUNTIME_DIR");
+    std::string base = std::string(rt && *rt ? rt : "/tmp") + "/sphere-compositor-" + socket;
+    layoutFile = base + ".layout";
+    ctlPath = base + ".ctl";
+    appmenuFile = base + ".appmenus";
+    unlink(ctlPath.c_str());
+    if (mkfifo(ctlPath.c_str(), 0600) != 0) return;
+    ctlFd = open(ctlPath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);   // RDWR: never sees EOF
+    if (ctlFd < 0) return;
+    wl_event_loop_add_fd(loop, ctlFd, WL_EVENT_READABLE, [](int fd, uint32_t, void* d) {
+        auto* s = static_cast<Server*>(d);
+        char buf[512];
+        ssize_t n = read(fd, buf, sizeof buf - 1);
+        if (n <= 0) return 0;
+        buf[n] = 0;
+        if (getenv("SPHERE_CTL_DEBUG")) fprintf(stderr, "[compositor] ctl: %s", buf);
+        char* save = nullptr;
+        for (char* line = strtok_r(buf, "\n", &save); line; line = strtok_r(nullptr, "\n", &save)) {
+            if (!strncmp(line, "layout ", 7)) s->setLayout(!strcmp(line + 7, "next") ? -1 : atoi(line + 7));
+            else if (!strncmp(line, "key ", 4)) s->sendShortcut(line + 4);
+        }
+        return 0;
+    }, this);
+    publishLayout(0);
+    setupAppmenu();
+}
+
+void Server::layoutChanged(wlr_keyboard* from) {
+    if (!from || !from->keymap || !from->xkb_state) return;
+    bool own = false;
+    for (Keyboard* k : keyboards) own |= k->kb == from && k->own;
+    if (!own) return;   // virtual keyboards (input tools) bring their own keymaps
+    int group = (int)xkb_state_serialize_layout(from->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+    // every real keyboard types in the same layout (the laptop's and a USB one)
+    for (Keyboard* k : keyboards)
+        if (k->own && k->kb != from && k->kb->keymap && k->kb->modifiers.group != (xkb_layout_index_t)group &&
+            xkb_keymap_num_layouts(k->kb->keymap) > (xkb_layout_index_t)group)
+            wlr_keyboard_notify_modifiers(k->kb, k->kb->modifiers.depressed, k->kb->modifiers.latched,
+                                          k->kb->modifiers.locked, group);
+    publishLayout(group);
+}
+
+void Server::publishLayout(int group) {
+    if (group == layoutShown || layoutFile.empty()) return;
+    layoutShown = group;
+    static xkb_keymap* km = [] {   // the session's layouts (XKB_DEFAULT_*), for their names
+        xkb_context* ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        xkb_keymap* m = xkb_keymap_new_from_names(ctx, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        xkb_context_unref(ctx);
+        return m;
+    }();
+    if (!km) return;
+    if (group >= (int)xkb_keymap_num_layouts(km)) group = layoutShown = 0;
+    std::vector<std::string> codes;
+    if (const char* l = getenv("XKB_DEFAULT_LAYOUT")) {
+        std::string all = l;
+        size_t p = 0;
+        while (p <= all.size()) {
+            size_t q = all.find(',', p);
+            if (q == std::string::npos) q = all.size();
+            codes.push_back(all.substr(p, q - p));
+            p = q + 1;
+        }
+    }
+    std::string out = std::to_string(group) + "\n";
+    xkb_layout_index_t n = xkb_keymap_num_layouts(km);
+    for (xkb_layout_index_t i = 0; i < n; i++) {
+        const char* name = xkb_keymap_layout_get_name(km, i);
+        out += (i < codes.size() && !codes[i].empty() ? codes[i] : std::string("us")) + "\t" + (name ? name : "") + "\n";
+    }
+    std::string tmp = layoutFile + ".part";
+    if (FILE* f = fopen(tmp.c_str(), "w")) {
+        fputs(out.c_str(), f);
+        fclose(f);
+        rename(tmp.c_str(), layoutFile.c_str());
+    }
+}
+
+void Server::setLayout(int index) {
+    wlr_keyboard* kb = nullptr;
+    for (Keyboard* k : keyboards)
+        if (k->own && (!kb || k->kb == wlr_seat_get_keyboard(seat))) kb = k->kb;
+    if (!kb) {   // no keyboard (headless): only the menu bar follows
+        publishLayout(index < 0 ? layoutShown + 1 : index);
+        return;
+    }
+    if (!kb->keymap) return;
+    int n = (int)xkb_keymap_num_layouts(kb->keymap);
+    if (n <= 0) return;
+    int cur = (int)kb->modifiers.group;
+    int g = index < 0 ? (cur + 1) % n : std::clamp(index, 0, n - 1);
+    wlr_keyboard_notify_modifiers(kb, kb->modifiers.depressed, kb->modifiers.latched, kb->modifiers.locked, g);
+}
+
+void Server::sendShortcut(const std::string& combo) {
+    wlr_keyboard* kb = wlr_seat_get_keyboard(seat);
+    if (!kb)
+        for (Keyboard* k : keyboards)
+            if (k->own) kb = k->kb;
+    if (!kb || !kb->keymap || !seat->keyboard_state.focused_surface) return;
+    wlr_seat_set_keyboard(seat, kb);
+    xkb_keymap* km = kb->keymap;
+    // ctrl+shift+z: modifiers, then the key, named as an xkb keysym (c, z, equal, minus, 0, F5...)
+    xkb_mod_mask_t mask = 0;
+    std::string key;
+    size_t p = 0;
+    while (p <= combo.size()) {
+        size_t q = combo.find('+', p);
+        if (q == std::string::npos) q = combo.size();
+        std::string t = combo.substr(p, q - p);
+        p = q + 1;
+        if (t.empty()) { if (q < combo.size()) key = "plus"; continue; }
+        const char* mod = t == "ctrl" || t == "control" ? XKB_MOD_NAME_CTRL : t == "shift" ? XKB_MOD_NAME_SHIFT
+                        : t == "alt" ? XKB_MOD_NAME_ALT : t == "super" || t == "logo" ? XKB_MOD_NAME_LOGO : nullptr;
+        if (mod && q < combo.size()) {
+            xkb_mod_index_t i = xkb_keymap_mod_get_index(km, mod);
+            if (i != XKB_MOD_INVALID) mask |= 1u << i;
+        } else key = t;
+    }
+    xkb_keysym_t sym = xkb_keysym_from_name(key.c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
+    if (sym == XKB_KEY_NoSymbol) return;
+    // the key that types it on the first layout (US), level 1
+    xkb_keycode_t code = 0;
+    for (xkb_keycode_t kc = xkb_keymap_min_keycode(km); kc <= xkb_keymap_max_keycode(km) && !code; kc++) {
+        const xkb_keysym_t* syms;
+        int n = xkb_keymap_key_get_syms_by_level(km, kc, 0, 0, &syms);
+        for (int i = 0; i < n; i++)
+            if (syms[i] == sym || xkb_keysym_to_lower(syms[i]) == xkb_keysym_to_lower(sym)) code = kc;
+    }
+    if (!code || code < 8) return;
+    wlr_keyboard_modifiers saved = kb->modifiers, m = saved;
+    m.depressed = mask;
+    m.latched = 0;
+    m.group = 0;   // read on the first layout, so Ctrl+C is Ctrl+C while typing Thai
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint32_t ms = (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+    wlr_seat_keyboard_notify_modifiers(seat, &m);
+    wlr_seat_keyboard_notify_key(seat, ms, code - 8, WL_KEYBOARD_KEY_STATE_PRESSED);
+    wlr_seat_keyboard_notify_key(seat, ms + 1, code - 8, WL_KEYBOARD_KEY_STATE_RELEASED);
+    wlr_seat_keyboard_notify_modifiers(seat, &saved);
 }
 
 } // namespace sc

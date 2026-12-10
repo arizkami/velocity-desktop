@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.15 1.63 15.22 19.62" width="15.22" height="19.62">
+  <!-- SphereOS Symbols: music.note (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="2.15" y="-0.37" width="19.22" height="23.62">
+    <ellipse cx="8.2" cy="18" rx="3.8" ry="3" fill="white"/>
+    <path d="M11.6 18 L11.6 3" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M11.6 3 C14.6 3.6 17.6 5.4 18 9.4" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="2.15" y="-0.37" width="19.22" height="23.62" fill="currentColor" mask="url(#m)"/>
+</svg>

@@ -15,6 +15,9 @@
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <fstream>
 
 namespace shell {
 
@@ -48,10 +51,12 @@ static void usage() {
            "  --screenshot FILE    render, write a PNG and exit (implies --fullscreen)\n"
            "  --frames N           minimum frames before the screenshot (default 3)\n"
            "  --wallpaper-only     draw only the wallpaper\n"
-           "  --send CMD           tell the running shell: mission-control | launchpad |\n"
+           "  --send CMD           tell the running shell: mission-control | launchpad | spotlight |\n"
            "                       volume-up | volume-down | volume-mute | brightness-up | brightness-down |\n"
            "                       menu-item MENU ITEM (the active app's menu bar)\n"
            "  --askpass [PROMPT]   ask for a password in the running shell, print it (SUDO_ASKPASS)\n"
+           "  --pick-screen        ask which screen to share (xdg-desktop-portal-wlr's chooser: sources\n"
+           "                       on stdin, the pick on stdout)\n"
            "  --script \"CMDS\"      scripted input, ';'-separated:\n"
            "                       move X Y | click X Y | dblclick X Y | rclick X Y | wait N |\n"
            "                       scroll X Y DY | type TEXT | key KEYSYM\n");
@@ -79,6 +84,7 @@ int Shell::run(int argc, char** argv) {
             c.send(msg);
             return 0;
         }
+        else if (!strcmp(argv[i], "--pick-screen")) return pickScreenClient();   // screen sharing chooser
         else if (!strcmp(argv[i], "--askpass")) {   // SUDO_ASKPASS / SSH_ASKPASS: prompt in the running shell
             std::string prompt;
             for (int k = i + 1; k < argc; k++) prompt += (prompt.empty() ? "" : " ") + std::string(argv[k]);
@@ -126,6 +132,7 @@ int Shell::run(int argc, char** argv) {
             views_[PWall].r->glRendererName().c_str());
     fprintf(stderr, "[shell] UI font: %s\n", ts_.fontPath(Regular).c_str());
     if (!icons_.dir().empty()) fprintf(stderr, "[shell] icon theme: %s\n", icons_.dir().c_str());
+    if (!icons_.symbolDir().empty()) fprintf(stderr, "[shell] symbols: %s\n", icons_.symbolDir().c_str());
 
     if (server_.listen(ipcPath())) {
         dpy_.watch(server_.fd(), [this] { acceptClients(); });
@@ -223,6 +230,9 @@ bool Shell::setupLayers() {
 void Shell::attach(Part p, platform::Surface* s) {
     View& v = views_[p];
     v.surf = s;
+    v.glass.clear();      // a new surface has no blur region yet: send this frame's, even if it is the same
+    v.glassSent = false;
+    v.animated = false;
     v.r = std::make_unique<gfx::Renderer>();
     if (!v.r->init()) {
         fprintf(stderr, "[shell] renderer init failed\n");
@@ -277,8 +287,10 @@ int Shell::dockExclusive() const { return (int)std::ceil(settings_.num("dock.siz
 
 bool Shell::overlayNeeded() const {
     return menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ccAppear_ > 0 || lpOpen_ || lpAppear_ > 0 ||
-           ncOpen_ || ncAppear_ > 0 || alert_.open || alertAppear_ > 0 || auth_.open || authAppear_ > 0 || mcOpen_ || mcAppear_ > 0 ||
-           (now() - noteTime_ >= 0 && now() - noteTime_ <= 4.0f);
+           spOpen_ || spAppear_.value() > 0.001f ||
+           ncOpen_ || ncAppear_ > 0 || alert_.open || alertAppear_ > 0 || auth_.open || authAppear_ > 0 ||
+           share_.open || shareAppear_ > 0 || mcOpen_ || mcAppear_ > 0 ||
+           (now() - noteTime_ >= 0 && now() - noteTime_ <= 4.0f) || now() - flashTime_ < 0.3f * sphere::motion::slow();
 }
 
 // Creates / removes the fullscreen overlay layer surface on demand (only
@@ -295,15 +307,17 @@ void Shell::updateOverlay() {
         c.exclusive = -1;
         c.width = c.height = 0;
         c.ns = "sphere-popups";
-        c.keyboard = lpOpen_ || alert_.open || auth_.open || mcOpen_ ? 1 : 0;   // typing / Esc / Return
+        c.keyboard = lpOpen_ || spOpen_ || alert_.open || auth_.open || share_.open || mcOpen_ ? 1 : 0;   // typing / Esc / Return
         attach(POverlay, dpy_.create(c));
     } else if (need && o.surf) {
-        o.surf->setKeyboardInteractivity(lpOpen_ || alert_.open || auth_.open || mcOpen_ ? 1 : 0);
+        o.surf->setKeyboardInteractivity(lpOpen_ || spOpen_ || alert_.open || auth_.open || share_.open || mcOpen_ ? 1 : 0);
     } else if (!need && o.surf) {
         dpy_.destroy(o.surf);
         o.surf = nullptr;
         o.r.reset();
         o.hits.clear();
+        o.glass.clear();
+        o.glassSent = false;
     }
 }
 
@@ -334,7 +348,9 @@ void Shell::renderPart(Part p) {
     View& v = views_[p];
     cur_ = &v;
     float t = now();
-    frameDt_ = std::min(0.05f, t - v.lastFrame);
+    // a frame after a rest (the pointer moved, a click) is one frame later, not the whole rest:
+    // otherwise anything that eases on frameDt_ jumps on the first frame
+    frameDt_ = v.animated ? std::clamp(t - v.lastFrame, 0.001f, 0.05f) : 1 / 60.f;
     v.lastFrame = t;
     if (p == PWall && single_ && !script_.empty()) {
         platform::InputEvent ev = script_.front();
@@ -357,17 +373,19 @@ void Shell::renderPart(Part p) {
             r.captureBackdrop();
             drawMissionControl();
             drawDock();
-            r.setOpacity(1 - easeOut(mcAppear_));   // Mission Control hides the menu bar
+            r.setOpacity(1 - mcAppear_);   // Mission Control hides the menu bar
             if (mcAppear_ < 1) drawMenuBar();
             r.setOpacity(1);
             drawNotification();
             drawNotificationCenter();
             drawLaunchpad();
+            drawSpotlight();
             drawMenu();
             drawControlCenter();
             drawTooltip();
             drawAlert();
             drawAuth();
+            drawSharePicker();
         }
     } else {
         switch (p) {
@@ -402,10 +420,12 @@ void Shell::renderPart(Part p) {
             drawNotification();
             drawNotificationCenter();
             drawLaunchpad();
+            drawSpotlight();
             drawMenu();
             drawControlCenter();
             drawAlert();
             drawAuth();
+            drawSharePicker();
             break;
         default: break;
         }
@@ -434,7 +454,7 @@ void Shell::renderPart(Part p) {
             z.h += lift;
             v.surf->setInputRegion({z.offset(-v.rect.x, -v.rect.y)});
         } else if (p == POverlay) {
-            if (menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ncOpen_ || alert_.open || auth_.open)
+            if (menuOpen_ >= 0 || !dockMenuFor_.empty() || ccOpen_ || ncOpen_ || alert_.open || auth_.open || share_.open || spOpen_)
                 v.surf->setInputRegionAll();
             else if (lpOpen_ || mcOpen_) {
                 // everything but the Dock, which stays clickable under Launchpad
@@ -452,6 +472,7 @@ void Shell::renderPart(Part p) {
         hover_ = h;
         redrawAll();
     }
+    v.animated = animating_;
     if (animating_) v.surf->requestRedraw();
 
     // tests in a real compositor (Weston session): SPHERE_DUMP_DIR=dir saves each part once it has settled
@@ -625,12 +646,12 @@ void Shell::drawMenuBar() {
     for (auto& m : ms) titles.push_back(m.title);
     menuBarRects_.assign(titles.size(), {});
     for (size_t i = 0; i < titles.size(); i++) {
-        ui::Node& item = L.box().row().h(20).pad(i == 0 ? 10 : 8, 0).center();
+        ui::Node& item = L.box().row().h(kMenuBarH).pad(i == 0 ? 10 : 8, 0).center();
         item.hit("menubar:" + std::to_string(i));
         int idx = (int)i;
         item.onPaint([this, idx, openBg](const Rect& f) {
             menuBarRects_[idx] = f;
-            if (menuOpen_ == idx) R().rect(f, 4, openBg);
+            if (menuOpen_ == idx) R().rect(f.inset(0, 2), 4, openBg);
         });
         if (i == 0) {
             ui::Node& logo = L.box().size(14, 14);
@@ -648,9 +669,9 @@ void Shell::drawMenuBar() {
 
     // status items with the same soft shadow as the text
     auto glyph = [&](const std::string& sym, int fallback, float w, float h, const std::string& id) {
-        ui::Node& b = L.box().row().h(20).pad(8, 0).center().hit(id);
+        ui::Node& b = L.box().row().h(kMenuBarH).pad(8, 0).center().hit(id);
         bool open = (id == "status:control" && ccOpen_) || id == dockMenuFor_;
-        b.onPaint([this, open, openBg](const Rect& f) { if (open) R().rect(f, 4, openBg); });
+        b.onPaint([this, open, openBg](const Rect& f) { if (open) R().rect(f.inset(0, 2), 4, openBg); });
         ui::Node& ic = L.box().size(w, h);
         ic.onPaint([this, sym, fallback, ink, dark](const Rect& f) {
             softShadow(dark, [&](float dx, float dy, Color sc) { symbol(f.offset(dx, dy), sym, sc, fallback); });
@@ -659,6 +680,19 @@ void Shell::drawMenuBar() {
         b.add(ic);
         root.add(b);
     };
+    // screen sharing: a purple capsule, as macOS shows a screen being recorded
+    if (sharing_.active) {
+        ui::Node& b = L.box().row().h(kMenuBarH).pad(6, 0).center().hit("status:share");
+        bool sopen = dockMenuFor_ == "status:share";
+        b.onPaint([this, sopen, openBg](const Rect& f) { if (sopen) R().rect(f.inset(0, 2), 4, openBg); });
+        ui::Node& cap = L.box().size(30, 17);
+        cap.onPaint([this](const Rect& f) {
+            R().rect(f, 8.5f, Color::rgb(142, 68, 230));
+            symbol(f.inset(8, 3), "rectangle.on.rectangle", Color::white(), 0);
+        });
+        b.add(cap);
+        root.add(b);
+    }
     if (doNotDisturb()) glyph("moon.fill", 123, 13, 13, "status:focus");
     if (sys::bluetooth().present ? sys::bluetooth().powered : settings_.flag("bluetooth")) glyph("mb:bluetooth", 121, 15, 15, "status:bt");
     int bat = sysinfo::batteryPercent();
@@ -666,9 +700,9 @@ void Shell::drawMenuBar() {
         bool chg = sysinfo::batteryCharging();
         const char* lv = bat >= 88 ? "100" : bat >= 63 ? "75" : bat >= 38 ? "50" : bat >= 13 ? "25" : "0";
         std::string sym = chg ? "battery.100percent.bolt" : std::string("battery.") + lv + "percent";
-        ui::Node& b = L.box().row().h(20).pad(8, 0).center().gap(5).hit("status:battery");
+        ui::Node& b = L.box().row().h(kMenuBarH).pad(8, 0).center().gap(5).hit("status:battery");
         bool bopen = dockMenuFor_ == "status:battery";
-        b.onPaint([this, bopen, openBg](const Rect& f) { if (bopen) R().rect(f, 4, openBg); });
+        b.onPaint([this, bopen, openBg](const Rect& f) { if (bopen) R().rect(f.inset(0, 2), 4, openBg); });
         if (sys::gsBool("org.gnome.desktop.interface", "show-battery-percentage", true))
             b.add(label(std::to_string(bat) + "%", Regular, 12, ink));
         ui::Node& ic = L.box().size(27, 13);
@@ -679,13 +713,33 @@ void Shell::drawMenuBar() {
         b.add(ic);
         root.add(b);
     }
+    // the input menu: which keyboard layout types (EN / TH), as macOS shows it
+    if (inputLayouts_.size() >= 2 && inputLayout_ >= 0 && inputLayout_ < (int)inputLayouts_.size()) {
+        std::string code = layoutBadge(inputLayout_);
+        ui::Node& b = L.box().row().h(kMenuBarH).pad(8, 0).center().hit("status:input");
+        bool iopen = dockMenuFor_ == "status:input";
+        b.onPaint([this, iopen, openBg](const Rect& f) { if (iopen) R().rect(f.inset(0, 2), 4, openBg); });
+        float tw = ts_.measure(Bold, 10, code);
+        ui::Node& badge = L.box().size(std::max(22.f, std::ceil(tw) + 10), 15);
+        badge.onPaint([this, code, ink, dark](const Rect& f) {
+            softShadow(dark, [&](float dx, float dy, Color sc) { R().rect(f.offset(dx, dy), 4, sc); });
+            R().rect(f, 4, ink);
+            ts_.drawIn(R(), Bold, 10, f, code, dark ? Color::white(0.95f) : Color::black(0.78f), 1);
+        });
+        b.add(badge);
+        root.add(b);
+    }
     const sys::Wifi& wf = sys::wifi();
     bool wifi = wf.present ? wf.enabled : settings_.flag("wifi");
-    glyph(!wifi ? "wifi.slash" : wf.present && wf.current.empty() ? "wifi.exclamationmark" : "wifi", 101, 18, 14, "status:wifi");
+    int signal = 100;
+    for (const auto& n : wf.nets)
+        if (n.active) signal = n.strength;
+    glyph(!wifi ? "wifi.slash" : wf.present && wf.current.empty() ? "wifi.exclamationmark" : sys::wifiSymbol(signal), 101, 18,
+          14, "status:wifi");
     if (settings_.flag("menubar.spotlight")) glyph("magnifyingglass", 103, 15, 15, "status:search");
     glyph("switch.2", 104, 18, 14, "status:control");
-    ui::Node& clock = L.box().row().h(20).pad(7, 0).center().hit("status:clock");
-    clock.onPaint([this, openBg](const Rect& f) { if (ncOpen_) R().rect(f, 4, openBg); });
+    ui::Node& clock = L.box().row().h(kMenuBarH).pad(7, 0).center().hit("status:clock");
+    clock.onPaint([this, openBg](const Rect& f) { if (ncOpen_) R().rect(f.inset(0, 2), 4, openBg); });
     clock.add(label(clockText_, Regular, 13, ink));
     root.add(clock);
 
@@ -742,13 +796,7 @@ void Shell::drawPopupMenu(const std::vector<MenuEntry>& entries, float x, float 
                 r.rect(f, f.w / 2, e.iconOn ? (hot ? Color::white(0.28f) : kMenuAccent) : hot ? Color::white(0.28f) : fg(0.16f));
                 Rect g{f.x + 6, f.y + 7, 14, 12};
                 bool onColour = e.iconOn || hot || isDark();
-                symbol(g, e.icon, onColour ? Color::white(0.32f) : fg(0.32f), 101);           // whole symbol, dim
-                float lit = std::clamp(e.iconLevel, 0.f, 1.f);
-                if (lit > 0) {
-                    r.pushClip({g.x - 1, g.bottom() - g.h * lit, g.w + 2, g.h * lit + 1});
-                    symbol(g, e.icon, onColour ? Color::white() : menuInk(), 101);             // the lit bars
-                    r.popClip();
-                }
+                symbol(g, e.icon, onColour ? Color::white() : menuInk(), 101);   // wifi.1 / .2 dim their empty tiers
             });
             row.add(badge);
         }
@@ -862,7 +910,7 @@ void Shell::drawDock() {
         total += wd;
     }
     float left0 = (W_ - total) / 2 + padX;
-    float kAnim = 1 - std::exp(-frameDt_ * 18);
+    float kAnim = 1 - std::exp(-frameDt_ * 24);
     std::vector<float> scale(slots.size(), 1.f);
     for (size_t i = 0; i < slots.size(); i++) {
         if (slots[i].kind == KSep) continue;
@@ -1153,124 +1201,340 @@ void Shell::openDockMenu(const std::string& h) {
 }
 
 // ======================================================== control center
+// Tahoe Control Center: no panel, a grid of Liquid Glass modules (macOS 26).
+//   connectivity 2x2 | now playing 2x2
+//   focus 2x1 | dark mode | screen mirroring
+//   display slider 4x1
+//   sound slider 4x1
+//   screenshot | low power | input source | settings
+// Every module is clickable as a whole and changes at once (the system catches up).
 void Shell::drawControlCenter() {
-    float target = ccOpen_ ? 1.f : 0.f;
-    if (ccAppear_ != target) {
-        float step = frameDt_ * 7;
-        ccAppear_ = target > ccAppear_ ? std::min(target, ccAppear_ + step) : std::max(target, ccAppear_ - step);
-        animating_ = true;
-    }
+    ccAppear_ = tweenTo(ccTw_, ccOpen_, motion::kQuick, motion::kFast);
     if (ccAppear_ <= 0) return;
-    auto& L = *layout_;
-    float e = easeOut(ccAppear_);
-    const float CW = 324, pad = 12, gap = 10;
-    float x = W_ - CW - 8, y = kMenuBarH + 4 - (1 - e) * 10;
-    R().setOpacity(e);
+    float e = ccAppear_;
+    BlurFx fx{this, 1 - e};   // blurs in as it appears, out as it goes
+    const float u = 70, gap = 12, CW = 4 * u + 3 * gap;
+    auto span = [&](int n) { return n * u + (n - 1) * gap; };
+    float x0 = W_ - CW - 10, y0 = kMenuBarH + 6 - (1 - e) * 10;
+    gfx::Renderer& r = R();
+    r.setOpacity(e);
+    auto& hits = cur_->hits;
+    const bool dark = isDark();
+    if (ccMedia_.checkAt >= 0 && now() >= ccMedia_.checkAt) refreshMedia();
 
-    ui::Node& root = L.box().column().w(CW).pad(pad).gap(gap).hit("cc");
-    root.onPaint([this](const Rect& f) {
-        R().shadow(f.offset(0, 12), 28, 32, Color::black(isDark() ? 0.40f : 0.2f));
-        R().glass(f, 28, menuGlass());
-        popoverBorder(R(), f, 28);
-    });
-    auto card = [this](ui::Node& n) -> ui::Node& {
-        // Tahoe modules: glass pills, concentric with the panel (28 - 12 = 16 + rim),
-        // a specular rim brightest at the top-left
-        n.onPaint([this](const Rect& f) {
-            R().rect(f, 18, Color::white(isDark() ? 0.075f : 0.42f));
-            const float inner[4] = {0.30f, 0.07f, 0.05f, 0.20f};
-            const float innerLight[4] = {0.95f, 0.5f, 0.35f, 0.8f};
-            R().rimGradient(f, 18, 1, Color::white(), isDark() ? inner : innerLight, 0.25f, 0.75f, true);
-        });
-        return n;
+    GlassStyle g = liquidGlass();
+    g.frost = 0.6f;
+    g.refract = 0.55f;
+    if (dark) {
+        g.tint = Color{0.07f, 0.07f, 0.08f, 1};
+        g.tintAmount = 0.36f;
+        g.seeAmount = 0.36f;
+    } else {
+        g.tint = Color::white();
+        g.tintAmount = 0.46f;
+        g.seeAmount = 0.46f;
+    }
+    auto cell = [&](int col, int row, int w, int h) {
+        return Rect{x0 + col * (u + gap), y0 + row * (u + gap), span(w), span(h)};
     };
-    auto toggle = [&](int icon, const std::string& sym, bool on, const std::string& id, float d) -> ui::Node& {
-        ui::Node& b = L.box().size(d, d).hit(id);
-        b.onPaint([this, icon, sym, on, d](const Rect& f) {
-            R().rect(f, d / 2, on ? kMenuAccent : fg(0.14f));
-            symbol(f.inset(d * 0.275f), sym, on ? Color::white() : fg(0.85f), icon);
-        });
-        return b;
+    auto module = [&](const Rect& f, float rad, const std::string& id) {
+        r.shadow(f.offset(0, 8), rad, 22, Color::black(dark ? 0.28f : 0.12f));
+        r.glass(f, rad, g);
+        r.rectBorder(f.inset(0.5f), rad - 0.5f, Color::black(0), 1, Color::white(dark ? 0.12f : 0.6f));
+        if (!id.empty() && hover_ == id) r.rect(f, rad, fg(0.05f));
+        if (!id.empty()) hits.push_back({id, f});
     };
-    auto rowItem = [&](int icon, const std::string& sym, bool on, const std::string& id, const std::string& title, const std::string& sub) -> ui::Node& {
-        ui::Node& row = L.box().row().align(YGAlignCenter).gap(9);
-        row.add(toggle(icon, sym, on, id, 30));
-        ui::Node& col = L.box().column().shrink(1);
-        col.add(L.label(title, Semibold, 12.5f, menuInk()));
-        col.add(L.label(sub, Regular, 11.5f, kInk2));
-        row.add(col);
-        return row;
+    const Color ink = menuInk(), ink2 = fg(0.55f);
+    // a round toggle: accent when on
+    auto circle = [&](const Rect& c, const std::string& sym, int fallback, bool on) {
+        r.rect(c, c.w / 2, on ? kMenuAccent : fg(dark ? 0.12f : 0.08f));
+        float s = c.w * 0.46f;
+        symbol({c.cx() - s / 2, c.cy() - s / 2, s, s}, sym, on ? Color::white() : ink, fallback);
     };
+
+    // ---- Sound detail: volume, the output devices and the inputs (ALSA's, plus the server's others: Bluetooth...)
+    if (ccDetail_ == "sound") {
+        const sys::Audio& au = sys::audio();
+        struct Out { std::string name, detail, sym; bool on; };
+        std::vector<Out> outs;
+        ccOutFns_.clear();
+        for (auto& o : au.alsa) {
+            if (!o.plugged) continue;   // an HDMI port with nothing on it
+            const char* sym = o.kind == sys::AlsaOutput::Headphones ? "headphones"
+                            : o.kind == sys::AlsaOutput::Hdmi ? "tv" : o.kind == sys::AlsaOutput::Usb ? "hifispeaker.fill"
+                            : "speaker.wave.2.fill";
+            outs.push_back({o.name, o.detail, sym, o.active});
+            sys::AlsaOutput copy = o;
+            ccOutFns_.push_back([this, copy] { pickAlsaOutput(copy); });
+        }
+        for (auto& d : au.outputs) {   // not an ALSA PCM: Bluetooth, network, virtual sinks
+            if (d.name == "auto_null" || d.alsaCard >= 0 || !d.alsaPath.empty()) continue;
+            bool alsaKnown = false;
+            for (auto& o : au.alsa) alsaKnown = alsaKnown || o.sink == d.name;
+            if (alsaKnown) continue;
+            std::string n = d.name;
+            outs.push_back({d.description, "", d.name.find("bluez") != std::string::npos ? "airpods" : "hifispeaker.fill", d.isDefault});
+            ccOutFns_.push_back([this, n] {
+                sys::setDefaultOutput(n);
+                settings_.setStr("sound.output", "");
+                settings_.save();
+                redrawAll();
+            });
+        }
+        std::vector<Out> ins;
+        ccInFns_.clear();
+        for (auto& i : au.alsaIn) {
+            if (!i.plugged) continue;   // the mic jack with nothing in it
+            ins.push_back({i.name, "", i.kind == sys::AlsaOutput::MicJack ? "headset" : "microphone.fill", i.active});
+            sys::AlsaInput copy = i;
+            ccInFns_.push_back([this, copy] { pickAlsaInput(copy); });
+        }
+        for (auto& d : au.inputs) {   // not an ALSA PCM: Bluetooth headsets, network, virtual sources
+            if (d.alsaCard >= 0 || !d.alsaPath.empty()) continue;
+            bool alsaKnown = false;
+            for (auto& i : au.alsaIn) alsaKnown = alsaKnown || i.sink == d.name;
+            if (alsaKnown) continue;
+            std::string n = d.name;
+            ins.push_back({d.description, "", d.name.find("bluez") != std::string::npos ? "airpods" : "microphone.fill", d.isDefault});
+            ccInFns_.push_back([this, n] {
+                sys::setDefaultInput(n);
+                settings_.setStr("sound.input", "");
+                settings_.save();
+                redrawAll();
+            });
+        }
+        const float pad = 16, rowH = 44;
+        float h = pad + 22 + 8 + 26 + 18 + 18 + std::max<size_t>(outs.size(), 1) * rowH + 10 + 18 +
+                  std::max<size_t>(ins.size(), 1) * rowH + 10 + 1 + 6 + 30 + 8;
+        Rect P{x0, y0, CW, h};
+        hits.push_back({"cc", P});
+        fx.r = P.inset(-6);
+        fx.rad = 30;
+        module(P, 26, "");
+        // header: back to the grid
+        Rect head{P.x + 8, P.y + pad - 4, P.w - 16, 30};
+        if (hover_ == "cc:back") r.rect(head, 8, fg(0.06f));
+        symbol({head.x + 8, head.cy() - 7, 9, 14}, "chevron.left", ink2, 0);
+        ts_.drawIn(r, Semibold, 14, {head.x + 24, head.y, head.w - 30, head.h}, "Sound", ink, 0);
+        hits.push_back({"cc:back", head});
+        float y = P.y + pad + 22 + 8;
+        // the volume (drags like the grid's slider)
+        float vol = au.ok ? (au.muted ? 0.f : std::min(1.f, au.volume)) : settings_.num("sound.volume");
+        Rect t{P.x + pad, y, P.w - 2 * pad, 26};
+        ccSlider_[1] = t;
+        r.rect(t, t.h / 2, fg(dark ? 0.14f : 0.10f));
+        float fw = std::max(t.h, t.w * std::clamp(vol, 0.f, 1.f));
+        r.rect({t.x, t.y, fw, t.h}, t.h / 2, Color::white(0.95f));
+        if (!dark) r.rectBorder({t.x, t.y, fw, t.h}, t.h / 2, Color::black(0), 0.75f, Color::black(0.10f));
+        symbol({t.x + 8, t.cy() - 7, 15, 14}, vol <= 0.01f ? "speaker.slash.fill" : "speaker.wave.2.fill", Color::black(0.55f), 125);
+        hits.push_back({"cc:slider:1", t.inset(-2, -6)});
+        y += 26 + 18;
+        // a section of device rows: "Output" (cc:out:N), "Input" (cc:in:N)
+        auto section = [&](const char* title, const std::vector<Out>& list, const char* idp, const char* none) {
+            ts_.drawIn(r, Semibold, 11.5f, {P.x + pad, y, P.w - 2 * pad, 16}, title, ink2, 0);
+            y += 18;
+            if (list.empty()) {
+                ts_.drawIn(r, Regular, 12.5f, {P.x + pad, y, P.w - 2 * pad, rowH}, none, ink2, 0);
+                y += rowH;
+            }
+            for (size_t k = 0; k < list.size(); k++) {
+                const Out& o = list[k];
+                std::string id = std::string(idp) + std::to_string(k);
+                Rect row{P.x + 8, y, P.w - 16, rowH - 4};
+                if (hover_ == id) r.rect(row, 10, fg(0.06f));
+                Rect c{row.x + 8, row.cy() - 15, 30, 30};
+                r.rect(c, 15, o.on ? kMenuAccent : fg(dark ? 0.12f : 0.08f));
+                symbol(c.inset(7), o.sym, o.on ? Color::white() : ink, 125);
+                float tx = c.right() + 10, tw = row.right() - 10 - tx;
+                if (o.detail.empty()) {
+                    ts_.drawIn(r, Medium, 13, {tx, row.y, tw, row.h}, ts_.ellipsize(Medium, 13, o.name, tw), ink, 0);
+                } else {
+                    ts_.drawIn(r, Medium, 13, {tx, row.cy() - 16, tw, 17}, ts_.ellipsize(Medium, 13, o.name, tw), ink, 0);
+                    ts_.drawIn(r, Regular, 11, {tx, row.cy() + 1, tw, 15}, ts_.ellipsize(Regular, 11, o.detail, tw), ink2, 0);
+                }
+                hits.push_back({id, row});
+                y += rowH;
+            }
+        };
+        section("Output", outs, "cc:out:", "No output devices");
+        y += 10;
+        section("Input", ins, "cc:in:", "No microphones");
+        y += 10;
+        r.rect({P.x + pad, y, P.w - 2 * pad, 1}, 0, fg(0.12f));
+        y += 7;
+        Rect set{P.x + 8, y, P.w - 16, 30};
+        if (hover_ == "cc:soundsettings") r.rect(set, 8, fg(0.06f));
+        ts_.drawIn(r, Regular, 13, set.inset(10, 0), "Audio Settings\u2026", ink, 0);
+        hits.push_back({"cc:soundsettings", set});
+        r.setOpacity(1);
+        return;
+    }
+
+    // everything in the grid's box is Control Center (gaps too: a click there keeps it open)
+    float rows = 6;
+    Rect all{x0, y0, CW, rows * u + (rows - 1) * gap};
+    hits.push_back({"cc", all});
+    fx.r = all.inset(-6);
+    fx.rad = 30;
+
+    // ---- connectivity 2x2: Wi-Fi, Bluetooth, Nearby, Airplane Mode
     const sys::Wifi& wf = sys::wifi();
     const sys::Bluetooth& bth = sys::bluetooth();
-    bool wifi = wf.present ? wf.enabled : settings_.flag("wifi"), bt = bth.present ? bth.powered : settings_.flag("bluetooth"),
-         nearby = settings_.flag("nearby"), focus = doNotDisturb();
-    std::string wifiSub = !wifi ? "Off" : !wf.present ? "On" : wf.current.empty() ? "Not Connected" : wf.current;
-
-    ui::Node& top = L.box().row().gap(gap);
-    ui::Node& net = card(L.box().column().w((CW - pad * 2 - gap) / 2).pad(11).gap(11));
-    net.add(rowItem(101, wifi ? "wifi" : "wifi.slash", wifi, "cc:wifi", "Wi-Fi", wifiSub));
-    net.add(rowItem(121, "mb:bluetooth", bt, "cc:bluetooth", "Bluetooth", bt ? "On" : "Off"));
-    net.add(rowItem(122, "dot.radiowaves.left.and.right", nearby, "cc:nearby", "Nearby", nearby ? "Everyone" : "Contacts Only"));
-    top.add(net);
-    ui::Node& right = L.box().column().grow(1).gap(gap);
-    ui::Node& fc = card(L.box().row().grow(1).pad(11, 0).align(YGAlignCenter).gap(9));
-    fc.add(toggle(123, "moon.fill", focus, "cc:focus", 30));
-    fc.add(L.label("Focus", Semibold, 12.5f, menuInk()));
-    right.add(fc);
-    ui::Node& small = L.box().row().grow(1).gap(gap);
-    for (int k = 0; k < 2; k++) {
-        ui::Node& t = card(L.box().column().grow(1).center().gap(4).pad(6));
-        if (k == 1) t.hit("cc:dark");
-        ui::Node& ic = L.box().size(20, 16);
-        int icon = k == 0 ? 112 : 134;
-        std::string sym = k == 0 ? "rectangle.on.rectangle" : "circle.lefthalf.filled";
-        ic.onPaint([this, icon, sym](const Rect& f) { symbol(f, sym, menuInk(), icon); });
-        t.add(ic);
-        t.add(L.label(k == 0 ? "Mirroring" : "Dark Mode", Medium, 10.5f, menuInk()));
-        small.add(t);
+    bool wifi = wf.present ? wf.enabled : settings_.flag("wifi");
+    bool bt = bth.present ? bth.powered : settings_.flag("bluetooth");
+    bool nearby = settings_.flag("nearby"), airplane = !wifi && !bt;
+    Rect conn = cell(0, 0, 2, 2);
+    module(conn, 28, "");
+    struct C { const char* id; const char* sym; int fb; bool on; };
+    C cs[4] = {{"cc:wifi", wifi ? "wifi" : "wifi.slash", 101, wifi},
+               {"cc:bluetooth", "mb:bluetooth", 121, bt},
+               {"cc:nearby", "dot.radiowaves.left.and.right", 122, nearby},
+               {"cc:airplane", "airplane", 127, airplane}};
+    for (int i = 0; i < 4; i++) {
+        float cw = conn.w / 2, ch = conn.h / 2;
+        Rect area{conn.x + (i % 2) * cw, conn.y + (i / 2) * ch, cw, ch};
+        // symbols only (Tahoe): the circles sit centred in their quarter
+        Rect c{area.cx() - 26, area.cy() - 26, 52, 52};
+        circle(c, cs[i].sym, cs[i].fb, cs[i].on);
+        if (hover_ == cs[i].id) r.rect(c, 26, Color::white(0.10f));
+        hits.push_back({cs[i].id, area.inset(4)});
     }
-    right.add(small);
-    top.add(right);
-    root.add(top);
 
-    auto slider = [&](int idx, const std::string& title, int iconL, float value) {
-        ui::Node& c = card(L.box().column().pad(11).gap(8));
-        c.add(L.label(title, Semibold, 12.5f, menuInk()));
-        ui::Node& track = L.box().h(24).hit("cc:slider:" + std::to_string(idx));
-        track.onPaint([this, idx, iconL, value](const Rect& f) {
-            ccSlider_[idx] = f;
-            R().rect(f, 12, fg(0.12f));
-            float fw = std::max(f.h, f.w * value);
-            R().rect({f.x, f.y, fw, f.h}, 12, Color::white(0.92f));
-            if (!isDark()) R().rectBorder({f.x, f.y, fw, f.h}, 12, Color::black(0), 0.75f, Color::black(0.10f));   // white on a light card
-            std::string sym = iconL == 124 ? "sun.max.fill"
-                            : value <= 0.01f ? "speaker.slash.fill" : value < 0.34f ? "speaker.wave.1.fill"
-                            : value < 0.67f ? "speaker.wave.2.fill" : "speaker.wave.3.fill";
-            symbol({f.x + 6, f.cy() - 6.5f, iconL == 124 ? 13.f : 16.f, 13}, sym, Color::black(0.55f), iconL);
-        });
-        c.add(track);
-        root.add(c);
+    // ---- now playing 2x2 (MPRIS through playerctl, when it is there)
+    Rect np = cell(2, 0, 2, 2);
+    module(np, 28, "");
+    {
+        Rect art{np.x + 14, np.y + 14, 46, 46};
+        appIcon(art, 3, "Music");
+        float tx = np.x + 14, tw = np.w - 28;
+        std::string title = ccMedia_.have ? ccMedia_.title : "Not Playing";
+        std::string sub = ccMedia_.have ? ccMedia_.artist : "Music";
+        ts_.drawIn(r, Semibold, 12.5f, {tx, art.bottom() + 10, tw, 16}, ts_.ellipsize(Semibold, 12.5f, title, tw), ink, 0);
+        ts_.drawIn(r, Regular, 11.5f, {tx, art.bottom() + 27, tw, 15}, ts_.ellipsize(Regular, 11.5f, sub, tw), ink2, 0);
+        const char* syms[3] = {"backward.fill", ccMedia_.playing ? "pause.fill" : "play.fill", "forward.fill"};
+        const char* ids[3] = {"cc:prev", "cc:play", "cc:next"};
+        float by = np.bottom() - 40, bw = (np.w - 20) / 3;
+        for (int i = 0; i < 3; i++) {
+            Rect b{np.x + 10 + i * bw, by, bw, 32};
+            if (hover_ == ids[i]) r.rect(b.inset(4, 0), 16, fg(0.08f));
+            float s = i == 1 ? 17 : 15;
+            symbol({b.cx() - s / 2, b.cy() - s / 2, s, s}, syms[i], ccMedia_.have || i == 1 ? ink : fg(0.3f), 126);
+            hits.push_back({ids[i], b});
+        }
+    }
+
+    // ---- focus 2x1, dark mode, screen mirroring
+    bool focus = doNotDisturb();
+    Rect fo = cell(0, 2, 2, 1);
+    module(fo, u / 2, "cc:focus");
+    {   // the circle concentric with the pill's end: the same padding on three sides
+        const float d = 46, p = (fo.h - d) / 2;
+        Rect c{fo.x + p, fo.y + p, d, d};
+        circle(c, "moon.fill", 123, focus);
+        float tx = c.right() + 10, tw = fo.right() - p - 4 - tx;
+        ts_.drawIn(r, Semibold, 13, {tx, fo.cy() - 17, tw, 17}, ts_.ellipsize(Semibold, 13, "Focus", tw), ink, 0);
+        ts_.drawIn(r, Regular, 11.5f, {tx, fo.cy() + 1, tw, 15}, focus ? "On" : "Off", ink2, 0);
+    }
+    auto roundModule = [&](int col, int row, const std::string& id, const std::string& sym, int fb, bool on) {
+        Rect f = cell(col, row, 1, 1);
+        module(f, u / 2, id);
+        if (on) r.rect(f.inset(1), u / 2 - 1, Color{kMenuAccent.r, kMenuAccent.g, kMenuAccent.b, 0.92f});
+        float s = 24;
+        symbol({f.cx() - s / 2, f.cy() - s / 2, s, s}, sym, on ? Color::white() : ink, fb);
+        return f;
     };
-    slider(0, "Display", 124, sys::hasBacklight() ? sys::brightness() : settings_.num("display.brightness"));
-    slider(1, "Sound", 125, sys::audio().ok ? (sys::audio().muted ? 0.f : std::min(1.f, sys::audio().volume)) : settings_.num("sound.volume"));
+    roundModule(2, 2, "cc:dark", "circle.lefthalf.filled", 134, dark);
+    roundModule(3, 2, "cc:mirror", "rectangle.on.rectangle", 112, false);
 
-    ui::Node& np = card(L.box().row().pad(11).gap(11).align(YGAlignCenter));
-    ui::Node& art = L.box().size(40, 40);
-    art.onPaint([this](const Rect& f) { appIcon(f, 3, "Music"); });
-    np.add(art);
-    ui::Node& npc = L.box().column().grow(1);
-    npc.add(L.label("Not Playing", Semibold, 12.5f, menuInk()));
-    npc.add(L.label("Music", Regular, 11.5f, kInk2));
-    np.add(npc);
-    ui::Node& play = L.box().size(14, 16).hit("cc:play");
-    play.onPaint([this](const Rect& f) { symbol(f, "play.fill", menuInk(), 126); });
-    np.add(play);
-    root.add(np);
+    // ---- sliders: Display, Sound (the whole module drags)
+    auto slider = [&](int idx, int row, const char* title, float value, const std::string& sym, int fb) {
+        Rect f = cell(0, row, 4, 1);
+        std::string id = "cc:slider:" + std::to_string(idx);
+        module(f, 26, "");
+        hits.push_back({id, f});
+        ts_.drawIn(r, Semibold, 12.5f, {f.x + 16, f.y + 9, f.w - 32, 16}, title, ink, 0);
+        Rect t{f.x + 14, f.y + 33, f.w - 28, 26};
+        ccSlider_[idx] = t;
+        r.rect(t, t.h / 2, fg(dark ? 0.14f : 0.10f));
+        float fw = std::max(t.h, t.w * std::clamp(value, 0.f, 1.f));
+        r.rect({t.x, t.y, fw, t.h}, t.h / 2, Color::white(0.95f));
+        if (!dark) r.rectBorder({t.x, t.y, fw, t.h}, t.h / 2, Color::black(0), 0.75f, Color::black(0.10f));
+        symbol({t.x + 8, t.cy() - 7, 15, 14}, sym, Color::black(0.55f), fb);
+        if (idx == 1) {   // the outputs (macOS: the AirPlay button at the title's end)
+            Rect b{f.right() - 14 - 22, f.y + 6, 22, 22};
+            if (hover_ == "cc:audio") r.rect(b, 11, fg(0.10f));
+            symbol(b.inset(4), "airplay.audio", ink, 125);
+            hits.push_back({"cc:audio", b.inset(-4)});
+        }
+    };
+    float bri = sys::hasBacklight() ? sys::brightness() : settings_.num("display.brightness");
+    float vol = sys::audio().ok ? (sys::audio().muted ? 0.f : std::min(1.f, sys::audio().volume)) : settings_.num("sound.volume");
+    slider(0, 3, "Display", bri, "sun.max.fill", 124);
+    slider(1, 4, "Sound", vol,
+           vol <= 0.01f ? "speaker.slash.fill" : vol < 0.34f ? "speaker.wave.1.fill" : vol < 0.67f ? "speaker.wave.2.fill" : "speaker.wave.3.fill",
+           125);
 
-    L.compute(root, YGUndefined, YGUndefined, x, y);
-    L.paint(R(), root, &cur_->hits);
-    R().setOpacity(1);
+    // ---- screenshot, low power, input source, settings
+    const sys::Power& pw = sys::power();
+    bool canLow = std::find(pw.profiles.begin(), pw.profiles.end(), "power-saver") != pw.profiles.end();
+    roundModule(0, 5, "cc:shot", "camera.viewfinder", 112, false);
+    roundModule(1, 5, "cc:lowpower", "battery.25percent", 102, canLow && pw.profile == "power-saver");
+    {
+        Rect f = cell(2, 5, 1, 1);
+        module(f, u / 2, inputLayouts_.size() >= 2 ? "cc:input" : "");
+        std::string code = inputLayouts_.size() >= 2 ? layoutBadge(inputLayout_) : "EN";
+        ts_.drawIn(r, Bold, 17, f, code, inputLayouts_.size() >= 2 ? ink : fg(0.35f), 1);
+    }
+    roundModule(3, 5, "cc:settings", "gearshape.fill", 8, false);
+
+    r.setOpacity(1);
+}
+
+// an output from ALSA: the sound server opens it if it hasn't, and plays there from now on
+void Shell::pickAlsaOutput(const sys::AlsaOutput& o) {
+    std::string err;
+    if (sys::setAlsaOutput(o, &err)) {
+        settings_.setStr("sound.output", o.pcm);   // reopened after the sound server restarts
+        settings_.save();
+    } else {
+        notify("Sound", err, 125, "");
+    }
+    redrawAll();
+}
+
+// an input from ALSA (Built-in Microphone, the mic jack, USB): opened if need be, the default input from now on
+void Shell::pickAlsaInput(const sys::AlsaInput& i) {
+    std::string err;
+    if (sys::setAlsaInput(i, &err)) {
+        settings_.setStr("sound.input", i.pcm);   // reopened at login
+        settings_.save();
+    } else {
+        notify("Sound", err, 125, "");
+    }
+    redrawAll();
+}
+
+// MPRIS: what plays now (playerctl), at most 0.3 s
+void Shell::refreshMedia() {
+    ccMedia_.checkAt = -1;
+    static const bool have = system("command -v playerctl >/dev/null 2>&1") == 0;
+    ccMedia_.have = false;
+    ccMedia_.playing = false;
+    if (!have) return;
+    FILE* p = popen("timeout 0.3 playerctl metadata --format '{{status}}\t{{title}}\t{{artist}}' 2>/dev/null", "r");
+    if (!p) return;
+    char buf[1024] = {};
+    bool got = fgets(buf, sizeof buf, p) != nullptr;
+    pclose(p);
+    if (!got) return;
+    std::string line = buf;
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+    if (b == std::string::npos) return;
+    ccMedia_.playing = line.substr(0, a) == "Playing";
+    ccMedia_.title = line.substr(a + 1, b - a - 1);
+    ccMedia_.artist = line.substr(b + 1);
+    ccMedia_.have = !ccMedia_.title.empty();
 }
 
 void Shell::setSlider(int idx, float x) {
@@ -1294,23 +1558,34 @@ void Shell::notify(const std::string& title, const std::string& body, int icon, 
     noteBody_ = body;
     noteIcon_ = icon;
     noteFile_ = file;
+    noteOpen_.clear();
     noteTime_ = now();
     redrawAll();
 }
 
 void Shell::drawNotification() {
+    // the screenshot flash: white, gone in 300 ms
+    float ft = now() - flashTime_;
+    if (ft >= 0 && ft < 0.3f * motion::slow()) {
+        R().rect({0, 0, W_, H_}, 0, Color::white(0.6f * (1 - motion::easeIn(ft / (0.3f * motion::slow())))));
+        animating_ = true;
+    }
     float t = now() - noteTime_;
     const float life = 4.0f;
     noteRect_ = {};
     if (t < 0 || t > life) return;
     animating_ = true;
-    float e = t < 0.4f ? easeOut(t / 0.4f) : t > life - 0.4f ? easeOut((life - t) / 0.4f) : 1.f;
-    Rect f{W_ - 356 - 12 + (1 - e) * 380, kMenuBarH + 8 + (ccOpen_ ? 420 : 0), 356, 68};
+    // in: easeInOut, out: easeIn (motion.h timings)
+    float in = motion::kMove * motion::slow(), out = motion::kQuick * motion::slow();
+    float e = t < in ? motion::easeInOut(t / in) : t > life - out ? 1 - motion::easeIn((t - (life - out)) / out) : 1.f;
+    Rect f{W_ - 356 - 12 + (1 - e) * 380, kMenuBarH + 8 + (ccOpen_ ? 500 : 0), 356, 68};
     noteRect_ = f;
     R().shadow(f.offset(0, 10), 18, 28, Color::black(isDark() ? 0.35f : 0.18f));
     R().glass(f, 18, menuGlass());
     popoverBorder(R(), f, 18);
-    if (noteIcon_ == 106 || noteIcon_ == 105)
+    if (noteIcon_ == 107)
+        symbol({f.x + 14, f.y + 16, 36, 36}, "photo", Color::rgb(100, 178, 255), 106);
+    else if (noteIcon_ == 106 || noteIcon_ == 105)
         symbol({f.x + 14, f.y + 16, 36, 36}, noteIcon_ == 105 ? "folder.fill" : "text.document",
                noteIcon_ == 105 ? Color::rgb(100, 178, 255) : menuInk(), noteIcon_);
     else appIcon({f.x + 12, f.y + 14, 40, 40}, noteIcon_, noteFile_);
@@ -1356,6 +1631,7 @@ void Shell::dropClient(int fd) {
         auth_.cancel = nullptr;
         closeAuth();
     }
+    if (share_.open && share_.ownerFd == fd) share_.open = false;   // the portal gave up asking
     redrawAll();
 }
 
@@ -1366,6 +1642,10 @@ void Shell::clientMessage(Client& c, const Msg& m) {
         c.appId = m[1];
         c.name = m[2];
         c.pid = atoi(m[3].c_str());
+    } else if (v == "pick-screen") {   // sphere-shell --pick-screen (xdg-desktop-portal-wlr's chooser)
+        pickScreen(c, std::vector<std::string>(m.begin() + 1, m.end()));
+    } else if (v == "sharing" && m.size() >= 2) {   // its exec_before / exec_after: start | stop
+        sharingState(m[1]);
     } else if (v == "askpass") {   // sphere-shell --askpass (sudo -A, ssh): ask, reply with the password
         askpass(c, m.size() >= 2 ? m[1] : "");
     } else if (v == "focus" && m.size() >= 2) {
@@ -1394,6 +1674,14 @@ void Shell::clientMessage(Client& c, const Msg& m) {
     } else if (v == "launchpad") {
         if (lpOpen_) closeLaunchpad();
         else openLaunchpad();
+    } else if (v == "screenshot" && m.size() >= 2) {   // sphere-screenshot saved one: flash, tell
+        flashTime_ = now();
+        notify("Screenshot", "Saved to Pictures \u25B8 Screenshots", 107, "");
+        noteOpen_ = m[1];
+        redrawAll();
+    } else if (v == "spotlight") {   // sphere-shell --send spotlight (⌘Space)
+        if (spOpen_) closeSpotlight();
+        else openSpotlight();
     } else if (v == "menu-item" && m.size() >= 3) {   // tests / scripting: sphere-shell --send menu-item View "Always on top"
         if (const platform::ForeignToplevel* t = activeForeign()) {
             std::vector<std::function<void()>> fns;
@@ -1467,7 +1755,7 @@ void Shell::onInput(const platform::InputEvent& e) {
             break;
         }
         Rect zone = dockRect_;
-        float lift = mouseInDock_ ? 40.f : 0.f;
+        float lift = mouseInDock_ ? settings_.num("dock.size") * 0.75f : 0.f;   // = the input region's
         zone.y -= lift;
         zone.h += lift;
         bool inDock = zone.contains(mx_, my_) && menuOpen_ < 0 && dockMenuFor_.empty();
@@ -1511,6 +1799,10 @@ void Shell::onInput(const platform::InputEvent& e) {
             authClick(h);
             break;
         }
+        if (share_.open) {   // modal
+            shareClick(h);
+            break;
+        }
         if (alert_.open) {   // modal
             alertClick(h);
             break;
@@ -1542,10 +1834,22 @@ void Shell::onInput(const platform::InputEvent& e) {
             history_.clear();
             break;
         }
+        if (h == "note") {   // a screenshot's notification: open the picture
+            if (!noteOpen_.empty()) spawnDetached({"gio", "open", noteOpen_});
+            noteTime_ = -10;
+            break;
+        }
         if (h.rfind("nc:", 0) == 0) break;
         if (lpOpen_ && h.rfind("dock:", 0) != 0) {
             launchpadClick(h);
             break;
+        }
+        if (spOpen_) {
+            if (h.rfind("sp:", 0) == 0) {
+                spotlightClick(h);
+                break;
+            }
+            closeSpotlight();   // a click elsewhere (the menu bar, the Dock) closes it and goes through
         }
         if (ccOpen_ && h.rfind("cc", 0) != 0 && h != "status:control") {
             ccOpen_ = false;
@@ -1555,7 +1859,7 @@ void Shell::onInput(const platform::InputEvent& e) {
             if (h.rfind("cc:slider:", 0) == 0) {
                 ccDrag_ = h.back() - '0';
                 setSlider(ccDrag_, e.x);
-            } else if (h != "cc:play") {
+            } else {
                 ccToggle(h.substr(3));
             }
             break;
@@ -1593,13 +1897,18 @@ void Shell::onInput(const platform::InputEvent& e) {
     }
 
     case EventType::Scroll:
-        if (lpOpen_) launchpadScroll(e.scroll);
+        if (spOpen_) spotlightScroll(e.scroll);
+        else if (lpOpen_) launchpadScroll(e.scroll);
         break;
 
     case EventType::Key: {
         if (!e.pressed) return;
         if (auth_.open) {
             authKey(e);
+            break;
+        }
+        if (share_.open) {
+            shareKey(e);
             break;
         }
         if (alert_.open) {
@@ -1614,6 +1923,10 @@ void Shell::onInput(const platform::InputEvent& e) {
         }
         if (mcOpen_) {
             if (e.keysym == XKB_KEY_Escape) closeMissionControl();
+            break;
+        }
+        if (spOpen_ && menuOpen_ < 0 && dockMenuFor_.empty()) {
+            spotlightKey(e);
             break;
         }
         if (lpOpen_ && menuOpen_ < 0 && dockMenuFor_.empty()) {
@@ -1672,6 +1985,72 @@ void Shell::ccToggle(const std::string& what) {
     } else if (what == "dark") {
         bool dark = sys::gsString("org.gnome.desktop.interface", "color-scheme") == "prefer-dark";
         sys::gsSetString("org.gnome.desktop.interface", "color-scheme", dark ? "default" : "prefer-dark");
+        setDark(!dark);   // now, not at the next poll
+    } else if (what == "airplane") {   // on: Wi-Fi and Bluetooth off; off: Wi-Fi back on
+        bool wifi = sys::wifi().present ? sys::wifi().enabled : settings_.flag("wifi");
+        bool bt = sys::bluetooth().present ? sys::bluetooth().powered : settings_.flag("bluetooth");
+        if (wifi || bt) {
+            if (sys::wifi().present) sys::setWifiEnabled(false); else settings_.setFlag("wifi", false);
+            if (sys::bluetooth().present) sys::setBluetoothPowered(false); else settings_.setFlag("bluetooth", false);
+        } else if (sys::wifi().present) sys::setWifiEnabled(true);
+        else settings_.setFlag("wifi", true);
+        settings_.save();
+    } else if (what == "prev" || what == "play" || what == "next") {
+        spawnDetached({"playerctl", what == "play" ? "play-pause" : what == "prev" ? "previous" : "next"});
+        ccMedia_.checkAt = now() + 0.35f;
+        animating_ = true;
+        return;
+    } else if (what == "audio") {   // the Sound detail
+        sys::refreshAudio();
+        ccDetail_ = "sound";
+        redrawAll();
+        return;
+    } else if (what == "back") {
+        ccDetail_.clear();
+        redrawAll();
+        return;
+    } else if (what.rfind("out:", 0) == 0) {
+        size_t i = (size_t)atoi(what.c_str() + 4);
+        if (i < ccOutFns_.size()) {
+            auto fn = ccOutFns_[i];
+            fn();
+        }
+        redrawAll();
+        return;
+    } else if (what.rfind("in:", 0) == 0) {
+        size_t i = (size_t)atoi(what.c_str() + 3);
+        if (i < ccInFns_.size()) {
+            auto fn = ccInFns_[i];
+            fn();
+        }
+        redrawAll();
+        return;
+    } else if (what == "soundsettings") {
+        ccOpen_ = false;
+        ccDetail_.clear();
+        startApp("settings", "sound");
+        return;
+    } else if (what == "mirror" || what == "settings") {
+        ccOpen_ = false;
+        startApp("settings", what == "mirror" ? "displays" : "");
+        return;
+    } else if (what == "shot") {   // once Control Center has gone
+        ccOpen_ = false;
+        char exe[4096];
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        std::string dir = n > 0 ? std::string(exe, n) : std::string();
+        dir = dir.substr(0, dir.rfind('/'));
+        spawnDetached({"sh", "-c", "sleep 0.4; exec \"$0\"", dir + "/sphere-screenshot"});
+        redrawAll();
+        return;
+    } else if (what == "lowpower") {
+        const sys::Power& p = sys::power();
+        if (std::find(p.profiles.begin(), p.profiles.end(), "power-saver") != p.profiles.end())
+            sys::setPowerProfile(p.profile == "power-saver" ? "balanced" : "power-saver");
+        sys::refreshPower();
+    } else if (what == "input") {
+        if (inputLayouts_.size() >= 2) setInputLayout((inputLayout_ + 1) % (int)inputLayouts_.size());
+        return;
     } else {
         settings_.toggle(what);
         settings_.save();
@@ -1694,6 +2073,28 @@ void Shell::tick() {
         }
         static std::string last;
         if (all != last) { fprintf(stderr, "[menus]\n%s", all.c_str()); last = all; }
+    }
+    if (share_.open && !share_.thumbReady && shareThumbDone_ && shareThumbDone_->load()) {
+        share_.thumbReady = true;
+        redrawAll();
+    }
+    checkSharing();
+    if (!screenCastChecked_ && now() > 5) {   // screen sharing can't work without the portal backend
+        screenCastChecked_ = true;
+        const char *desk = getenv("XDG_CURRENT_DESKTOP"), *test = getenv("SPHERE_TEST");   // headless tests set it
+        if (!(test && *test) && desk && !strncmp(desk, "SphereOS", 8))
+            if (std::string why = screenCastProblem(); !why.empty()) notify("Screen Sharing Isn't Set Up", why, 101, "");
+    }
+    if (!audioRestored_ && now() > 2) {   // the output / input picked last time, if the server lost them
+        audioRestored_ = true;
+        std::string pcm = settings_.str("sound.output"), mic = settings_.str("sound.input");
+        if (!pcm.empty() || !mic.empty()) sys::refreshAudio();
+        if (!pcm.empty()) sys::restoreAlsaOutput(pcm);
+        if (!mic.empty()) sys::restoreAlsaInput(mic);   // and the microphone (Settings › Sound › Audio Input)
+    }
+    if (now() - layoutChecked_ > 0.2f) {   // Super+Space switched the keyboard layout
+        layoutChecked_ = now();
+        refreshInputLayouts();
     }
     if (now() - statusChecked_ > 3) {   // Wi-Fi / Bluetooth / volume changed elsewhere
         statusChecked_ = now();
@@ -1738,6 +2139,13 @@ void Shell::tick() {
         if (full != trashFull_) {
             trashFull_ = full;
             redrawAll();
+        }
+    }
+    if (spOpen_) {   // Spotlight's caret blinks
+        bool on = std::fmod(now() - spCaretT0_, 1.06f) < 0.53f;
+        if (on != spCaretOn_) {
+            spCaretOn_ = on;
+            if (View& v = views_[single_ ? PWall : POverlay]; v.surf) v.surf->requestRedraw();
         }
     }
     if (lpOpen_) {   // the search field's caret blinks
@@ -1800,6 +2208,77 @@ void Shell::loadScript(const std::string& script) {
             script_.push_back(k);
         }
     }
+}
+
+// ------------------------------------------------------- keyboard layouts
+static std::string layoutPath(const char* ext) {
+    const char* rt = getenv("XDG_RUNTIME_DIR");
+    const char* wd = getenv("WAYLAND_DISPLAY");
+    if (!rt || !*rt || !wd || !*wd || wd[0] == '/') return {};
+    return std::string(rt) + "/sphere-compositor-" + wd + ext;
+}
+
+void Shell::refreshInputLayouts() {
+    std::string path = layoutPath(".layout");
+    struct stat st{};
+    if (path.empty() || stat(path.c_str(), &st) != 0) {
+        if (!inputLayouts_.empty()) {
+            inputLayouts_.clear();
+            inputLayout_ = -1;
+            redrawAll();
+        }
+        layoutStamp_ = -1;
+        return;
+    }
+    long long stamp = ((long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec) ^ ((long long)st.st_ino << 20);
+    if (stamp == layoutStamp_) return;
+    layoutStamp_ = stamp;
+    std::ifstream in(path);
+    std::string line;
+    int active = -1;
+    std::vector<std::pair<std::string, std::string>> all;
+    if (std::getline(in, line)) active = atoi(line.c_str());
+    while (std::getline(in, line)) {
+        size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        all.push_back({line.substr(0, tab), line.substr(tab + 1)});
+    }
+    if (all != inputLayouts_ || active != inputLayout_) {
+        inputLayouts_ = all;
+        inputLayout_ = active;
+        redrawAll();
+    }
+}
+
+bool compositorCtlAvailable() {
+    std::string path = layoutPath(".ctl");
+    return !path.empty() && access(path.c_str(), W_OK) == 0;
+}
+
+bool compositorCtl(const std::string& line) {
+    std::string path = layoutPath(".ctl");
+    if (path.empty()) return false;
+    int fd = open(path.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    std::string cmd = line + "\n";
+    bool ok = write(fd, cmd.data(), cmd.size()) == (ssize_t)cmd.size();
+    close(fd);
+    return ok;
+}
+
+void Shell::setInputLayout(int index) {
+    if (compositorCtl("layout " + std::to_string(index))) inputLayout_ = index;
+    redrawAll();
+}
+
+// what the menu bar shows: EN for the English layouts, else the code ("TH")
+std::string Shell::layoutBadge(int index) const {
+    if (index < 0 || index >= (int)inputLayouts_.size()) return "";
+    std::string c = inputLayouts_[index].first;
+    if (c == "us" || c == "gb" || c == "au" || c == "nz" || c == "ie") return "EN";
+    std::string up;
+    for (char ch : c.substr(0, 2)) up += (char)toupper((unsigned char)ch);
+    return up;
 }
 
 } // namespace shell

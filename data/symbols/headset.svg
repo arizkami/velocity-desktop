@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.35 2.34 19.3 20.91" width="19.3" height="20.91">
+  <!-- SphereOS Symbols: headset (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="0.35" y="0.34" width="23.3" height="24.91">
+    <path d="M4 15.4 V12 C4 7.2 7.6 3.6 12 3.6 C16.4 3.6 20 7.2 20 12 V15.4" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="3.4" y="12.8" width="3.6" height="5.8" rx="1.8" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="17" y="12.8" width="3.6" height="5.8" rx="1.8" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M18.8 19.4 Q18.4 21.6 15.6 21.6 H13.4" fill="none" stroke="white" stroke-width="1.79" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="12.6" cy="21.6" r="1.4" fill="white"/>
+  </mask>
+  <rect x="0.35" y="0.34" width="23.3" height="24.91" fill="currentColor" mask="url(#m)"/>
+</svg>

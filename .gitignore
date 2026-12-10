@@ -5,3 +5,5 @@ icons/
 wallpapers/
 
 build-release/
+# fonts fetched by scripts/get-fonts.sh (Google Fonts, OFL)
+data/fonts/

@@ -11,6 +11,12 @@ The visual design follows the dark Golden Gate look of the sibling `../WacOS` pr
 |---|---|---|
 | ![settings](screenshots/settings.png) | ![control center](screenshots/control-center.png) | ![menu](screenshots/menu.png) |
 
+The screenshots come from `tools/headless/readme-shots.sh`, which runs sphere-compositor headless (nothing
+shows on your screen) with the dark appearance, the procedural wallpaper, the SphereOS Symbols and the
+procedural app icons. The personal-use `icons/` and `wallpapers/` never appear in a published picture.
+
+License: [GPL-3.0](LICENSE)
+
 | Piece | How it's done |
 |---|---|
 | Windowing | Wayland client library shared by every program (`src/platform/wayland.*`): one EGL context, many surfaces — `wlr-layer-shell` panels for the shell, client-side-decorated `xdg-shell` windows for apps (shadow in transparent margins, move/resize/maximise/minimise), `xdg-activation` focus hand-over, `ext-background-effect` blur behind windows where the compositor offers it, `wlr-foreign-toplevel-management` (other apps' windows for the shell: activate, minimise, maximise, close), preferred buffer scale, key repeat |
@@ -21,7 +27,7 @@ The visual design follows the dark Golden Gate look of the sibling `../WacOS` pr
 | Corners | Apple-style continuous (squircle, 60 % smoothing) corners for every rounded shape (`shaders/lib_shape.glsl`); windows use a 24 px radius (about macOS 26's toolbar windows; WacOS uses 16) with concentric 17 px inner panels |
 | Shapes | SDF rounded rects, erf gaussian shadows, procedural SDF icons (`shaders/icon_fs.glsl`) |
 | Wallpaper | Procedural golden-hour scene from the rocky shore under the bridge, with the bridge in true perspective (`shaders/wallpaper_fs.glsl`), baked once per resize — see [wallpaper.png](screenshots/wallpaper.png) |
-| Text | CoreText-style: HarfBuzz shaping (GPOS kerning, ligatures), unhinted FreeType outlines at 1/4-px horizontal positions with the baseline on the pixel grid, SF Pro Text / Display optical sizes switched at 20 pt with the tracking from the font's own `trak` table, unrounded hhea metrics; fontconfig picks SF Pro / Inter / Ubuntu / DejaVu, whichever is installed; characters the font lacks (Thai, CJK, emoji…) come from fontconfig's fallback for that character and language, so your `fonts.conf` rules apply (e.g. Thai → SF Thonburi), at the run's weight |
+| Text | CoreText-style: HarfBuzz shaping (GPOS kerning, ligatures), unhinted FreeType outlines at 1/4-px horizontal positions with the baseline on the pixel grid, unrounded hhea metrics. Fonts (see [Fonts](#fonts)): **Inter Variable** for the UI, its optical size switched from 14 to 32 at 20 pt and its weight set on the variable axes; characters Inter lacks come from **Google Sans** (Thai and most other scripts), then **Noto Sans CJK** (Han, kana, Hangul, the JP / KR / SC cut by script), then fontconfig's fallback for that character and language, at the run's weight. Without Inter it falls back to SF Pro / Ubuntu / DejaVu, whichever is installed |
 | Layout | Yoga flexbox, rebuilt every frame (immediate-mode style), used for menu bar, dock, menus and windows |
 
 ## Architecture
@@ -66,6 +72,32 @@ field, the app's file-type pop-up (files that don't match are dimmed), Cancel / 
 reads backends only from there); `sphereos-portals.conf` picks it, GTK's chooser if it's missing.
 Apps that draw their own GTK 3 dialog without the portal (`GTK_USE_PORTAL` unset) still show GTK's.
 
+**Screen sharing asks in the shell.** When an app asks to share or record the screen through the portal
+(Chrome / Firefox video calls, OBS, Zoom, Discord, Flatpak apps), a "Choose what to share" sheet comes up:
+- it names the asking app, the app that was active when the request came (the portal does not say);
+- it shows each screen as a picture taken that moment, and windows as rows when the portal offers them;
+- Share sends the pick, double-clicking a tile or pressing ↩ shares it, and Cancel or ⎋ declines.
+
+While anything is shared, the menu bar shows a purple indicator. Its menu says which app shares what, and
+**Stop Sharing** ends every stream.
+
+How it works:
+- xdg-desktop-portal-wlr does the recording, with PipeWire streams from wlr-screencopy. It must be installed
+  (`sudo apt install xdg-desktop-portal-wlr`). `sphereos-portals.conf` routes ScreenCast and Screenshot to it.
+  - Without it, the portal has no ScreenCast at all and apps fail without a word (Discord's Share Screen
+    does nothing). The shell checks at login and posts "Screen Sharing Isn't Set Up" while it's missing.
+  - After installing it, run `scripts/install.sh` (for its config) and log in again, or restart the portal
+    (`systemctl --user restart xdg-desktop-portal`) and the app.
+- `session/xdg-desktop-portal-wlr.conf` is its config. `scripts/install.sh` installs it as
+  `/etc/xdg/xdg-desktop-portal-wlr/SphereOS`, a file that applies only in SphereOS sessions:
+  - `chooser_cmd = sphere-shell --pick-screen` reads the sources on stdin, asks the running shell and prints
+    the pick. Printing nothing declines.
+  - `exec_before` / `exec_after` (`sphere-shell --send sharing start|stop`) turn the indicator on and off.
+- Stop Sharing ends xdg-desktop-portal-wlr's process, which ends its streams. D-Bus starts it again for the
+  next request.
+- Only whole screens can be shared for now. Window capture needs `ext-foreign-toplevel-image-capture-source`,
+  which wlroots 0.19 lacks, so sphere-compositor does not offer windows to the portal yet.
+
 The shell starts apps (`sphere-<id>` next to its own binary) with an `xdg-activation` token, raises
 running ones by handing them a token over IPC, shows the focused app's menus, a running dot and a
 window list per app in the dock (New Window / Hide / Quit), and rebroadcasts settings changes, so
@@ -75,7 +107,7 @@ can't see other clients); real blur of whatever is behind needs the compositor �
 
 Shell features: transparent menu bar (dark text over a bright wallpaper, white text with a soft halo over a
 dark one, measured from the wallpaper's top edge, as in macOS 26) with working dark drop-down menus and live clock/battery,
-Control Center (Wi-Fi/Bluetooth/Focus/Dark Mode toggles, brightness and volume sliders, all real), a Liquid Glass dock laid
+Control Center (see below), a Liquid Glass dock laid
 out like macOS (pinned apps · open unpinned apps · Downloads, minimised-window miniatures, Trash
 empty/full), with cos² magnification, tooltips, bounce, running indicators and right-click menus
 (window list / New Window / Hide / Quit, Open), notification banners, and **Launchpad** in the
@@ -102,7 +134,8 @@ confirmation itself; elsewhere logind after a SphereOS alert). The desktop's Fil
 Trash (after an alert) and quits the shell. Status items open their menus: Wi-Fi (on/off, known and
 other networks — connect, or System Settings for a password — disconnect), Bluetooth (on/off, paired
 devices connect/disconnect, battery level), Battery (state, power source, Energy Mode from
-power-profiles-daemon), Focus; the search icon opens Launchpad; the clock opens Notification Center
+power-profiles-daemon), Focus, Input Sources (the keyboard layout that types now, EN / TH, and a
+list to switch; sphere-compositor only); the search icon opens Spotlight; the clock opens Notification Center
 (month calendar with today marked, the notifications received, Clear). App windows have macOS 26/27
 traffic lights drawn by `shaders/light_fs.glsl` from measurements of WacOS's 2x capture (flat fill
 lightening downwards, dark side rim, soft under-glow, hover glyphs) and Tahoe-style sidebar panels
@@ -119,6 +152,30 @@ what Control Center's Dark Mode switch and Settings > Appearance write.
 - The menu bar text follows the wallpaper under it, as in macOS 26, not the appearance.
 - `SPHERE_APPEARANCE=light|dark` overrides the setting, for testing.
 
+**Spotlight** (`src/shell/spotlight.cpp`; Alt+Space, the menu bar's magnifier, or
+`sphere-shell --send spotlight`), Tahoe style:
+- A glass search capsule in the upper middle of the screen. It finds apps, files in your home folder
+  (names, 5 levels deep), System Settings panes and shell actions, and works as a calculator (Return
+  copies the result).
+- Four round mode buttons: Applications, Files, Actions and Clipboard. Choose one with a click,
+  ⌘/Ctrl+1–4, or Tab.
+- The capsule, the buttons and the results panel are one liquid shape. `Renderer::glassBlobs` draws
+  the smooth union of rounded rects in the glass shader, and computes the matching blur region for the
+  compositor.
+- The pieces move like water. On open, the buttons bud off the capsule's end one by one and pull free;
+  a moving button stretches along its path. When you type they are swallowed again, and the results
+  panel drips out of the capsule's underside and tears away. `SPHERE_ANIM_SLOW=8` shows it slowly.
+
+**Motion** (`src/sphere/motion.h`): every animation runs on wall-clock time, so an uneven frame rate never
+makes it jump. Things that appear ease in and out; things that go ease in. The timings are short:
+- 120 ms to dismiss something.
+- 180 ms to open a panel.
+- 240 ms for something to travel.
+- Windows: open 140 ms, close 120 ms, zoom 180 ms, genie 360 ms.
+
+Panels blur into focus as they appear and out of focus as they go: Control Center, Notification Center,
+Launchpad, alerts, the password prompt and Spotlight (`Renderer::blurShape` / `blurBlobs`).
+
 **Liquid Glass, as in macOS 26 Tahoe** (`src/sphere/theme.*`):
 - Toolbars float. In Files and System Settings the content fills the window to the top and scrolls
   under the toolbar, fading into the window there (`scrollEdge`).
@@ -128,7 +185,14 @@ what Control Center's Dark Mode switch and Settings > Appearance write.
 - Menus, pop-ups, alerts and sheets inside a window are frosted glass over the window's content
   (`popoverGlass`), not holes onto the desktop.
 - Terminal uses macOS 26's "Clear Dark": the whole window is tinted glass over the compositor's blur.
-- Control Center modules are glass pills with a specular rim, concentric with the panel.
+- Control Center is Tahoe's grid of Liquid Glass modules with no panel behind them:
+  - Wi-Fi, Bluetooth, Nearby and Airplane Mode (2×2).
+  - Now Playing (2×2): any MPRIS player, through `playerctl` when it is installed.
+  - Focus, Dark Mode and Screen Mirroring (which opens Displays).
+  - Display and Sound sliders. The whole module drags.
+  - Screenshot, Low Power (power-profiles-daemon), the input source, and System Settings.
+
+  Every module is clickable as a whole and changes at once.
 - Quick Look floats its controls over the picture in the same material.
 
 The apps: **Files** (browses your real filesystem; list view with Date Modified/Size/Kind or icon
@@ -146,7 +210,7 @@ Center. Nothing is simulated: every pane reads the machine and every switch, sli
 | Bluetooth | BlueZ (D-Bus): power, discovery while the pane is open, pair + trust + connect, disconnect, battery % |
 | Battery | UPower (level, charging, time left, health, cycle count), power-profiles-daemon (Energy Mode), GSettings power plugin (idle actions, power button) |
 | Displays | sysfs backlight written through logind `SetBrightness` (no root); Mutter DisplayConfig `ApplyMonitorsConfig` for resolution, refresh rate (incl. VRR), scale, rotation and main display: each change is verified first (method 0), then applied persistently so GNOME Shell asks to keep it and reverts after 20 s; Night Light. In the SphereOS session (no Mutter) monitors and modes come from DRM; changes are applied by sphere-displays (labwc) or at the next login (Weston) |
-| Sound | PulseAudio protocol via libpulse (PipeWire's pipewire-pulse): output/input volume and mute, default device |
+| Sound | PulseAudio protocol via libpulse (PipeWire's pipewire-pulse): output/input volume and mute, default device. **Audio Output** lists the hardware's outputs from ALSA (alsa-lib): each card's playback PCMs, named from their jacks (Speakers / Headphones), HDMI / DisplayPort ports with the monitor's name from its ELD (unplugged ones dimmed), USB interfaces. Picking one uses the sound server's sink for it, or has the server open the PCM (`module-alsa-sink`, sink `sphere_alsa_<card>_<dev>`), makes it the default output and closes the ones opened for earlier picks, so a DAW can have the device again. The pick is kept in `settings.conf` (`sound.output`); the shell reopens it after the sound server restarts. Control Center: the button at the end of the Sound slider opens the same lists (Output, then Input; only what is plugged in), with Audio Settings… **Audio Input** does the same for microphones: the capture PCMs (Built-in Microphone from the DMIC array, External Microphone on the mic / headset jack, dimmed while nothing is plugged in, USB interfaces), opened with `module-alsa-source` (`sphere_alsa_in_<card>_<dev>`) when the server has no source for them; kept as `sound.input` and reopened at login like the output |
 | General | hostnamed (rename, asks polkit), timedated (NTP, time zone picker), localed, AccountsService, mounted disks (statvfs), XDG autostart login items, systemd service states (Sharing) |
 | Appearance, Accessibility, Desktop & Dock, Notifications, Focus, Lock Screen, Privacy, Keyboard, Mouse, Trackpad | GSettings `org.gnome.desktop.*` / `org.gnome.settings-daemon.*` (color scheme, accent, text size, a11y, per-app notifications, idle/lock, privacy, repeat rate, pointer speed, tap to click...); the dock's own options stay in `settings.conf` |
 | Wallpaper | `org.gnome.desktop.background` (picture + fit); choices from `~/Pictures/Wallpapers`, `~/Pictures`, `wallpapers/`, `/usr/share/backgrounds` (rescanned when the pane opens, thumbnails decoded off the UI thread through the shared `~/.cache/thumbnails`); **Choose…** picks any picture with the desktop file chooser (xdg-desktop-portal, zenity as fallback) |
@@ -183,6 +247,35 @@ scripts/run-headless.sh out.png --wallpaper icons/bloqueio/tahoe-escuro.jpg
 Those icon packs and wallpapers are third-party/Apple artwork for personal use: `icons/` and
 `wallpapers/` are git-ignored and must not be redistributed with the project.
 
+### SphereOS Symbols
+
+The UI glyphs (menu bar, Control Center, Settings sidebar, Files toolbar and sidebar, dock stacks...) are
+SphereDesktop's own SVG set, **SphereOS Symbols**, in `data/symbols/`, in the style of Samsung One UI and
+Android 17: soft, rounded, a little heavy, solid where that reads better. The first round has 125 symbols:
+every name the code asks for, plus a few common ones (xmark, info.circle, power...). App icons are not
+part of the set.
+
+![SphereOS Symbols](screenshots/symbols.png)
+
+- **The grid.** Each symbol is drawn on a 24-unit grid:
+  - strokes are 2 units, with round caps and joins; corners are generously rounded;
+  - `.fill` variants are solid, with knock-outs where the outline variant has lines;
+  - a badge (bell.badge, folder.badge.plus...) sits 1.5 units clear of its shape.
+- **Levels.** As on Android, the empty part of a level is drawn dim (30 %) under the bright part:
+  - Wi-Fi has three tiers: `wifi.1`, `wifi.2` and `wifi` (full), picked from the signal strength in the
+    menu bar, the Wi-Fi menu and Settings;
+  - the battery is a soft pill filled from the left (`battery.0percent`…`battery.100percent`); charging is
+    the full pill with a bolt cut out of it.
+- **The files.** Each SVG is one `currentColor` mask (white draws, grey draws dim) with a tight `viewBox`, so the shell fits the drawing
+  itself into the box, like SF Symbols. Names follow SF Symbols, so the set drops into the existing code.
+- **Where they're looked up.** `$SPHERE_SYMBOLS`, then `./data/symbols`, then `<exe>/../data/symbols`, then
+  `share/sphereos/symbols` (installed by CMake).
+  - The set is used even with `--no-icons`.
+  - A name it doesn't have falls back to the personal `icons/` set, then to the procedural glyph.
+- **Changing them.** The SVGs are generated: edit `tools/symbols/symbols.py`, then run:
+  - `python3 tools/symbols/symbols.py` to write `data/symbols/`;
+  - `python3 tools/symbols/sheet.py data/symbols screenshots/symbols.png 14 --dark` for the sheet above.
+
 ## Build
 
 Dependencies (Debian/Ubuntu): `libwayland-dev wayland-protocols libegl-dev libgles-dev libfreetype-dev
@@ -193,6 +286,21 @@ Yoga is taken from the system (`libyoga-dev`) if present, otherwise fetched from
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
 ```
+
+### Fonts
+
+The UI font is [Inter](https://fonts.google.com/specimen/Inter), with
+[Google Sans](https://fonts.google.com/specimen/Google+Sans) for Thai and
+[Noto Sans CJK](https://fonts.google.com/noto/specimen/Noto+Sans+SC) for Chinese, Japanese and Korean, all
+from Google Fonts under the SIL Open Font License. They aren't kept in the repository:
+
+```bash
+scripts/get-fonts.sh               # Inter + Google Sans (about 6 MB) -> data/fonts/ (git-ignored)
+sudo apt install fonts-noto-cjk    # Noto Sans CJK, if your system doesn't have it
+```
+
+The apps add `$SPHERE_FONTS`, `./data/fonts`, `<exe>/../data/fonts` or `share/sphereos/fonts` to fontconfig for
+themselves; nothing is installed system-wide. `scripts/install.sh` copies `data/fonts/` along.
 
 ## Install as a desktop session
 
@@ -222,11 +330,27 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
     `com.canonical.AppMenu.Registrar` the shell provides; the app hides its in-window menu bar. The
     registration's window id means nothing on Wayland, so a menu goes to the active window whose app it
     belongs to (by the registering process: its desktop file, executable, command).
-  - Electron apps export menus only on X11: `SPHEREOS_ELECTRON_MENUS=1` in `~/.config/sphereos/session.conf`
-    runs them under XWayland (menus in the menu bar, but blurry at fractional scales). Chrome and Brave:
-    chrome://flags, "Preferred Ozone platform" = X11, for the same trade.
+  - On sphere-compositor, Wayland-native Chrome, Brave and other Chromium browsers show their whole menu
+    bar: File, Edit, View, History, Tools, Profiles and Help. These apps announce their dbusmenu with KDE's
+    `org_kde_kwin_appmenu` protocol (`protocols/kde-appmenu.xml`, from plasma-wayland-protocols). The
+    compositor lists each window's service, path and pid in
+    `$XDG_RUNTIME_DIR/sphere-compositor-<display>.appmenus`, and the shell matches them to the active
+    window by process. Electron apps and Firefox use the same protocol. Firefox needs
+    `widget.gtk.global-menu.enabled` and `widget.gtk.global-menu.wayland.enabled` in about:config.
+  - On labwc, Electron apps export menus only on X11: `SPHEREOS_ELECTRON_MENUS=1` in
+    `~/.config/sphereos/session.conf` runs them under XWayland (menus in the menu bar, but blurry at
+    fractional scales).
   - Every app gets the app menu (Hide, Hide Others, Quit), File > Close Window and the Window menu, which act
-    through the compositor. Firefox and Wayland-native Chromium/Electron export no menus.
+    through the compositor.
+  - File also lists the desktop entry's actions. For Claude these are New Chat and New Claude Code Session;
+    other apps get New Window, New Private Window and so on.
+  - Apps that export no menus still get a working Edit menu and View menu on sphere-compositor. Examples
+    are GTK 4 apps without a menu bar. The two menus hold:
+    - Edit: Undo, Redo, Cut, Copy, Paste, Select All, Find.
+    - View: Zoom In, Zoom Out, Actual Size, Full Screen, and Reload for Electron / Chromium.
+
+    The compositor types each item's usual shortcut into the window: `key ctrl+c` on its control FIFO,
+    `$XDG_RUNTIME_DIR/sphere-compositor-<display>.ctl`.
   - `sphere-shell --send menu-item MENU ITEM` picks an item of the active app's menu bar (scripting, tests).
 - Password prompts: the shell is the session's polkit authentication agent (apps asking for administrator
   rights: `pkexec`, Software, Disks...) and `SUDO_ASKPASS` points at `sphereos-askpass`, so `sudo -A ...`
@@ -265,12 +389,16 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
   shell tells the compositor where each icon is) and back out when restored, with **motion blur** along
   the way (`SPHERE_MOTION_BLUR=0` turns that off). `SPHERE_REDUCE_MOTION=1` turns them off;
   `SPHERE_ANIM_SLOW=10` plays them ten times slower.
+  Opening windows come into focus as they grow in, and closing ones go out of focus as they shrink.
   Not yet: Night Shift (gamma works), a lock screen, rounded bottom corners.
   Try it in a window first: `/opt/sphereos/bin/sphere-compositor -s /opt/sphereos/bin/sphere-terminal`.
 - `sphere-screenshot [FILE]` saves the screen (wlr-screencopy) to `~/Pictures/Screenshots`.
-- Keys (labwc): Super = Launchpad, F3 / Ctrl+Up = Mission Control, Alt+Tab, Super+W close,
+- Keys (labwc): Super = Launchpad, Alt+Space = Spotlight (Super+Space stays the keyboard layout switch), F3 / Ctrl+Up = Mission Control, Alt+Tab, Super+W close,
   Super+M minimise, Super+Up/Left/Right zoom/tile, Super+T Terminal, Super+E Files, volume and
-  brightness keys, Print or Super+Shift+3 for a screenshot.
+  brightness keys, Print or Super+Shift+3 / 4 / 5 for a screenshot. Shortcuts follow the first keyboard
+  layout, so they work the same while typing Thai.
+- Screenshots go to Pictures/Screenshots. The screen flashes and a notification says so; click it to open
+  the picture.
 - The shell is the session's notification server (`org.freedesktop.Notifications`). Login items
   (XDG autostart) start.
 - Logs: `~/.local/state/sphereos/session.log`.
@@ -351,11 +479,33 @@ src/compositor/     sphere-compositor (wlroots scene graph): output.cpp screens 
                     deco.cpp Golden Gate frames, shadows, traffic lights over apps' own buttons (window-rules)
                     blur.cpp backdrop blur under glass surfaces (ext-background-effect-v1, GLES passes),
                     anim.cpp open / close / zoom / genie animations on snapshots
+tools/symbols/      SphereOS Symbols generator (symbols.py -> data/symbols/*.svg) and contact sheet (sheet.py)
+data/symbols/       SphereOS Symbols, the UI glyph set (generated, installed to share/sphereos/symbols)
 tools/headless/     headless tests: lab-shot.sh (private labwc + shell + an app), comp-shot.sh (the same on
-                    sphere-compositor; ACTIONS with sphere-vinput for pointer / keys), lights.py
+                    sphere-compositor; ACTIONS with sphere-vinput for pointer / keys, SIZE=1440x900),
+                    readme-shots.sh (the README's screenshots), lights.py
 themes/SphereOS/    window style for other apps: labwc theme (traffic-light SVGs), GTK 3 / GTK 4 CSS
 src/apps/           sphere-files, sphere-terminal, sphere-settings
 scripts/            headless / nested / fullscreen runners, install.sh / uninstall.sh
 session/            login-session launcher (sphereos-session), Weston shell wrapper, session entry
 docs/               design notes (compositor plan)
 ```
+
+## License
+
+SphereDesktop is free software under the **GNU General Public License v3.0**: you may redistribute and
+modify it under the terms of the GPL, version 3 (see [LICENSE](LICENSE)). It comes with no warranty.
+The SphereOS Symbols (`data/symbols/`, `tools/symbols/`) are part of SphereDesktop and under the same license.
+
+Vendored and fetched pieces keep their own licenses, all compatible with the GPL-3.0:
+- **`protocols/`** (Wayland protocol XML):
+  - `wlr-*`, `weston-desktop-shell.xml` and `virtual-keyboard-unstable-v1.xml` are under MIT-style licenses.
+  - `kde-appmenu.xml`, from plasma-wayland-protocols, is under the LGPL-2.1-or-later.
+  - Each file carries its own notice.
+- **Yoga**, when CMake fetches it, is under the MIT license.
+
+The fonts fetched by `scripts/get-fonts.sh` (Inter, Google Sans) are under the SIL Open Font License 1.1;
+their license texts are saved next to them. "Google Sans" is a trademark of Google LLC.
+
+`icons/` and `wallpapers/` are local, personal-use copies. They are git-ignored, not part of SphereDesktop
+and not covered by this license.

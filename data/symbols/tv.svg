@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.74 2.34 22.52 19.52" width="22.52" height="19.52">
+  <!-- SphereOS Symbols: tv (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-1.26" y="0.34" width="26.52" height="23.52">
+    <rect x="2" y="3.6" width="20" height="13.6" rx="3.12" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M6.6 20.6 L17.4 20.6" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-1.26" y="0.34" width="26.52" height="23.52" fill="currentColor" mask="url(#m)"/>
+</svg>

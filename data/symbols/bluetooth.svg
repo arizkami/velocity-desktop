@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="5.13 1.43 13.44 21.14" width="13.44" height="21.14">
+  <!-- SphereOS Symbols: bluetooth (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="3.13" y="-0.57" width="17.44" height="25.14">
+    <path d="M6.5 7.3 L17.2 16.5 L12 21.2 L12 2.8 L17.2 7.5 L6.5 16.7" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="3.13" y="-0.57" width="17.44" height="25.14" fill="currentColor" mask="url(#m)"/>
+</svg>

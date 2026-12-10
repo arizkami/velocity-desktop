@@ -178,6 +178,7 @@ struct Keyboard {
     Server* s;
     wlr_keyboard* kb;
     Hook modifiers, key, destroy;
+    bool own = false;   // a real keyboard with the session's layouts (not a virtual one)
 };
 
 struct Binding {
@@ -286,6 +287,21 @@ struct Server {
     void setupInput();
     void loadBindings(const std::string& path);
     bool runBinding(uint32_t mods, xkb_keysym_t sym, bool release);
+    // keyboard layouts: $XDG_RUNTIME_DIR/sphere-compositor-<socket>.layout says which is active
+    // (first line its index, then one "code<TAB>name" line per layout); writing "layout N" or
+    // "layout next" to the .ctl FIFO next to it switches (the menu bar's input menu)
+    std::string layoutFile, ctlPath;
+    int ctlFd = -1, layoutShown = -1;
+    void setupControl(const char* socket);
+    void layoutChanged(wlr_keyboard* from);
+    void publishLayout(int group);
+    void setLayout(int index);   // -1: the next one
+    // "key ctrl+shift+z" on the FIFO: that shortcut, typed into the focused window (the menu bar's
+    // Edit / View menus for apps that do not export their own)
+    void sendShortcut(const std::string& combo);
+    // org_kde_kwin_appmenu (appmenu.cpp): apps' dbusmenu addresses, for the shell
+    std::string appmenuFile;
+    void setupAppmenu();
     void runAction(const std::string& action, const std::string& arg);
     void processMotion(uint32_t timeMs);
     void beginMove(View* v);

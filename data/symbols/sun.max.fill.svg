@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.83 0.83 22.34 22.34" width="22.34" height="22.34">
+  <!-- SphereOS Symbols: sun.max.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-1.17" y="-1.17" width="26.34" height="26.34">
+    <circle cx="12" cy="12" r="4.6" fill="white"/>
+    <path d="M19.4 12 L21.8 12" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M17.2326 17.2326 L18.9296 18.9296" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M12 19.4 L12 21.8" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M6.76741 17.2326 L5.07035 18.9296" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M4.6 12 L2.2 12" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M6.76741 6.76741 L5.07035 5.07035" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M12 4.6 L12 2.2" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M17.2326 6.76741 L18.9296 5.07035" fill="none" stroke="white" stroke-width="2.24" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-1.17" y="-1.17" width="26.34" height="26.34" fill="currentColor" mask="url(#m)"/>
+</svg>

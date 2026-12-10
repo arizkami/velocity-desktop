@@ -91,15 +91,10 @@ void Shell::missionClick(const std::string& h) {
 }
 
 void Shell::drawMissionControl() {
-    float target = mcOpen_ ? 1.f : 0.f;
-    if (mcAppear_ != target) {
-        // Tahoe: in ~0.17 s, out in ~0.28 s
-        float step = frameDt_ * (mcOpen_ ? 5.5f : 3.6f);
-        mcAppear_ = target > mcAppear_ ? std::min(target, mcAppear_ + step) : std::max(target, mcAppear_ - step);
-        animating_ = true;
-    }
+    mcAppear_ = tweenTo(mcTw_, mcOpen_, motion::kQuick, motion::kMove);
     if (mcAppear_ <= 0) return;
-    float e = easeOut(mcAppear_);
+    float e = mcAppear_;
+    BlurFx fx{this, 1 - e};   // blurs in as it appears, out as it goes
     auto& hits = cur_->hits;
     hits.push_back({"mc:bg", {0, 0, W_, H_}});
 

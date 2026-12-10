@@ -72,6 +72,51 @@ inline float springDuration(float response = 0.55f, float damping = 0.825f) {
     return std::min(3.f, 6.9f / (std::min(damping, 1.f) * w0));
 }
 
+// ---- SphereOS timings (seconds): short, so the desktop feels quick
+inline constexpr float kFast = 0.12f;    // closing, dismissing, hover
+inline constexpr float kQuick = 0.18f;   // opening a panel, menu, popover
+inline constexpr float kMove = 0.24f;    // things that travel (glides, drops, sheets)
+
+inline float slow();
+inline double now();
+
+// A value that glides to its target on wall-clock time (so an uneven frame
+// rate never makes it jump). Towards a bigger target it follows easeInOut,
+// towards a smaller one easeIn (it accelerates away, as dismissals do); a
+// reversal half way restarts from where it is, for the remaining distance.
+struct Tween {
+    float from = 0, to = 0, dur = 0;
+    double t0 = 0;
+    bool up = true;
+    // go to `target` over durUp / durDown seconds (scaled by the distance), after `delay`
+    void go(float target, float durUp, float durDown, float delay = 0) {
+        if (target == to) return;
+        float v = value();
+        from = v;
+        to = target;
+        up = target > v;
+        float span = std::max(0.35f, std::min(1.f, std::fabs(target - v)));
+        dur = (up ? durUp : durDown) * span * slow();
+        t0 = now() + delay * slow();
+    }
+    void snap(float v) { from = to = v; dur = 0; }
+    float progress() const { return dur <= 0 ? 1.f : clamp01((float)((now() - t0) / dur)); }
+    float value() const {
+        float p = progress();
+        if (p >= 1) return to;
+        return lerp(from, to, up ? easeInOut(p) : easeIn(p));
+    }
+    bool running() const { return dur > 0 && now() - t0 < dur; }
+    // units per second right now (for stretching what moves)
+    float velocity() const {
+        if (!running()) return 0;
+        constexpr float h = 0.008f;
+        float p = progress(), q = std::max(0.f, p - h / std::max(dur, 1e-3f));
+        auto f = [&](float x) { return lerp(from, to, up ? easeInOut(x) : easeIn(x)); };
+        return (f(p) - f(q)) / h;
+    }
+};
+
 // Panels (menus, popovers, Control Center): fade + scale in, fade + scale out.
 struct PanelState { float opacity, scale; };
 inline PanelState panelIn(float t) {    // t seconds since it opened

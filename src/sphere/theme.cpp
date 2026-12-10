@@ -219,27 +219,48 @@ gfx::Texture Icons::themeIcon(gfx::Renderer& r, const std::string& file) const {
     return {};
 }
 
+std::string Icons::findSymbols() {
+    std::error_code ec;
+    if (const char* e = getenv("SPHERE_SYMBOLS"); e && *e) return e;
+    auto exeDir = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+    for (auto cand : {std::filesystem::path("data/symbols"), exeDir / ".." / "data" / "symbols",
+                      exeDir / ".." / "share" / "sphereos" / "symbols"})
+        if (std::filesystem::is_directory(cand, ec)) return std::filesystem::absolute(cand, ec).lexically_normal().string();
+    return {};
+}
+
 void Icons::symbol(gfx::Renderer& r, const Rect& box, const std::string& name, Color c, int fallback) const {
-    if (!dir_.empty() && !name.empty()) {
-        // the full SF Symbols export first, the old hand-picked set second
-        bool mb = name.rfind("mb:", 0) == 0;
-        std::string p;
-        if (mb) p = dir_ + "/menubar/" + name.substr(3) + ".svg";
-        else
-            for (const char* set : {"/symbols-original/", "/simbolos/"}) {
-                p = dir_ + set + name + ".svg";
-                if (access(p.c_str(), R_OK) == 0) break;
-            }
-        float sc = r.scale();
-        int pw = (int)std::lround(box.w * sc), ph = (int)std::lround(box.h * sc);
-        if (pw > 0 && ph > 0 && access(p.c_str(), R_OK) == 0) {
-            if (gfx::Texture t = mb ? r.loadImage(p, pw, ph, true) : r.loadSymbol(p, pw, ph)) {
-                // centred, snapped to physical pixels so thin strokes stay crisp
-                float tw = t.w / sc, th = t.h / sc;
-                float x = std::round((box.cx() - tw / 2) * sc) / sc, y = std::round((box.cy() - th / 2) * sc) / sc;
-                r.mask({x, y, tw, th}, t.id, c);
-                return;
-            }
+    if (name.empty()) {
+        if (fallback >= 0) r.icon(box, fallback, c);
+        return;
+    }
+    float sc = r.scale();
+    int pw = (int)std::lround(box.w * sc), ph = (int)std::lround(box.h * sc);
+    auto draw = [&](const gfx::Texture& t) {
+        // centred, snapped to physical pixels so thin strokes stay crisp
+        float tw = t.w / sc, th = t.h / sc;
+        float x = std::round((box.cx() - tw / 2) * sc) / sc, y = std::round((box.cy() - th / 2) * sc) / sc;
+        r.mask({x, y, tw, th}, t.id, c);
+    };
+    bool mb = name.rfind("mb:", 0) == 0;
+    if (pw > 0 && ph > 0) {
+        // SphereOS Symbols (data/symbols, our own: tight viewBox, drawn to fit the box) first
+        if (!mb && !symDir_.empty()) {
+            std::string p = symDir_ + "/" + name + ".svg";
+            if (access(p.c_str(), R_OK) == 0)
+                if (gfx::Texture t = r.loadImage(p, pw, ph, true)) return draw(t);
+        }
+        // then the personal icons/: the SF Symbols export, the old hand-picked set, the menu bar set
+        if (!dir_.empty()) {
+            std::string p;
+            if (mb) p = dir_ + "/menubar/" + name.substr(3) + ".svg";
+            else
+                for (const char* set : {"/symbols-original/", "/simbolos/"}) {
+                    p = dir_ + set + name + ".svg";
+                    if (access(p.c_str(), R_OK) == 0) break;
+                }
+            if (access(p.c_str(), R_OK) == 0)
+                if (gfx::Texture t = mb ? r.loadImage(p, pw, ph, true) : r.loadSymbol(p, pw, ph)) return draw(t);
         }
     }
     if (fallback >= 0) r.icon(box, fallback, c);

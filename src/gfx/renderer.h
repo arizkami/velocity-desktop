@@ -88,6 +88,10 @@ public:
     // (sphere's Spotlight). The first shape sets the lens thickness.
     struct Blob { Rect r; float radius; };
     void glassBlobs(const std::vector<Blob>& blobs, float k, const GlassStyle& g);
+    // Blur what is already drawn inside a shape, keeping its transparency: panels blur in as they
+    // appear and out as they go (amount 0 = sharp .. 1 = the frosted sigma). Captures the backdrop.
+    void blurShape(const Rect& r, float radius, float amount);
+    void blurBlobs(const std::vector<Blob>& blobs, float k, float amount);
     // Scales what is already drawn inside the rounded rect by (1 - coverage):
     // a hole down to whatever the compositor shows behind the surface.
     void erase(const Rect& r, float radius);
@@ -156,6 +160,7 @@ private:
     bool wallDirty_ = true;
     bool seeThrough_ = false;
     std::vector<Rect> glassRects_;
+    bool blurOnly_ = false;
     void glassUniforms(const Rect& r, float radius, const GlassStyle& g);
     std::vector<Rect> clips_;
     struct TV { float x, y, u, v, r, g, b, a; };

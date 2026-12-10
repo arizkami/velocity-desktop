@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.35 5.35 21.3 13.3" width="21.3" height="13.3">
+  <!-- SphereOS Symbols: keyboard.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.65" y="3.35" width="25.3" height="17.3">
+    <rect x="2.4" y="6.4" width="19.2" height="11.2" rx="2.58" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="5.4" cy="9.2" r="0.95" fill="black"/>
+    <circle cx="8.7" cy="9.2" r="0.95" fill="black"/>
+    <circle cx="12" cy="9.2" r="0.95" fill="black"/>
+    <circle cx="15.3" cy="9.2" r="0.95" fill="black"/>
+    <circle cx="18.6" cy="9.2" r="0.95" fill="black"/>
+    <circle cx="5.4" cy="12.4" r="0.95" fill="black"/>
+    <circle cx="8.7" cy="12.4" r="0.95" fill="black"/>
+    <circle cx="12" cy="12.4" r="0.95" fill="black"/>
+    <circle cx="15.3" cy="12.4" r="0.95" fill="black"/>
+    <circle cx="18.6" cy="12.4" r="0.95" fill="black"/>
+    <path d="M7.8 15.4 L16.2 15.4" fill="none" stroke="black" stroke-width="1.79" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-0.65" y="3.35" width="25.3" height="17.3" fill="currentColor" mask="url(#m)"/>
+</svg>

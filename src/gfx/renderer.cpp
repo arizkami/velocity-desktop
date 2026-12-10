@@ -642,6 +642,7 @@ void Renderer::glass(const Rect& r, float radius, const GlassStyle& g) {
     }
     glass_.use();
     glass_.set("uBlobN", 0);
+    glass_.set("uBlurOnly", 0.f);
     glassUniforms(r, radius, g);
     quad(glass_, r.inset(-1));
 }
@@ -740,6 +741,7 @@ void Renderer::glassBlobs(const std::vector<Blob>& in, float k, const GlassStyle
     glass_.use();
     int n = (int)blobs.size();
     glass_.set("uBlobN", n);
+    glass_.set("uBlurOnly", blurOnly_ ? 1.f : 0.f);
     float thick = 1e9f;
     for (int i = 0; i < n; i++) {
         std::string a = "uBlob[" + std::to_string(i) + "]", rr = "uBlobR[" + std::to_string(i) + "]";
@@ -750,7 +752,27 @@ void Renderer::glassBlobs(const std::vector<Blob>& in, float k, const GlassStyle
     glass_.set("uBlobK", k);
     glass_.set("uThick", thick);
     glassUniforms(box, 0, g);
+    if (blurOnly_) glBlendFunc(GL_ONE, GL_ZERO);
     quad(glass_, box.inset(-1));
+    if (blurOnly_) glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+void Renderer::blurShape(const Rect& r, float radius, float amount) {
+    blurBlobs({{r, radius}}, 0, amount);
+}
+
+void Renderer::blurBlobs(const std::vector<Blob>& blobs, float k, float amount) {
+    if (amount <= 0.01f || blobs.empty()) return;
+    flush();
+    captureBackdrop();
+    GlassStyle g;
+    g.frost = std::min(amount, 1.f);
+    bool see = seeThrough_;
+    seeThrough_ = false;   // no blur region, no erase: only this surface's pixels
+    blurOnly_ = true;
+    glassBlobs(blobs, k, g);
+    blurOnly_ = false;
+    seeThrough_ = see;
 }
 
 void Renderer::trafficLight(const Rect& r, int kind, bool glyph) {

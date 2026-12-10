@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.34 1.34 21.32 21.32" width="21.32" height="21.32">
+  <!-- SphereOS Symbols: globe (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.66" y="-0.66" width="25.32" height="25.32">
+    <circle cx="12" cy="12" r="9.4" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <ellipse cx="12" cy="12" rx="4" ry="9.4" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M2.6 12 L21.4 12" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M4.4 6.8 Q12 9.2 19.6 6.8" fill="none" stroke="white" stroke-width="1.68" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M4.4 17.2 Q12 14.8 19.6 17.2" fill="none" stroke="white" stroke-width="1.68" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-0.66" y="-0.66" width="25.32" height="25.32" fill="currentColor" mask="url(#m)"/>
+</svg>

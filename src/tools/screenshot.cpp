@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cstdio>
@@ -152,6 +153,36 @@ std::string defaultPath() {
     return dir + name;
 }
 
+// The shell flashes the screen and shows a notification that opens the picture
+// (and the shutter sound plays, when the desktop has one).
+void tellShell(const std::string& path) {
+    char exe[4096];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return;
+    exe[n] = 0;
+    std::string dir(exe);
+    dir = dir.substr(0, dir.rfind('/'));
+    std::string shell = dir + "/sphere-shell";
+    if (access(shell.c_str(), X_OK) != 0) shell = "sphere-shell";
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (fork() == 0) {
+            int nul = open("/dev/null", O_RDWR);
+            if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+            execlp(shell.c_str(), shell.c_str(), "--send", "screenshot", path.c_str(), (char*)nullptr);
+            _exit(127);
+        }
+        if (fork() == 0) {
+            int nul = open("/dev/null", O_RDWR);
+            if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+            execlp("canberra-gtk-play", "canberra-gtk-play", "-i", "screen-capture", (char*)nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (pid > 0) waitpid(pid, nullptr, 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -183,5 +214,6 @@ int main(int argc, char** argv) {
         if (s.failed) { fprintf(stderr, "sphere-screenshot: capture failed\n"); return 1; }
     if (!writePng(path, gShots)) { fprintf(stderr, "sphere-screenshot: cannot write %s\n", path.c_str()); return 1; }
     printf("%s\n", path.c_str());
+    if (argc <= 1) tellShell(path);   // a file named on the command line (scripts, tests): quietly
     return 0;
 }

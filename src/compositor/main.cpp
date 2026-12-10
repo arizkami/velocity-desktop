@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
     if (!wlr_backend_start(s->backend)) { fprintf(stderr, "[compositor] backend did not start\n"); return 1; }
     setenv("WAYLAND_DISPLAY", sock, 1);
     unsetenv("WAYLAND_SOCKET");
+    s->setupControl(sock);
     if (s->xwayland) setenv("DISPLAY", s->xwayland->display_name, 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     setenv("SPHERE_COMPOSITOR_PID", std::to_string(getpid()).c_str(), 1);   // sphereos-shell-loop ends the session with it
@@ -117,6 +118,9 @@ int main(int argc, char** argv) {
 
     if (!startup.empty()) s->spawn(startup);
     wl_display_run(s->dpy);
+    if (!s->ctlPath.empty()) unlink(s->ctlPath.c_str());
+    if (!s->layoutFile.empty()) unlink(s->layoutFile.c_str());
+    if (!s->appmenuFile.empty()) unlink(s->appmenuFile.c_str());
 
     fprintf(stderr, "[compositor] exiting\n");
     wl_display_destroy_clients(s->dpy);

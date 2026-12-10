@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.35 2.34 19.3 18.91" width="19.3" height="18.91">
+  <!-- SphereOS Symbols: headphones (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="0.35" y="0.34" width="23.3" height="22.91">
+    <path d="M4 16.4 V12.4 C4 7.4 7.6 3.6 12 3.6 C16.4 3.6 20 7.4 20 12.4 V16.4" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="3.4" y="13.8" width="3.6" height="6.4" rx="1.8" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="17" y="13.8" width="3.6" height="6.4" rx="1.8" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="0.35" y="0.34" width="23.3" height="22.91" fill="currentColor" mask="url(#m)"/>
+</svg>

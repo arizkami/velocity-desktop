@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3.3 3.3 17.4 17.4" width="17.4" height="17.4">
+  <!-- SphereOS Symbols: sun.min (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="1.3" y="1.3" width="21.4" height="21.4">
+    <circle cx="12" cy="12" r="4" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="19.4" cy="12" r="1.05" fill="white"/>
+    <circle cx="17.2326" cy="17.2326" r="1.05" fill="white"/>
+    <circle cx="12" cy="19.4" r="1.05" fill="white"/>
+    <circle cx="6.76741" cy="17.2326" r="1.05" fill="white"/>
+    <circle cx="4.6" cy="12" r="1.05" fill="white"/>
+    <circle cx="6.76741" cy="6.76741" r="1.05" fill="white"/>
+    <circle cx="12" cy="4.6" r="1.05" fill="white"/>
+    <circle cx="17.2326" cy="6.76741" r="1.05" fill="white"/>
+  </mask>
+  <rect x="1.3" y="1.3" width="21.4" height="21.4" fill="currentColor" mask="url(#m)"/>
+</svg>

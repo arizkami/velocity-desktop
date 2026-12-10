@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.54 3.45 22.92 16.41" width="22.92" height="16.41">
+  <!-- SphereOS Symbols: externaldrive (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-1.46" y="1.45" width="26.92" height="20.41">
+    <rect x="1.8" y="9" width="20.4" height="9.6" rx="3.38" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="17.6" cy="13.8" r="1.2" fill="white"/>
+    <path d="M8 9 V6.6 Q8 4.6 10 4.6 H14 Q16 4.6 16 6.6 V9" fill="none" stroke="white" stroke-width="1.79" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-1.46" y="1.45" width="26.92" height="20.41" fill="currentColor" mask="url(#m)"/>
+</svg>

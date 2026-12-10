@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.45 1.25 23.1 20.7" width="23.1" height="20.7">
+  <!-- SphereOS Symbols: exclamationmark.triangle.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-1.55" y="-0.75" width="27.1" height="24.7">
+    <path d="M12 2.8 L22 20.4 L2 20.4 Z" fill="white" stroke="white" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M12 8.8 L12 13.8" fill="none" stroke="black" stroke-width="2.46" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="12" cy="17" r="1.35" fill="black"/>
+  </mask>
+  <rect x="-1.55" y="-0.75" width="27.1" height="24.7" fill="currentColor" mask="url(#m)"/>
+</svg>

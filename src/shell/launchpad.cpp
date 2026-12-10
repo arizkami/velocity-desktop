@@ -154,14 +154,10 @@ void Shell::drawPadIcon(const Rect& f, const apps::App& a) {
 }
 
 void Shell::drawLaunchpad() {
-    float target = lpOpen_ ? 1.f : 0.f;
-    if (lpAppear_ != target) {
-        float step = frameDt_ * 6.5f;
-        lpAppear_ = target > lpAppear_ ? std::min(target, lpAppear_ + step) : std::max(target, lpAppear_ - step);
-        animating_ = true;
-    }
+    lpAppear_ = tweenTo(lpTw_, lpOpen_, motion::kQuick, motion::kFast);
     if (lpAppear_ <= 0) return;
-    float e = easeOut(lpAppear_);
+    float e = lpAppear_;
+    BlurFx fx{this, 1 - e};   // blurs in as it appears, out as it goes
     const auto& all = apps::all();
     auto secs = launchpadSections();
 
@@ -203,6 +199,8 @@ void Shell::drawLaunchpad() {
     gfx::GlassStyle g = menuGlass();
     g.tintAmount = 0.80f;
     R().glass(P, kRadius, g);
+    fx.r = P;
+    fx.rad = kRadius;
     R().rect(P, kRadius, Color{0.13f, 0.13f, 0.15f, 0.35f});   // the milky body
     popoverBorder(R(), P, kRadius);
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.75 1.75 14.5 20.5" width="14.5" height="20.5">
+  <!-- SphereOS Symbols: hifispeaker.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="2.75" y="-0.25" width="18.5" height="24.5">
+    <rect x="5.8" y="2.8" width="12.4" height="18.4" rx="3.36" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="12" cy="6.8" r="1.9" fill="black"/>
+    <circle cx="12" cy="14.8" r="4.3" fill="black"/>
+    <circle cx="12" cy="14.8" r="2.2" fill="white"/>
+  </mask>
+  <rect x="2.75" y="-0.25" width="18.5" height="24.5" fill="currentColor" mask="url(#m)"/>
+</svg>

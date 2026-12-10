@@ -54,13 +54,14 @@ private:
         int sizeQ = 0;                       // current FT char size, 1/64 px
         float upm = 1000;
         std::vector<float> trakSizes, trakValues;   // `trak` track 0 (font units)
+        bool opsz = false;                   // variable, with an optical-size axis
     };
     // one shaped glyph: face slot, glyph id, pen position (physical px)
     struct Placed { int face; uint32_t gi; float x, y; };
     struct Shaped { std::vector<Placed> glyphs; float advance = 0; };
 
     static constexpr int kFallback = FontCount;       // symbol / script fallback
-    static constexpr int kDisplay0 = FontCount + 1;   // SF Pro Display Regular..Bold
+    static constexpr int kDisplay0 = FontCount + 1;   // Inter at opsz 32 (or a "Display" family) Regular..Bold
     static constexpr int kSlots = FontCount + 5;
 
     int faceFor(Font f, float size) const;            // optical-size switch
@@ -71,9 +72,11 @@ private:
     bool place(int w, int h, int& x, int& y);
     void resetAtlas();
     void loadTrak(FaceInfo& fi);
-    bool openFace(FaceInfo& fi, const std::string& path, int index);
-    // a face that has `cp` (fontconfig's choice for that character: the user's fonts.conf decides,
-    // e.g. SF Thonburi for Thai), near `weight`; -1 if no font has it
+    // weight: fontconfig weight, opsz: optical size (variable fonts; 0 = the font's default)
+    bool openFace(FaceInfo& fi, const std::string& path, int index, int weight, float opsz);
+    int openCached(const char* file, int idx, int weight, const char* family, uint32_t cp);
+    // a face that has `cp`, near `weight`: Google Sans, or Noto Sans CJK for Han / kana / Hangul, if they have
+    // it; else fontconfig's choice for that character (the user's fonts.conf decides); -1 if no font has it
     int fallbackFace(uint32_t cp, int weight);
 
     FT_Library lib_ = nullptr;

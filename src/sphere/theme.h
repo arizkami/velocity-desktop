@@ -74,23 +74,29 @@ void windowShadow(gfx::Renderer& r, const Rect& f, bool focused);
 
 float easeOut(float t);
 
-// ---- icon theme (icons/: tahoe/*.png app icons, symbols-original/ (or simbolos/) + menubar/ SVG symbols)
+// ---- icon theme: SphereOS Symbols (data/symbols, our own SVGs) and the personal icons/
+// (tahoe/*.png app icons, symbols-original/ (or simbolos/) + menubar/ SVG symbols)
 class Icons {
 public:
+    Icons() : symDir_(findSymbols()) {}
     void setDir(const std::string& d) { dir_ = d; }
     const std::string& dir() const { return dir_; }
     // ./icons or <exe>/../icons, "" if none
     static std::string findDefault();
+    // $SPHERE_SYMBOLS, ./data/symbols, <exe>/../data/symbols or <exe>/../share/sphereos/symbols
+    static std::string findSymbols();
+    const std::string& symbolDir() const { return symDir_; }
 
     gfx::Texture themeIcon(gfx::Renderer& r, const std::string& file) const;
-    // Monochrome symbol (symbols-original/<name>.svg, else simbolos/<name>.svg, or menubar/<name>.svg with an
-    // "mb:" prefix) fitted into box; else procedural glyph `fallback`.
+    // Monochrome symbol fitted into box: SphereOS Symbols <name>.svg, else the personal set
+    // (symbols-original/, simbolos/, or menubar/<name>.svg with an "mb:" prefix); else procedural glyph `fallback`.
+    // --no-icons drops only the personal set: the SphereOS Symbols are part of SphereDesktop.
     void symbol(gfx::Renderer& r, const Rect& box, const std::string& name, Color c, int fallback) const;
     // App icon from the theme, else procedural tile `procId`.
     void appIcon(gfx::Renderer& r, const Rect& f, int procId, const std::string& file) const;
 
 private:
-    std::string dir_;
+    std::string dir_, symDir_;
 };
 
 } // namespace sphere

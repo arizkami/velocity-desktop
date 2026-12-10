@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.74 1.74 22.52 20.52" width="22.52" height="20.52">
+  <!-- SphereOS Symbols: dock.rectangle (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-1.26" y="-0.26" width="26.52" height="24.52">
+    <rect x="2" y="3" width="20" height="18" rx="3.64" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="6.2" y="16" width="11.6" height="1.6" rx="0.8" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-1.26" y="-0.26" width="26.52" height="24.52" fill="currentColor" mask="url(#m)"/>
+</svg>

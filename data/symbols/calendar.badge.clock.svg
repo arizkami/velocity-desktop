@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.24 1.24 21.81 21.61" width="21.81" height="21.61">
+  <!-- SphereOS Symbols: calendar.badge.clock (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.76" y="-0.76" width="25.81" height="25.61">
+    <rect x="2.5" y="4.5" width="15.5" height="15" rx="3.64" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M2.5 9 L18 9" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M6.6 2.5 L6.6 6.2" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M13.9 2.5 L13.9 6.2" fill="none" stroke="white" stroke-width="2.02" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="17.8" cy="17.6" r="6.4" fill="black"/>
+    <circle cx="17.8" cy="17.6" r="5" fill="white"/>
+    <path d="M17.8 17.6 L17.8 14.9" fill="none" stroke="black" stroke-width="1.68" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M17.8 17.6 L19.8 18.8" fill="none" stroke="black" stroke-width="1.68" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="-0.76" y="-0.76" width="25.81" height="25.61" fill="currentColor" mask="url(#m)"/>
+</svg>

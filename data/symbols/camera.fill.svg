@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.55 3.35 20.9 17.3" width="20.9" height="17.3">
+  <!-- SphereOS Symbols: camera.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.45" y="1.35" width="24.9" height="21.3">
+    <rect x="2.6" y="7.2" width="18.8" height="12.4" rx="3.36" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="8.4" y="4.4" width="7.2" height="3" rx="1.28" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="12" cy="13.4" r="4.6" fill="black"/>
+    <circle cx="12" cy="13.4" r="3" fill="white"/>
+  </mask>
+  <rect x="-0.45" y="1.35" width="24.9" height="21.3" fill="currentColor" mask="url(#m)"/>
+</svg>

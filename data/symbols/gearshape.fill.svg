@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1.01 1.01 21.98 21.98" width="21.98" height="21.98">
+  <!-- SphereOS Symbols: gearshape.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="-0.99" y="-0.99" width="25.98" height="25.98">
+    <path d="M19.9832 10.6296 L22.1384 10.8803 L22.1384 13.1197 L19.9832 13.3704 L18.614 16.676 L19.9607 18.3771 L18.3771 19.9607 L16.676 18.614 L13.3704 19.9832 L13.1197 22.1384 L10.8803 22.1384 L10.6296 19.9832 L7.324 18.614 L5.62288 19.9607 L4.03933 18.3771 L5.386 16.676 L4.01676 13.3704 L1.86165 13.1197 L1.86165 10.8803 L4.01676 10.6296 L5.386 7.324 L4.03933 5.62288 L5.62288 4.03933 L7.324 5.386 L10.6296 4.01676 L10.8803 1.86165 L13.1197 1.86165 L13.3704 4.01676 L16.676 5.386 L18.3771 4.03933 L19.9607 5.62288 L18.614 7.324 Z" fill="white" stroke="white" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="12" cy="12" r="3.4" fill="black"/>
+  </mask>
+  <rect x="-0.99" y="-0.99" width="25.98" height="25.98" fill="currentColor" mask="url(#m)"/>
+</svg>

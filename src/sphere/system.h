@@ -6,7 +6,8 @@
 //   Battery, power mode  UPower, power-profiles-daemon (D-Bus)
 //   Brightness           sysfs backlight, written through logind SetBrightness
 //   Displays             Mutter DisplayConfig (read), GNOME night light
-//   Sound                PulseAudio protocol (PipeWire's pipewire-pulse)
+//   Sound                PulseAudio protocol (PipeWire's pipewire-pulse); the outputs the hardware
+//                        has come from ALSA (cards, PCMs, jacks, the monitor's name from its ELD)
 //   Date & time, locale, hostname   systemd timedated / localed / hostnamed
 //   Users                AccountsService
 //   Appearance, keyboard, mouse, trackpad, lock screen, privacy...
@@ -47,6 +48,8 @@ struct Wifi {
     std::vector<WifiNet> nets;     // strongest first, one entry per SSID
 };
 const Wifi& wifi();
+// the three-tier Wi-Fi symbol for a signal strength (0-100): wifi.1, wifi.2, wifi (full)
+inline const char* wifiSymbol(int strength) { return strength >= 67 ? "wifi" : strength >= 34 ? "wifi.2" : "wifi.1"; }
 void setWifiEnabled(bool on);
 void wifiScan();
 // known network: activates its profile; else creates one (password for WPA)
@@ -133,20 +136,56 @@ struct DisplayChange {
 bool applyDisplay(const DisplayChange& c, bool verify, std::string* error = nullptr);
 
 // ---------------------------------------------------------------- sound
-struct AudioDev { std::string name, description; bool isDefault = false; };
+struct AudioDev {
+    std::string name, description;
+    bool isDefault = false;
+    int alsaCard = -1, alsaDevice = -1;    // the ALSA PCM it plays on, when it is one
+    std::string alsaPath;                  // or the PCM it was opened with ("hw:CARD=x,DEV=3")
+};
+// A playback device as ALSA sees it: every card's PCMs (speakers / headphones, each HDMI and
+// DisplayPort output, USB interfaces), whether or not the sound server has opened it.
+// The same for capture (Audio::alsaIn): the built-in microphones (DMIC), the mic / headset jack,
+// USB interfaces; there `sink` is the sound server's source.
+struct AlsaOutput {
+    int card = -1, device = -1;
+    std::string pcm;                       // "hw:CARD=sofhdadsp,DEV=3"
+    std::string name;                      // "Speakers", "Headphones", "HDMI 1", "Scarlett 2i2 USB"
+    std::string detail;                    // the monitor on an HDMI port ("DELL U2720Q"), the card
+    enum Kind { Speaker, Headphones, Hdmi, Usb, Other, BuiltInMic, MicJack } kind = Other;
+    bool capture = false;                  // an input (Audio::alsaIn)
+    bool plugged = true;                   // something is connected (HDMI: a monitor with audio; the mic jack)
+    std::string sink;                      // the sound server's sink for it, "" = not opened
+    bool active = false;                   // the default output plays on it
+};
 struct Audio {
     bool ok = false;
     float volume = 0, inputVolume = 0;     // default sink / source, 0..1 (1 = 100 %)
     bool muted = false, inputMuted = false;
     std::vector<AudioDev> outputs, inputs;
+    std::vector<AlsaOutput> alsa;          // read even without a sound server
+    std::vector<AlsaOutput> alsaIn;        // the same for inputs
 };
+using AlsaInput = AlsaOutput;
 const Audio& audio();
 void setVolume(float v);
 void setMuted(bool m);
 void setInputVolume(float v);
 void setInputMuted(bool m);
 void setDefaultOutput(const std::string& name);
+// Play on this ALSA output: its sink if the sound server has one, else the server opens the PCM
+// (module-alsa-sink, "sphere_alsa_<card>_<dev>"), which becomes the default; the outputs opened
+// that way for earlier picks are closed again (so a DAW can have the device)
+bool setAlsaOutput(const AlsaOutput& o, std::string* error = nullptr);
+// the output to come back to after the sound server restarted ("" = none): reopened when it is
+// not open and the default output is the server's dummy one
+void restoreAlsaOutput(const std::string& pcm);
 void setDefaultInput(const std::string& name);
+// Record from this ALSA input: its source if the server has one, else the server opens the PCM
+// (module-alsa-source, "sphere_alsa_in_<card>_<dev>"), which becomes the default input; the
+// inputs opened that way for earlier picks are closed again
+bool setAlsaInput(const AlsaInput& i, std::string* error = nullptr);
+// like restoreAlsaOutput, for the input picked last
+void restoreAlsaInput(const std::string& pcm);
 
 // ------------------------------------------------- date, locale, machine
 struct Machine {

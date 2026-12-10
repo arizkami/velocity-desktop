@@ -10,6 +10,11 @@ Output::Output(Server* srv, wlr_output* o) : s(srv), out(o) {
     wlr_output_state_init(&st);
     wlr_output_state_set_enabled(&st, true);
     if (wlr_output_mode* m = wlr_output_preferred_mode(o)) wlr_output_state_set_mode(&st, m);
+    // headless tests: SPHERE_HEADLESS_SIZE=1440x900 (outputs without modes take any size)
+    if (const char* hs = getenv("SPHERE_HEADLESS_SIZE"); hs && wl_list_empty(&o->modes)) {
+        int w = 0, h = 0;
+        if (sscanf(hs, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) wlr_output_state_set_custom_mode(&st, w, h, 0);
+    }
     if (const char* sc = getenv("SPHERE_SCALE")) wlr_output_state_set_scale(&st, (float)atof(sc));
     wlr_output_commit_state(o, &st);
     wlr_output_state_finish(&st);

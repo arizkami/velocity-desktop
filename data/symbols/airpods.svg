@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3.75 3.55 16.5 16.7" width="16.5" height="16.7">
+  <!-- SphereOS Symbols: airpods (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="1.75" y="1.55" width="20.5" height="20.7">
+    <circle cx="7.6" cy="7.4" r="3.6" fill="white"/>
+    <rect x="8.75" y="8.2" width="0.7" height="11" rx="0.35" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="16.4" cy="7.4" r="3.6" fill="white"/>
+    <rect x="14.55" y="8.2" width="0.7" height="11" rx="0.35" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="1.75" y="1.55" width="20.5" height="20.7" fill="currentColor" mask="url(#m)"/>
+</svg>

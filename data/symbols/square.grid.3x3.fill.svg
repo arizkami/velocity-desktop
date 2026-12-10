@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.15 2.15 19.7 19.7" width="19.7" height="19.7">
+  <!-- SphereOS Symbols: square.grid.3x3.fill (GPL-3.0-or-later; tools/symbols/symbols.py) -->
+  <mask id="m" maskUnits="userSpaceOnUse" x="0.15" y="0.15" width="23.7" height="23.7">
+    <rect x="3.2" y="3.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="3.2" y="10.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="3.2" y="17.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="10.2" y="3.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="10.2" y="10.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="10.2" y="17.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="17.2" y="3.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="17.2" y="10.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="17.2" y="17.2" width="3.6" height="3.6" rx="1.02" fill="white" stroke="white" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </mask>
+  <rect x="0.15" y="0.15" width="23.7" height="23.7" fill="currentColor" mask="url(#m)"/>
+</svg>

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <map>
 #include <mutex>
 #include <set>
@@ -48,6 +49,8 @@ struct Probe {
     std::map<std::string, bool> toggles;          // "app.x"/"win.x" with a boolean state
     std::vector<GtkMenu> menubar;
     std::string dmBus, dmPath;                    // menus from com.canonical.dbusmenu (menubar items carry dbusId)
+    bool chromium = false;                        // Electron / Chromium (View > Reload)
+    std::vector<std::pair<std::string, std::string>> desktopActions;   // the desktop entry's actions: id, name
 };
 
 // a window's menu registered with com.canonical.AppMenu.Registrar
@@ -97,7 +100,17 @@ std::string keyGlyphs(const std::vector<std::string>& mods, std::string key) {
         {"Right", "→"}, {"Up", "↑"}, {"Down", "↓"}, {"plus", "+"}, {"minus", "-"}, {"equal", "="}, {"comma", ","},
         {"period", "."}, {"slash", "/"}, {"space", "Space"}, {"Page_Up", "⇞"}, {"Page_Down", "⇟"}, {"Home", "↖"}, {"End", "↘"}};
     if (auto it = names.find(key); it != names.end()) key = it->second;
-    else if (key.size() == 1) key[0] = (char)toupper((unsigned char)key[0]);
+    else if (key.size() == 1 && ((unsigned char)key[0] < 0x20 || key[0] == 0x7f)) {
+        // Chrome names some keys by the character they type: Shift+Esc, Ctrl+Shift+Delete
+        switch (key[0]) {
+        case 0x1b: key = "⎋"; break;
+        case 0x7f: key = "⌦"; break;
+        case 0x08: key = "⌫"; break;
+        case '\t': key = "⇥"; break;
+        case '\r': case '\n': key = "↩"; break;
+        default: key.clear();
+        }
+    } else if (key.size() == 1) key[0] = (char)toupper((unsigned char)key[0]);
     return key.empty() ? "" : o + key;
 }
 std::string accelText(const std::string& accel) {
@@ -527,9 +540,40 @@ std::string gappByProcess(GDBusConnection* bus, const std::set<std::string>& key
     return found;
 }
 
+// Electron and Chromium apps ship their .pak files next to the executable
+bool chromiumApp(const std::string& desktopId) {
+    if (desktopId.empty()) return false;
+    GDesktopAppInfo* di = g_desktop_app_info_new(desktopId.c_str());
+    if (!di) return false;
+    bool yes = false;
+    if (const char* exe = g_app_info_get_executable(G_APP_INFO(di))) {
+        gchar* full = g_find_program_in_path(exe);
+        std::error_code ec;
+        auto real = std::filesystem::canonical(full ? full : exe, ec);
+        g_free(full);
+        if (!ec) {
+            auto dir = real.parent_path();
+            yes = std::filesystem::exists(dir / "chrome_100_percent.pak", ec) || std::filesystem::exists(dir / "resources" / "app.asar", ec);
+        }
+    }
+    g_object_unref(di);
+    return yes;
+}
+
 Probe runProbe(const ProbeIn& in) {
     Probe p;
     p.appId = in.appId;
+    p.chromium = chromiumApp(in.desktopId);
+    if (!in.desktopId.empty())
+        if (GDesktopAppInfo* di = g_desktop_app_info_new(in.desktopId.c_str())) {
+            if (const gchar* const* acts = g_desktop_app_info_list_actions(di))
+                for (; *acts; acts++) {
+                    gchar* name = g_desktop_app_info_get_action_name(di, *acts);
+                    if (name && *name) p.desktopActions.push_back({*acts, name});
+                    g_free(name);
+                }
+            g_object_unref(di);
+        }
     GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
     if (!bus) return p;
     std::set<std::string> keys = appKeys(in);
@@ -610,6 +654,13 @@ struct AppMenus::Impl {
     std::set<std::string> dirtySenders;            // their menus changed (LayoutUpdated...)
     std::string current;                           // the app whose menus are shown
     std::chrono::steady_clock::time_point lastProbe;
+    // menus announced to the compositor with org_kde_kwin_appmenu (Chrome, Brave, Electron, Firefox
+    // on Wayland), from its .appmenus file: "pid<TAB>service<TAB>path"
+    std::vector<Reg> waylandRegs;
+    std::string waylandText;
+    std::map<std::string, guint> waylandSubs;      // dbusmenu signal subscriptions, per unique name
+    std::chrono::steady_clock::time_point waylandChecked;
+    void readWaylandMenus();
     void forget(const std::string& sender) {
         regs.erase(std::remove_if(regs.begin(), regs.end(), [&](const Reg& r) { return r.sender == sender; }), regs.end());
         auto w = watches.find(sender);
@@ -626,6 +677,62 @@ struct AppMenus::Impl {
     std::vector<Probe> done;
     std::map<std::string, Info> infos;
 };
+
+void AppMenus::Impl::readWaylandMenus() {
+    const char* rt = getenv("XDG_RUNTIME_DIR");
+    const char* wd = getenv("WAYLAND_DISPLAY");
+    if (!rt || !*rt || !wd || !*wd || wd[0] == '/') return;
+    std::string text = readFile(std::string(rt) + "/sphere-compositor-" + wd + ".appmenus");
+    if (text == waylandText) return;
+    waylandText = text;
+    GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (!bus) return;
+    std::vector<Reg> regs;
+    std::set<std::string> live;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+        if (b == std::string::npos) continue;
+        Reg r;
+        r.pid = atoi(line.c_str());
+        std::string service = line.substr(a + 1, b - a - 1);
+        r.path = line.substr(b + 1);
+        if (service.empty() || !g_variant_is_object_path(r.path.c_str()) || !g_dbus_is_name(service.c_str())) continue;
+        // the unique name: dbusmenu's change signals come from it
+        r.sender = service;
+        if (service[0] != ':') {
+            GVariant* o = callSync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner",
+                                   g_variant_new("(s)", service.c_str()), "(s)");
+            if (!o) continue;   // not on the bus (yet): the next change of the file brings it
+            const char* u;
+            g_variant_get(o, "(&s)", &u);
+            r.sender = u;
+            g_variant_unref(o);
+        }
+        // the same window's earlier registration keeps its place; a new one is the newest
+        auto old = std::find_if(waylandRegs.begin(), waylandRegs.end(),
+                                [&](const Reg& w) { return w.sender == r.sender && w.path == r.path; });
+        r.seq = old != waylandRegs.end() ? old->seq : ++seq;
+        regs.push_back(r);
+        live.insert(r.sender);
+        if (!waylandSubs.count(r.sender))
+            waylandSubs[r.sender] = g_dbus_connection_signal_subscribe(
+                bus, r.sender.c_str(), "com.canonical.dbusmenu", nullptr, nullptr, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+                [](GDBusConnection*, const gchar* snd, const gchar*, const gchar*, const gchar*, GVariant*, gpointer ud) {
+                    static_cast<Impl*>(ud)->dirtySenders.insert(snd);
+                },
+                this, nullptr);
+    }
+    for (auto it = waylandSubs.begin(); it != waylandSubs.end();)
+        if (!live.count(it->first)) {
+            g_dbus_connection_signal_unsubscribe(bus, it->second);
+            it = waylandSubs.erase(it);
+        } else ++it;
+    waylandRegs = std::move(regs);
+    regsChanged = true;
+    g_object_unref(bus);
+}
 
 AppMenus::AppMenus() : d_(std::make_unique<Impl>()) {}
 AppMenus::~AppMenus() {
@@ -769,6 +876,7 @@ void AppMenus::probe(const std::string& appId) {
     in.appId = appId;
     in.desktopId = info(appId).desktopId;
     in.regs = d_->regs;
+    in.regs.insert(in.regs.end(), d_->waylandRegs.begin(), d_->waylandRegs.end());
     std::thread([d, in] {
         Probe p = runProbe(in);
         std::lock_guard<std::mutex> l(d->mx);
@@ -783,6 +891,10 @@ bool AppMenus::poll() {
         got.swap(d_->done);
     }
     auto now = std::chrono::steady_clock::now();
+    if (now - d_->waylandChecked > std::chrono::milliseconds(250)) {
+        d_->waylandChecked = now;
+        d_->readWaylandMenus();
+    }
     for (auto& p : got) {
         d_->running.erase(p.appId);
         auto& r = d_->retries[p.appId];
@@ -932,21 +1044,87 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
         hadFile |= lower(gm.title) == "file";
         gtkMenu(gm);
     }
+    // the desktop entry's actions (New Chat, New Window, New Private Window...): what the Dock's menu offers too
+    std::string desktopId = inf.desktopId;
+    auto desktopAction = [&](std::vector<MenuEntry>& v, const std::pair<std::string, std::string>& a) {
+        std::string id = a.first;
+        for (auto& e : v)
+            if (lower(e.label) == lower(a.second)) return;   // GTK's own New Window already
+        item(v, a.second, [desktopId, id] {
+            if (GDesktopAppInfo* di = g_desktop_app_info_new(desktopId.c_str())) {
+                g_desktop_app_info_launch_action(di, id.c_str(), nullptr);
+                g_object_unref(di);
+            }
+        });
+    };
     if (!hadFile) {
         Menu file{"File"};
         if (!gtkAction(file.items, "New Window", "app.new-window")) gtkAction(file.items, "New Window", "win.new-window");
+        if (!desktopId.empty())
+            for (auto& a : p.desktopActions) desktopAction(file.items, a);
         gtkAction(file.items, "Open…", "win.open") || gtkAction(file.items, "Open…", "app.open");
+        sep(file.items);
+        gtkAction(file.items, "Save", "win.save");
+        gtkAction(file.items, "Save As…", "win.save-as");
+        gtkAction(file.items, "Print…", "win.print");
         sep(file.items);
         item(file.items, "Close Window", [D, win] { D->toplevelClose(win); });
         out.insert(out.begin() + 1, file);   // right after the app menu, as on a Mac
+    }
+
+    // ---- Edit and View for apps that export no menus of their own (Electron on Wayland, GTK 4
+    // apps without a menu bar): the usual shortcuts, typed into the window by the compositor
+    bool keys = compositorCtlAvailable();
+    auto hasMenu = [&](const char* t) {
+        for (auto& gm : p.menubar)
+            if (lower(gm.title) == t) return true;
+        return false;
+    };
+    auto keyItem = [&](std::vector<MenuEntry>& v, const std::string& label, const std::string& accel, const std::string& combo) {
+        item(v, label, [combo] { compositorCtl("key " + combo); });
+        v.back().shortcut = accelText(accel);
+    };
+    size_t at = 2;   // after the app and File menus
+    for (size_t i = 1; i < out.size(); i++)
+        if (lower(out[i].title) == "file") at = i + 1;
+    at = std::min(at, out.size());
+    bool view = false;
+    if (keys && !hasMenu("edit")) {
+        Menu ed{"Edit"};
+        keyItem(ed.items, "Undo", "<Control>z", "ctrl+z");
+        keyItem(ed.items, "Redo", "<Shift><Control>z", "ctrl+shift+z");
+        sep(ed.items);
+        keyItem(ed.items, "Cut", "<Control>x", "ctrl+x");
+        keyItem(ed.items, "Copy", "<Control>c", "ctrl+c");
+        keyItem(ed.items, "Paste", "<Control>v", "ctrl+v");
+        keyItem(ed.items, "Select All", "<Control>a", "ctrl+a");
+        sep(ed.items);
+        keyItem(ed.items, "Find…", "<Control>f", "ctrl+f");
+        out.insert(out.begin() + at++, ed);
+    }
+    if (keys && !hasMenu("view")) {
+        Menu vw{"View"};
+        if (p.chromium) {
+            keyItem(vw.items, "Reload", "<Control>r", "ctrl+r");
+            sep(vw.items);
+        }
+        keyItem(vw.items, "Zoom In", "<Control>plus", "ctrl+equal");
+        keyItem(vw.items, "Zoom Out", "<Control>minus", "ctrl+minus");
+        keyItem(vw.items, "Actual Size", "<Control>0", "ctrl+0");
+        sep(vw.items);
+        item(vw.items, act.fullscreen ? "Exit Full Screen" : "Enter Full Screen",
+             [D, win, fs = act.fullscreen] { D->toplevelSetFullscreen(win, !fs); });
+        out.insert(out.begin() + at++, vw);
+        view = true;
     }
 
     // ---- Window
     Menu w{"Window"};
     item(w.items, "Minimize", [D, win] { D->toplevelSetMinimized(win, true); });
     item(w.items, act.maximized ? "Unzoom" : "Zoom", [D, win, mx = act.maximized] { D->toplevelSetMaximized(win, !mx); });
-    item(w.items, act.fullscreen ? "Exit Full Screen" : "Enter Full Screen",
-         [D, win, fs = act.fullscreen] { D->toplevelSetFullscreen(win, !fs); });
+    if (!view)   // on a Mac it is in View
+        item(w.items, act.fullscreen ? "Exit Full Screen" : "Enter Full Screen",
+             [D, win, fs = act.fullscreen] { D->toplevelSetFullscreen(win, !fs); });
     sep(w.items);
     item(w.items, "Bring All to Front", [D, windowsOf, win] {
         for (auto& t : windowsOf())

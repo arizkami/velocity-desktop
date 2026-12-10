@@ -2,7 +2,7 @@
 # Headless test of sphere-compositor: the compositor + sphere-shell + an app, then a screenshot.
 # Nothing appears on your screen. Run inside a private session bus:
 #   dbus-run-session -- tools/headless/comp-shot.sh OUT.png "app command" [seconds]
-# Env: NOSHELL=1, COMP_ARGS="-v", SHELL_ENV="VAR=x ...", SHELL_SCRIPT="...", KEEPLOG=file, SIZE=1440x900, SCALE=1,
+# Env: NOSHELL=1, COMP_ARGS="-v", SHELL_ENV="VAR=x ...", SHELL_ARGS="--no-icons", SHELL_SCRIPT="...", KEEPLOG=file, SIZE=1440x900, SCALE=1,
 #      ACTIONS="cmd; cmd" (run before the shot; e.g. $VIN move 300 200 click: sphere-vinput for the screen)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -23,20 +23,19 @@ A-Tab next-window
 W-Left snap-left
 W-Up maximize
 KEYS
-WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 SPHERE_SCALE="${SCALE:-1}" \
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1 SPHERE_SCALE="${SCALE:-1}" SPHERE_HEADLESS_SIZE="${SIZE:-}" \
   "$ROOT/build/sphere-compositor" ${COMP_ARGS:-} --keys "$T/keys" -s "echo \"\$WAYLAND_DISPLAY \$DISPLAY\" > $T/env" > "$T/comp.log" 2>&1 &
 CP=$!
 for i in $(seq 1 50); do [ -s "$T/env" ] && break; sleep 0.1; done
 read -r WD XD < "$T/env"
 export WAYLAND_DISPLAY="$WD" DISPLAY="$XD"
 dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null
-if [ -n "${SIZE:-}" ]; then "$ROOT/build/sphere-displays" mode "${SIZE}" >/dev/null 2>&1 || true; fi
 if [ -z "${NOSHELL:-}" ]; then
   # shellcheck disable=SC2086
   if [ -n "${SHELL_SCRIPT:-}" ]; then
-    env ${SHELL_ENV:-} SPHERE_NOTIFY_SERVER=1 "$ROOT/build/sphere-shell" --script "$SHELL_SCRIPT" > "$T/shell.log" 2>&1 &
+    env SPHERE_TEST=1 ${SHELL_ENV:-} SPHERE_NOTIFY_SERVER=1 "$ROOT/build/sphere-shell" ${SHELL_ARGS:-} --script "$SHELL_SCRIPT" > "$T/shell.log" 2>&1 &
   else
-    env ${SHELL_ENV:-} "$ROOT/build/sphere-shell" > "$T/shell.log" 2>&1 &
+    env SPHERE_TEST=1 ${SHELL_ENV:-} "$ROOT/build/sphere-shell" ${SHELL_ARGS:-} > "$T/shell.log" 2>&1 &
   fi
   sleep 1.5
 fi

@@ -4,11 +4,11 @@
 // whole tree (shadow, titlebar, content) is drawn once into a buffer, the real tree is hidden, and
 // scene buffers showing the snapshot are moved / scaled / faded each frame in lAnim (above the
 // windows, below the Dock). At the end the real tree comes back.
-//   open      grows .94 -> 1 and fades in, 150 ms cubic-out                (abrir.rs)
-//   close     shrinks to .95 and fades out, 150 ms                          (ampliar.rs)
-//   zoom      glides from the old frame to the new, 210 ms cubic-out,
-//             cross-fading into the live window at the end                  (ampliar.rs)
-//   genie     minimise into the Dock icon through a funnel, 440 ms `ease`;
+//   open      grows .94 -> 1, fades in and comes into focus, 140 ms ease-in-out
+//   close     shrinks to .94, goes out of focus and fades, 120 ms ease-in
+//   zoom      glides from the old frame to the new, 180 ms ease-in-out,
+//             cross-fading into the live window at the end
+//   genie     minimise into the Dock icon through a funnel, 360 ms ease-in-out;
 //             the snapshot is cut into horizontal strips, the bottom ones
 //             leave first; restore plays it backwards                        (genio.rs)
 // Motion blur: behind the snapshot, kGhosts copies of it posed a few ms earlier and later (sharing
@@ -36,6 +36,7 @@ struct Anim {
     std::vector<std::vector<wlr_scene_buffer*>> ghosts;   // motion blur, under nodes
     const double* ghostDt = nullptr;                      // kGhostDt / kGenieDt
     const float* ghostAlpha = nullptr;
+    wlr_scene_buffer* soft = nullptr;   // open / close: the snapshot out of focus, on top
     Snap snap;
     wlr_box from{}, to{};        // open / close / zoom: frame boxes; genie: -, icon box
     wlr_box ref{};               // the window frame when the snapshot was taken
@@ -100,6 +101,41 @@ static bool snapshot(Server* s, View* v, Snap& out) {
     return true;
 }
 
+// the snapshot out of focus: halved three times (each halving a 2x2 average with bilinear
+// sampling), shown at full size it is a ~8 px blur
+static wlr_buffer* softSnapshot(Server* s, const Snap& snap) {
+    const wlr_drm_format* fmt = argbFormat(s);
+    if (!fmt || !snap.buf) return nullptr;
+    wlr_buffer* src = snap.buf;
+    int sw = snap.bw, sh = snap.bh;
+    for (int i = 0; i < 3; i++) {
+        int dw = std::max(1, sw / 2), dh = std::max(1, sh / 2);
+        wlr_buffer* dst = wlr_allocator_create_buffer(s->allocator, dw, dh, fmt);
+        wlr_texture* tex = dst ? wlr_texture_from_buffer(s->renderer, src) : nullptr;
+        wlr_render_pass* pass = tex ? wlr_renderer_begin_buffer_pass(s->renderer, dst, nullptr) : nullptr;
+        if (!pass) {
+            if (tex) wlr_texture_destroy(tex);
+            if (dst) wlr_buffer_drop(dst);
+            if (src != snap.buf) wlr_buffer_drop(src);
+            return nullptr;
+        }
+        wlr_render_texture_options to{};
+        to.texture = tex;
+        to.src_box = {0, 0, (double)sw, (double)sh};
+        to.dst_box = {0, 0, dw, dh};
+        to.filter_mode = WLR_SCALE_FILTER_BILINEAR;
+        to.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+        wlr_render_pass_add_texture(pass, &to);
+        wlr_render_pass_submit(pass);
+        wlr_texture_destroy(tex);
+        if (src != snap.buf) wlr_buffer_drop(src);
+        src = dst;
+        sw = dw;
+        sh = dh;
+    }
+    return src;
+}
+
 static void scheduleAll(Server* s) {
     for (Output* o : s->outputs) wlr_output_schedule_frame(o->out);
 }
@@ -155,6 +191,12 @@ static Anim* start(Server* s, Anim::Kind kind, View* v, Snap snap, double dur, i
         }
     }
     a->nodes = makeLayer(a->tree, snap.buf, strips);
+    if ((kind == Anim::Open || kind == Anim::Close) && !mo::reduceMotion())
+        if (wlr_buffer* soft = softSnapshot(s, snap)) {
+            a->soft = wlr_scene_buffer_create(a->tree, soft);   // the scene keeps it locked
+            if (a->soft) a->soft->point_accepts_input = noInput;
+            wlr_buffer_drop(soft);
+        }
     s->anims.push_back(a);
     scheduleAll(s);
     if (getenv("SPHERE_ANIM_DEBUG"))
@@ -251,17 +293,17 @@ static void pose(Anim* a, const std::vector<wlr_scene_buffer*>& nodes, float p, 
     wlr_scene_buffer* n = nodes[0];
     switch (a->kind) {
     case Anim::Open: {
-        float k = mo::outCubic(p);
+        float k = mo::easeInOut(p);
         scaleAbout(a, n, a->from, mo::lerp(0.94f, 1.f, k));
-        setOpacity(n, std::min(1.f, k * 1.4f) * alpha);
+        setOpacity(n, mo::clamp01(p * 1.8f) * alpha);
         break;
     }
     case Anim::Close:
-        scaleAbout(a, n, a->from, mo::lerp(1.f, 0.95f, mo::easeOut(p)));
-        setOpacity(n, (1 - mo::inQuad(p) * 0.6f - p * 0.4f) * alpha);
+        scaleAbout(a, n, a->from, mo::lerp(1.f, 0.94f, mo::easeIn(p)));
+        setOpacity(n, (1 - mo::easeIn(p)) * alpha);
         break;
     case Anim::Zoom: {
-        float k = mo::outCubic(p);
+        float k = mo::easeInOut(p);
         double x = mo::lerp(a->from.x, a->to.x, k), y = mo::lerp(a->from.y, a->to.y, k);
         double w = mo::lerp(a->from.width, a->to.width, k), h = mo::lerp(a->from.height, a->to.height, k);
         placeScaled(a, n, a->ref, x, y, w, h);
@@ -270,7 +312,7 @@ static void pose(Anim* a, const std::vector<wlr_scene_buffer*>& nodes, float p, 
         break;
     }
     case Anim::Genie:
-        genieFrame(a, nodes, a->reverse ? 1 - mo::ease(p) : mo::ease(p), alpha);
+        genieFrame(a, nodes, a->reverse ? 1 - mo::easeInOut(p) : mo::easeInOut(p), alpha);
         break;
     }
 }
@@ -300,7 +342,7 @@ void Server::tickAnims() {
         Snap snap;
         if (snapshot(this, v, snap)) {
             v->pendingOpen = false;
-            Anim* a = start(this, Anim::Open, v, snap, 0.15);
+            Anim* a = start(this, Anim::Open, v, snap, 0.14);
             a->from = a->ref = v->frameBox();
         } else if (now - v->mappedAt > 0.3) {
             v->pendingOpen = false;
@@ -312,6 +354,17 @@ void Server::tickAnims() {
         auto progress = [a](double t) { return a->dur > 0 ? (float)mo::clamp01((float)((t - a->t0) / a->dur)) : 1.f; };
         float p = progress(now);
         pose(a, a->nodes, p, 1);
+        if (a->soft) {   // cross-fade with the out-of-focus copy, keeping the total opacity
+            wlr_scene_buffer* n = a->nodes[0];
+            float op = n->opacity;
+            float b = a->kind == Anim::Open ? 1 - mo::easeInOut(mo::clamp01(p / 0.9f)) : mo::easeInOut(mo::clamp01(p * 1.25f));
+            setOpacity(n, op * (1 - b));
+            setOpacity(a->soft, op * b / std::max(1e-3f, 1 - op * (1 - b)));
+            wlr_scene_node_set_position(&a->soft->node, n->node.x, n->node.y);
+            int dw = n->dst_width > 0 ? n->dst_width : a->snap.box.width;
+            int dh = n->dst_height > 0 ? n->dst_height : a->snap.box.height;
+            wlr_scene_buffer_set_dest_size(a->soft, dw, dh);
+        }
         if (a->kind == Anim::Zoom && p >= 0.7f && !a->revealed) {
             reveal(a->v);
             a->revealed = true;
@@ -372,7 +425,7 @@ void Server::animClose(View* v) {
         if (getenv("SPHERE_ANIM_DEBUG")) fprintf(stderr, "[anim] close: no snapshot\n");
         return;
     }
-    Anim* a = start(this, Anim::Close, nullptr, snap, 0.15);
+    Anim* a = start(this, Anim::Close, nullptr, snap, 0.12);
     a->from = a->ref = v->frameBox();
     // where the window was in the stack: closing windows stay under the ones above them
     if (v->tree->node.parent == lViews) {
@@ -389,7 +442,7 @@ void Server::animZoom(View* v, const wlr_box& fromFrame, const wlr_box& toFrame)
         return;
     Snap snap;
     if (!snapshot(this, v, snap)) return;
-    Anim* a = start(this, Anim::Zoom, v, snap, 0.21);
+    Anim* a = start(this, Anim::Zoom, v, snap, 0.18);
     // callers have already moved the tree to the new place (the size follows when the client
     // redraws): the snapshot shows the old frame size at the new position
     a->ref = {v->x, v->y, fromFrame.width, fromFrame.height};
@@ -414,7 +467,7 @@ void Server::animMinimize(View* v, bool on) {
     int strips = std::clamp(snap.box.height / 5, 24, 120);
     Anim* a;
     if (icon.y + icon.height / 2 > snap.box.y + snap.box.height / 2) {
-        a = start(this, Anim::Genie, v, snap, 0.44, strips);
+        a = start(this, Anim::Genie, v, snap, 0.36, strips);
         a->to = icon;
         a->reverse = !on;
         int bw = snap.bw, bh = snap.bh;
@@ -430,7 +483,7 @@ void Server::animMinimize(View* v, bool on) {
         genieFrame(a, a->nodes, on ? 0.f : 1.f, 1);
     } else {
         // the icon is above (a Dock at the top): a plain zoom into it
-        a = start(this, Anim::Zoom, v, snap, 0.32);
+        a = start(this, Anim::Zoom, v, snap, 0.24);
         wlr_box f = v->frameBox();
         a->ref = f;
         a->from = on ? f : icon;

@@ -205,9 +205,16 @@ void Shell::shellAction(int action) {
 
 // --------------------------------------------------------- status menus
 void Shell::statusClick(const std::string& h) {
-    if (h == "status:control") ccOpen_ = !ccOpen_;
+    if (h == "status:control") {
+        ccOpen_ = !ccOpen_;
+        ccDetail_.clear();   // opens on the grid
+        if (ccOpen_) {   // what Control Center shows: fresh
+            sys::refreshPower();
+            refreshMedia();
+        }
+    }
     else if (h == "status:clock") ncOpen_ = !ncOpen_;
-    else if (h == "status:search") openLaunchpad();
+    else if (h == "status:search") openSpotlight();
     else openStatusMenu(h);
 }
 
@@ -226,9 +233,8 @@ void Shell::openStatusMenu(const std::string& h) {
     // a Wi-Fi network row: round badge with the signal, lock when secured
     auto addNet = [&](const sys::WifiNet& n, std::function<void()> fn) {
         MenuEntry e{n.ssid, "", 1};
-        e.icon = "wifi";
+        e.icon = sys::wifiSymbol(n.strength);   // the symbol dims its own empty tiers
         e.iconOn = n.active;
-        e.iconLevel = n.strength >= 67 ? 1.f : n.strength >= 34 ? 0.72f : 0.42f;
         if (n.secure) e.trailing = "lock.fill";
         dockMenu_.push_back(e);
         dockMenuFns_.push_back(std::move(fn));
@@ -357,6 +363,22 @@ void Shell::openStatusMenu(const std::string& h) {
         }
         sep();
         add("Battery Settings…", settingsPane("battery"));
+    } else if (h == "status:share") {
+        header("Screen Sharing");
+        info(sharing_.app + " is sharing " + (sharing_.what == "Your screen" ? "your screen" : "“" + sharing_.what + "”"));
+        sep();
+        add("Stop Sharing", [this] { stopSharing(); });
+    } else if (h == "status:input") {
+        header("Input Sources");
+        for (int i = 0; i < (int)inputLayouts_.size(); i++) {
+            const auto& l = inputLayouts_[i];
+            add(l.second.empty() ? l.first : l.second, [this, i] { setInputLayout(i); }, i == inputLayout_,
+                layoutBadge(i));
+        }
+        sep();
+        add("Next Input Source", [this] { setInputLayout((inputLayout_ + 1) % std::max<int>(1, (int)inputLayouts_.size())); },
+            false, "\u2318Space");
+        add("Keyboard Settings\u2026", settingsPane("keyboard"));
     } else if (h == "status:focus") {
         header("Focus");
         add("Do Not Disturb", [this] { ccToggle("focus"); }, doNotDisturb());
@@ -390,14 +412,10 @@ void Shell::openStatusMenu(const std::string& h) {
 
 // ==================================================== notification center
 void Shell::drawNotificationCenter() {
-    float target = ncOpen_ ? 1.f : 0.f;
-    if (ncAppear_ != target) {
-        float step = frameDt_ * 7;
-        ncAppear_ = target > ncAppear_ ? std::min(target, ncAppear_ + step) : std::max(target, ncAppear_ - step);
-        animating_ = true;
-    }
+    ncAppear_ = tweenTo(ncTw_, ncOpen_, motion::kMove, motion::kQuick);
     if (ncAppear_ <= 0) return;
-    float e = easeOut(ncAppear_);
+    float e = ncAppear_;
+    BlurFx fx{this, 1 - e};   // blurs in as it appears, out as it goes
     const float PW = 344, x0 = W_ - PW - 10 + (1 - e) * 40, y0 = kMenuBarH + 8;
     R().setOpacity(e);
     auto& hits = cur_->hits;
@@ -419,6 +437,7 @@ void Shell::drawNotificationCenter() {
     const float cell = (PW - 32) / 7, rowH = 24;
     float ch = 16 + 20 + 20 + rows * rowH + 12;
     Rect card{x0, y, PW, ch};
+    fx.r = {x0 - 4, y0 - 4, PW + 8, H_ - y0};
     R().shadow(card.offset(0, 10), 24, 26, Color::black(isDark() ? 0.35f : 0.18f));
     R().glass(card, 24, menuGlass());
     popoverBorder(R(), card, 24);
@@ -519,14 +538,10 @@ void Shell::alertClick(const std::string& h) {
 // macOS 26 alert: a glass card with the icon on top, bold title, the
 // message, and two capsule buttons side by side.
 void Shell::drawAlert() {
-    float target = alert_.open ? 1.f : 0.f;
-    if (alertAppear_ != target) {
-        float step = frameDt_ * 8;
-        alertAppear_ = target > alertAppear_ ? std::min(target, alertAppear_ + step) : std::max(target, alertAppear_ - step);
-        animating_ = true;
-    }
+    alertAppear_ = tweenTo(alertTw_, alert_.open, motion::kQuick, motion::kFast);
     if (alertAppear_ <= 0) return;
-    float e = easeOut(alertAppear_);
+    float e = alertAppear_;
+    BlurFx fx{this, 1 - e};   // blurs in as it appears, out as it goes
     const float AW = 272, pad = 18;
     auto title = wrapLines(ts_, Bold, 13, alert_.title, AW - 2 * pad);
     auto msg = wrapLines(ts_, Regular, 11.5f, alert_.message, AW - 2 * pad);
@@ -534,6 +549,8 @@ void Shell::drawAlert() {
     Rect P{std::round((W_ - AW) / 2), std::round(H_ * 0.30f - (1 - e) * 8), AW, h};
     auto& hits = cur_->hits;
     hits.push_back({"alert:bg", {0, 0, W_, H_}});
+    fx.r = P;
+    fx.rad = 26;
     R().setOpacity(e);
     R().rect({0, 0, W_, H_}, 0, Color::black(0.18f));
     R().shadow(P.offset(0, 18), 26, 40, Color::black(0.45f));
@@ -560,14 +577,10 @@ void Shell::drawAlert() {
 
 // ============================================================ password prompt
 void Shell::drawAuth() {
-    float target = auth_.open ? 1.f : 0.f;
-    if (authAppear_ != target) {
-        float step = frameDt_ * 8;
-        authAppear_ = target > authAppear_ ? std::min(target, authAppear_ + step) : std::max(target, authAppear_ - step);
-        animating_ = true;
-    }
+    authAppear_ = tweenTo(authTw_, auth_.open, motion::kQuick, motion::kFast);
     if (authAppear_ <= 0) return;
-    float e = easeOut(authAppear_);
+    float e = authAppear_;
+    BlurFx fx{this, 1 - e};   // blurs in as it appears, out as it goes
     const float AW = 300, pad = 20, fieldH = 28;
     auto title = wrapLines(ts_, Bold, 13, auth_.title, AW - 2 * pad);
     auto msg = wrapLines(ts_, Regular, 11.5f, auth_.message, AW - 2 * pad);
@@ -584,6 +597,8 @@ void Shell::drawAuth() {
     Rect P{std::round((W_ - AW) / 2 + dx), std::round(H_ * 0.26f - (1 - e) * 8), AW, h};
     auto& hits = cur_->hits;
     hits.push_back({"auth:bg", {0, 0, W_, H_}});
+    fx.r = P;
+    fx.rad = 26;
     gfx::Renderer& r = R();
     r.setOpacity(e);
     r.rect({0, 0, W_, H_}, 0, Color::black(0.25f));
@@ -640,6 +655,125 @@ void Shell::drawAuth() {
     ts_.drawIn(r, Semibold, 13, ok, auth_.busy ? "Checking…" : "OK", canOk ? Color::white() : fg(0.40f), 1);
     hits.push_back({"auth:cancel", cancel});
     hits.push_back({"auth:ok", ok});
+    r.setOpacity(1);
+}
+
+// ============================================================ screen sharing
+// "Choose what to share": the asking app, the screens as tiles, windows as rows (screenshare.cpp)
+void Shell::drawSharePicker() {
+    shareAppear_ = tweenTo(shareTw_, share_.open, motion::kQuick, motion::kFast);
+    if (shareAppear_ <= 0) return;
+    float e = shareAppear_;
+    BlurFx fx{this, 1 - e};
+    gfx::Renderer& r = R();
+    const float AW = 520, pad = 22, iconS = 48;
+    std::vector<int> screens, windows;
+    for (int i = 0; i < (int)share_.sources.size(); i++) (share_.sources[i].window ? windows : screens).push_back(i);
+
+    std::string app = share_.app.empty() ? "An app" : share_.app;
+    float textW = AW - 2 * pad - iconS - 14;
+    auto title = wrapLines(ts_, Bold, 13, "\u201c" + app + "\u201d wants to share your screen", textW);
+    auto msg = wrapLines(ts_, Regular, 11.5f,
+                         "Choose what " + app + " can see. It sees everything shown there until you stop sharing.", textW);
+    float headH = std::max(iconS, title.size() * 17.f + 4 + msg.size() * 15.f);
+
+    // the screen picture: one tile per screen (several screens: the picture is all of them side by side)
+    gfx::Texture shot;
+    if (share_.thumbReady && !share_.thumb.empty()) shot = r.loadImage(share_.thumb, 640, 400, true);
+    int cols = screens.size() <= 1 ? 1 : 2;
+    float tileW = cols == 1 ? 300 : (AW - 2 * pad - 18) / 2;
+    float aspect = shot ? (float)shot.h / std::max(1, shot.w) : 0.625f;
+    if (screens.size() > 1 && shot) aspect = (float)shot.h / std::max(1.f, shot.w / (float)screens.size());
+    float tileH = std::round(tileW * aspect);
+    int rows = ((int)screens.size() + cols - 1) / cols;
+    float screensH = screens.empty() ? 0 : 22 + rows * (tileH + 8 + 30);
+    float windowsH = windows.empty() ? 0 : 26 + std::min<size_t>(windows.size(), 6) * 30;
+    float h = pad + headH + 18 + screensH + windowsH + 14 + 30 + pad;
+
+    Rect P{std::round((W_ - AW) / 2), std::round(std::max(40.f, H_ * 0.22f - (1 - e) * 8)), AW, h};
+    auto& hits = cur_->hits;
+    hits.push_back({"share:bg", {0, 0, W_, H_}});
+    fx.r = P;
+    fx.rad = 26;
+    r.setOpacity(e);
+    r.rect({0, 0, W_, H_}, 0, Color::black(0.25f));
+    r.shadow(P.offset(0, 18), 26, 40, Color::black(0.45f));
+    r.glass(P, 26, menuGlass());
+    popoverBorder(r, P, 26);
+    hits.push_back({"share:panel", P});
+
+    // who asks, with a screen badge
+    Rect ic{P.x + pad, P.y + pad, iconS, iconS};
+    appIcon(ic, 8, share_.icon);
+    Rect badge{ic.right() - 20, ic.bottom() - 20, 24, 24};
+    r.rect(badge, 12, Color::rgb(142, 68, 230));
+    symbol(badge.inset(5.5f), "rectangle.on.rectangle", Color::white(), 0);
+    float tx = ic.right() + 14, y = P.y + pad + std::max(0.f, (iconS - (title.size() * 17.f + 4 + msg.size() * 15.f)) / 2);
+    for (auto& l : title) { ts_.drawIn(r, Bold, 13, {tx, y, textW, 17}, l, panelInk(), 0); y += 17; }
+    y += 4;
+    for (auto& l : msg) { ts_.drawIn(r, Regular, 11.5f, {tx, y, textW, 15}, l, fg(0.70f), 0); y += 15; }
+    y = P.y + pad + headH + 18;
+
+    Color accent = kMenuAccent;
+    if (!screens.empty()) {
+        ts_.drawIn(r, Semibold, 11.5f, {P.x + pad, y, AW - 2 * pad, 16}, screens.size() == 1 ? "Entire Screen" : "Entire Screens",
+                   fg(0.55f), 0);
+        y += 22;
+        float gridW = cols * tileW + (cols - 1) * 18;
+        float gx = P.x + (AW - gridW) / 2;
+        for (int k = 0; k < (int)screens.size(); k++) {
+            int i = screens[k];
+            const auto& src = share_.sources[i];
+            Rect t{gx + (k % cols) * (tileW + 18), y + (k / cols) * (tileH + 38), tileW, tileH};
+            bool sel = i == share_.sel, hov = hover_ == "share:src:" + std::to_string(i);
+            if (sel) r.rect(t.inset(-4), 12, accent);
+            else if (hov) r.rect(t.inset(-4), 12, fg(0.18f));
+            r.rect(t, 8, Color::black(0.35f));
+            if (shot) {
+                if (screens.size() == 1) r.image(t, shot.id, 8);
+                else {   // no cropping in the renderer: the whole picture, contained
+                    float k2 = std::min(t.w / shot.w, t.h / shot.h);
+                    r.image({t.cx() - shot.w * k2 / 2, t.cy() - shot.h * k2 / 2, shot.w * k2, shot.h * k2}, shot.id, 0);
+                }
+            } else {
+                symbol(Rect{t.cx() - 22, t.cy() - 18, 44, 36}, "display", fg(0.45f), 0);
+                animating_ = true;   // the picture is on its way
+            }
+            Rect cap{t.x - 10, t.bottom() + 8, t.w + 20, 22};
+            float cw = std::min(cap.w, ts_.measure(Medium, 12, src.caption) + 18);
+            Rect pill{cap.cx() - cw / 2, cap.y, cw, cap.h};
+            if (sel) r.rect(pill, 11, accent);
+            ts_.drawIn(r, Medium, 12, pill, src.caption, sel ? Color::white() : panelInk(), 1);
+            hits.push_back({"share:src:" + std::to_string(i), {t.x - 4, t.y - 4, t.w + 8, t.h + 38}});
+        }
+        y += screensH - 22;
+    }
+    if (!windows.empty()) {
+        ts_.drawIn(r, Semibold, 11.5f, {P.x + pad, y + 4, AW - 2 * pad, 16}, "Window", fg(0.55f), 0);
+        y += 26;
+        for (size_t k = 0; k < windows.size() && k < 6; k++) {
+            int i = windows[k];
+            Rect row{P.x + pad - 6, y, AW - 2 * pad + 12, 28};
+            bool sel = i == share_.sel, hov = hover_ == "share:src:" + std::to_string(i);
+            if (sel) r.rect(row, 7, accent);
+            else if (hov) r.rect(row, 7, fg(0.10f));
+            Color ink = sel ? Color::white() : panelInk();
+            symbol({row.x + 10, row.cy() - 7, 18, 14}, "macwindow", ink, 0);
+            ts_.drawIn(r, Regular, 13, {row.x + 36, row.y, row.w - 46, row.h}, share_.sources[i].caption, ink, 0);
+            hits.push_back({"share:src:" + std::to_string(i), row});
+            y += 30;
+        }
+    }
+
+    float by = P.bottom() - pad - 30;
+    Rect ok{P.right() - pad - 96, by, 96, 30}, cancel{ok.x - 10 - 96, by, 96, 30};
+    r.rect(cancel, 15, fg(hover_ == "share:cancel" ? 0.22f : 0.14f));
+    ts_.drawIn(r, Medium, 13, cancel, "Cancel", panelInk(), 1);
+    r.rect(ok, 15, accent);
+    if (hover_ == "share:ok") r.rect(ok, 15, Color::white(0.10f));
+    ts_.drawIn(r, Semibold, 13, ok, "Share", Color::white(), 1);
+    hits.push_back({"share:cancel", cancel});
+    hits.push_back({"share:ok", ok});
     r.setOpacity(1);
 }
 

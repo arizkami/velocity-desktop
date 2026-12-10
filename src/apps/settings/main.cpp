@@ -489,7 +489,7 @@ Page SystemSettings::wifiPage() {
                 Row r = link(n.ssid, [this, s = n.ssid] { push(s, [this, s] { return wifiDetail(s); }); });
                 r.detail = "Connected";
                 if (n.secure) r.trail.push_back("lock.fill");
-                r.trail.push_back("wifi");
+                r.trail.push_back(sys::wifiSymbol(n.strength));
                 g.rows.push_back(r);
             }
         if (w.connecting && w.current.empty()) g.rows.push_back(value("Connecting…", ""));
@@ -502,7 +502,7 @@ Page SystemSettings::wifiPage() {
         if (n.active) continue;
         Row r = link(n.ssid, [this, n] { joinWifi(n); });
         if (n.secure) r.trail.push_back("lock.fill");
-        r.trail.push_back(n.strength >= 30 ? "wifi" : "wifi.exclamationmark");
+        r.trail.push_back(sys::wifiSymbol(n.strength));
         r.value = n.strength >= 70 ? "" : n.strength >= 40 ? "Fair" : "Weak";
         (n.known ? known : other).rows.push_back(r);
     }
@@ -1404,38 +1404,105 @@ Page SystemSettings::notifications() {
 Page SystemSettings::sound() {
     const S::Audio& a = S::audio();
     Page p;
-    if (!a.ok) {
-        p.groups.push_back({"", "", {value("Sound", "No sound server (PipeWire or PulseAudio) is running")}});
-        return p;
+    static std::string outputError, inputError;   // the last pick that failed (a device in use...)
+
+    // Audio Output: what the hardware has (ALSA), whether or not the sound server opened it
+    Group o{"Audio Output"};
+    o.subtitle = outputError;
+    if (a.ok) {
+        o.rows.push_back(slider("Output volume", a.volume, [](float v) { S::setVolume(v); }, "speaker.fill", "speaker.wave.3.fill"));
+        o.rows.push_back(toggle("Mute", a.muted, [](bool v) { S::setMuted(v); }));
     }
+    for (auto& d : a.alsa) {
+        S::AlsaOutput copy = d;
+        Row r = check(d.name, d.active, [this, copy] {
+            std::string err;
+            if (S::setAlsaOutput(copy, &err)) {
+                outputError.clear();
+                settings().setStr("sound.output", copy.pcm);   // the shell reopens it after a restart
+                saveSettings();
+            } else {
+                outputError = err;
+            }
+        });
+        r.detail = !d.plugged ? "Not connected" : !d.detail.empty() ? d.detail : d.sink.empty() ? d.pcm : "";
+        r.enabled = d.plugged && a.ok;
+        r.icon = d.kind == S::AlsaOutput::Headphones ? "headphones" : d.kind == S::AlsaOutput::Hdmi ? "tv"
+               : d.kind == S::AlsaOutput::Usb ? "hifispeaker.fill" : "speaker.wave.3.fill";
+        r.tile = d.active ? cPink : cGray;
+        o.rows.push_back(r);
+    }
+    // the server's other outputs: Bluetooth, network, virtual
+    for (auto& d : a.outputs) {
+        if (d.name == "auto_null" || d.alsaCard >= 0 || !d.alsaPath.empty()) continue;
+        bool alsaKnown = false;
+        for (auto& x : a.alsa) alsaKnown = alsaKnown || x.sink == d.name;
+        if (alsaKnown) continue;
+        std::string n = d.name;
+        Row r = check(d.description, d.isDefault, [this, n] {
+            S::setDefaultOutput(n);
+            outputError.clear();
+            settings().setStr("sound.output", "");
+            saveSettings();
+        });
+        r.icon = n.find("bluez") != std::string::npos ? "airpods" : "hifispeaker.fill";
+        r.tile = d.isDefault ? cPink : cGray;
+        o.rows.push_back(r);
+    }
+    if (a.alsa.empty() && o.rows.size() <= 2) o.rows.push_back(value("Output", "No sound cards found (ALSA)"));
+    if (!a.ok) o.rows.push_back(value("Sound server", "Not running (PipeWire or PulseAudio): outputs can't be switched"));
+    p.groups.push_back(o);
+
+    // Audio Input: the microphones ALSA has (built-in, the mic / headset jack, USB), then the server's others
+    Group i{"Audio Input"};
+    i.subtitle = inputError;
+    if (a.ok) {
+        i.rows.push_back(slider("Input volume", a.inputVolume, [](float v) { S::setInputVolume(v); }, "microphone.fill", "microphone.fill"));
+        i.rows.push_back(toggle("Mute input", a.inputMuted, [](bool v) { S::setInputMuted(v); }));
+    }
+    for (auto& d : a.alsaIn) {
+        S::AlsaInput copy = d;
+        Row r = check(d.name, d.active, [this, copy] {
+            std::string err;
+            if (S::setAlsaInput(copy, &err)) {
+                inputError.clear();
+                settings().setStr("sound.input", copy.pcm);   // the shell reopens it after a restart
+                saveSettings();
+            } else {
+                inputError = err;
+            }
+        });
+        r.detail = !d.plugged ? "Not connected" : !d.detail.empty() ? d.detail : d.sink.empty() ? d.pcm : "";
+        r.enabled = d.plugged && a.ok;
+        r.icon = d.kind == S::AlsaOutput::MicJack ? "headset" : "microphone.fill";
+        r.tile = d.active ? cOrange : cGray;
+        i.rows.push_back(r);
+    }
+    for (auto& d : a.inputs) {   // Bluetooth headsets, network and virtual sources
+        if (d.alsaCard >= 0 || !d.alsaPath.empty()) continue;
+        bool alsaKnown = false;
+        for (auto& x : a.alsaIn) alsaKnown = alsaKnown || x.sink == d.name;
+        if (alsaKnown) continue;
+        std::string n = d.name;
+        Row r = check(d.description, d.isDefault, [this, n] {
+            S::setDefaultInput(n);
+            inputError.clear();
+            settings().setStr("sound.input", "");
+            saveSettings();
+        });
+        r.icon = n.find("bluez") != std::string::npos ? "airpods" : "microphone.fill";
+        r.tile = d.isDefault ? cOrange : cGray;
+        i.rows.push_back(r);
+    }
+    if (a.alsaIn.empty() && i.rows.size() <= 2) i.rows.push_back(value("Input", "No microphones found (ALSA)"));
+    p.groups.push_back(i);
+    if (!a.ok) return p;
+
     Group s{"Sound Effects"};
     s.rows.push_back(gsToggle("Play user interface sound effects", SOUND, "event-sounds"));
     s.rows.push_back(gsToggle("Play feedback when volume is changed", SOUND, "input-feedback-sounds"));
     s.rows.push_back(gsToggle("Allow volume above 100%", SOUND, "allow-volume-above-100-percent"));
     p.groups.push_back(s);
-    Group o{"Output"};
-    o.rows.push_back(slider("Output volume", a.volume, [](float v) { S::setVolume(v); }, "speaker.fill", "speaker.wave.3.fill"));
-    o.rows.push_back(toggle("Mute", a.muted, [](bool v) { S::setMuted(v); }));
-    for (auto& d : a.outputs) {
-        std::string n = d.name;
-        Row r = check(d.description, d.isDefault, [n] { S::setDefaultOutput(n); });
-        r.icon = d.description.find("Headphone") != std::string::npos ? "headphones"
-               : d.description.find("HDMI") != std::string::npos ? "display" : "speaker.wave.3.fill";
-        r.tile = d.isDefault ? cPink : cGray;
-        o.rows.push_back(r);
-    }
-    p.groups.push_back(o);
-    Group i{"Input"};
-    i.rows.push_back(slider("Input volume", a.inputVolume, [](float v) { S::setInputVolume(v); }, "microphone.fill", "microphone.fill"));
-    i.rows.push_back(toggle("Mute input", a.inputMuted, [](bool v) { S::setInputMuted(v); }));
-    for (auto& d : a.inputs) {
-        std::string n = d.name;
-        Row r = check(d.description, d.isDefault, [n] { S::setDefaultInput(n); });
-        r.icon = "microphone.fill";
-        r.tile = d.isDefault ? cOrange : cGray;
-        i.rows.push_back(r);
-    }
-    p.groups.push_back(i);
     return p;
 }
 

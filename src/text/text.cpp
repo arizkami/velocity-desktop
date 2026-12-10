@@ -6,11 +6,14 @@
 #include FT_TRUETYPE_TABLES_H
 #include FT_DRIVER_H
 #include FT_MODULE_H
+#include FT_MULTIPLE_MASTERS_H
 #include <harfbuzz/hb.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
+#include <filesystem>
 
 namespace text {
 
@@ -72,7 +75,10 @@ void TextSystem::loadTrak(FaceInfo& fi) {
     }
 }
 
-bool TextSystem::openFace(FaceInfo& fi, const std::string& path, int idx) {
+bool TextSystem::openFace(FaceInfo& fi, const std::string& path, int idx, int weight, float opsz) {
+    // variable fonts (Inter, Google Sans): the base face, then our own weight / optical size below
+    // (fontconfig's index also carries a named instance in its high bits)
+    idx &= 0xFFFF;
     if (path.empty() || FT_New_Face(lib_, path.c_str(), idx, &fi.face)) {
         fi.face = nullptr;
         return false;
@@ -91,26 +97,72 @@ bool TextSystem::openFace(FaceInfo& fi, const std::string& path, int idx) {
         fi.face = nullptr;
         return false;
     }
+    FT_MM_Var* mm = nullptr;
+    if (FT_HAS_MULTIPLE_MASTERS(fi.face) && !FT_Get_MM_Var(fi.face, &mm)) {
+        std::vector<FT_Fixed> coords(mm->num_axis);
+        std::vector<hb_variation_t> vars;
+        for (FT_UInt a = 0; a < mm->num_axis; a++) {
+            const FT_Var_Axis& ax = mm->axis[a];
+            float v = ax.def / 65536.f;
+            if (ax.tag == FT_MAKE_TAG('w', 'g', 'h', 't') && weight > 0) v = (float)FcWeightToOpenType(weight);
+            if (ax.tag == FT_MAKE_TAG('o', 'p', 's', 'z') && opsz > 0) v = opsz;
+            v = std::clamp(v, ax.minimum / 65536.f, ax.maximum / 65536.f);
+            coords[a] = (FT_Fixed)std::lround(v * 65536.f);
+            vars.push_back({(hb_tag_t)ax.tag, v});
+            if (ax.tag == FT_MAKE_TAG('o', 'p', 's', 'z')) fi.opsz = true;
+        }
+        FT_Set_Var_Design_Coordinates(fi.face, mm->num_axis, coords.data());
+        hb_font_set_variations(fi.hb, vars.data(), (unsigned)vars.size());
+        FT_Done_MM_Var(lib_, mm);
+    }
     loadTrak(fi);
     return true;
 }
 
-// Like CoreText's cascade list: ask fontconfig for the fonts it would use for this character (the
-// user's fonts.conf rules apply: lang=th -> SF Thonburi) and take the first that really has it.
+// Like CoreText's cascade list: SphereOS's own (Google Sans, Noto Sans CJK) first; else ask fontconfig
+// for the fonts it would use for this character (the user's fonts.conf rules apply) and take the first
+// that really has it.
 int TextSystem::fallbackFace(uint32_t cp, int weight) {
     uint64_t key = (uint64_t)cp << 16 | (uint32_t)weight;
     if (auto it = fallbackFor_.find(key); it != fallbackFor_.end()) return it->second;
     int found = -1;
+    // the script's language, so per-language rules (and the right Han variant...) apply
+    const char* lang = cp >= 0x0E00 && cp < 0x0E80 ? "th" : cp >= 0x0E80 && cp < 0x0F00 ? "lo"
+                     : cp >= 0x1780 && cp < 0x1800 ? "km" : cp >= 0x1000 && cp < 0x10A0 ? "my"
+                     : cp >= 0x3040 && cp < 0x3100 ? "ja" : cp >= 0xAC00 && cp < 0xD7B0 ? "ko"
+                     : (cp >= 0x4E00 && cp < 0xA000) || (cp >= 0x3400 && cp < 0x4DC0) || (cp >= 0x3000 && cp < 0x3040)
+                       || (cp >= 0xFF00 && cp < 0xFFF0) ? "zh-cn" : nullptr;
+    // SphereOS's cascade: Google Sans (Thai and most other scripts), then Noto Sans CJK for Han / kana / Hangul
+    const char* cjk = !lang ? nullptr : !strcmp(lang, "ja") ? "Noto Sans CJK JP" : !strcmp(lang, "ko") ? "Noto Sans CJK KR"
+                    : !strcmp(lang, "zh-cn") ? "Noto Sans CJK SC" : nullptr;
+    for (const char* fam : {cjk ? cjk : "Google Sans", "Noto Sans CJK SC"}) {
+        FcPattern* fp = FcPatternCreate();
+        FcPatternAddString(fp, FC_FAMILY, (const FcChar8*)fam);
+        FcPatternAddInteger(fp, FC_WEIGHT, weight);
+        FcDefaultSubstitute(fp);
+        FcResult r2;
+        FcPattern* m = FcFontMatch(nullptr, fp, &r2);
+        FcPatternDestroy(fp);
+        if (!m) continue;
+        FcChar8 *file = nullptr, *got = nullptr;
+        FcCharSet* has = nullptr;
+        int idx = 0;
+        bool ok = FcPatternGetString(m, FC_FAMILY, 0, &got) == FcResultMatch && !strcasecmp((const char*)got, fam) &&
+                  FcPatternGetCharSet(m, FC_CHARSET, 0, &has) == FcResultMatch && FcCharSetHasChar(has, cp) &&
+                  FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch;
+        FcPatternGetInteger(m, FC_INDEX, 0, &idx);
+        if (ok) found = openCached((const char*)file, idx, weight, fam, cp);
+        FcPatternDestroy(m);
+        if (found >= 0) {
+            fallbackFor_[key] = found;
+            return found;
+        }
+    }
     FcPattern* pat = FcNameParse((const FcChar8*)"sans-serif");
     FcPatternAddInteger(pat, FC_WEIGHT, weight);
     FcCharSet* cs = FcCharSetCreate();
     FcCharSetAddChar(cs, cp);
     FcPatternAddCharSet(pat, FC_CHARSET, cs);
-    // the script's language, so per-language rules (and the right Han variant...) apply
-    const char* lang = cp >= 0x0E00 && cp < 0x0E80 ? "th" : cp >= 0x0E80 && cp < 0x0F00 ? "lo"
-                     : cp >= 0x1780 && cp < 0x1800 ? "km" : cp >= 0x1000 && cp < 0x10A0 ? "my"
-                     : cp >= 0x3040 && cp < 0x3100 ? "ja" : cp >= 0xAC00 && cp < 0xD7B0 ? "ko"
-                     : cp >= 0x4E00 && cp < 0xA000 ? "zh-cn" : nullptr;
     if (lang) {
         FcLangSet* ls = FcLangSetCreate();
         FcLangSetAdd(ls, (const FcChar8*)lang);
@@ -125,30 +177,52 @@ int TextSystem::fallbackFace(uint32_t cp, int weight) {
         FcPattern* f = fonts->fonts[i];
         FcCharSet* has = nullptr;
         if (FcPatternGetCharSet(f, FC_CHARSET, 0, &has) != FcResultMatch || !FcCharSetHasChar(has, cp)) continue;
-        FcChar8* file = nullptr;
+        FcChar8 *file = nullptr, *fam = nullptr;
         int idx = 0;
         if (FcPatternGetString(f, FC_FILE, 0, &file) != FcResultMatch) continue;
         FcPatternGetInteger(f, FC_INDEX, 0, &idx);
-        std::string id = std::string((const char*)file) + "#" + std::to_string(idx);
-        if (auto it = faceByFile_.find(id); it != faceByFile_.end()) {
-            found = it->second;
-            break;
-        }
-        if (faces_.size() >= 250) break;   // face ids are 8 bits in the glyph cache
-        FaceInfo fi;
-        if (!openFace(fi, (const char*)file, idx)) continue;
-        faces_.push_back(fi);
-        found = (int)faces_.size() - 1;
-        faceByFile_[id] = found;
-        FcChar8* fam = nullptr;
         FcPatternGetString(f, FC_FAMILY, 0, &fam);
-        fprintf(stderr, "[text] fallback for U+%04X: %s (%s)\n", cp, fam ? (const char*)fam : "?", (const char*)file);
+        found = openCached((const char*)file, idx, weight, fam ? (const char*)fam : "?", cp);
+        if (found == -2) { found = -1; break; }
     }
     if (fonts) FcFontSetDestroy(fonts);
     FcCharSetDestroy(cs);
     FcPatternDestroy(pat);
     fallbackFor_[key] = found;
     return found;
+}
+
+// a fallback face, opened once per file, index and weight (variable fonts get the weight set);
+// -1 if it doesn't open, -2 when no more faces fit
+int TextSystem::openCached(const char* file, int idx, int weight, const char* family, uint32_t cp) {
+    std::string id = std::string(file) + "#" + std::to_string(idx & 0xFFFF) + "@" + std::to_string(weight);
+    if (auto it = faceByFile_.find(id); it != faceByFile_.end()) return it->second;
+    if (faces_.size() >= 250) return -2;   // face ids are 8 bits in the glyph cache
+    FaceInfo fi;
+    if (!openFace(fi, file, idx, weight, 0)) return -1;
+    faces_.push_back(fi);
+    int n = (int)faces_.size() - 1;
+    faceByFile_[id] = n;
+    fprintf(stderr, "[text] fallback for U+%04X: %s (%s)\n", cp, family, file);
+    return n;
+}
+
+// SphereOS's own fonts (Inter, Google Sans: scripts/get-fonts.sh) for this process:
+// $SPHERE_FONTS, ./data/fonts, <exe>/../data/fonts or <exe>/../share/sphereos/fonts
+static void addAppFonts() {
+    std::error_code ec;
+    std::vector<std::filesystem::path> cands;
+    if (const char* e = getenv("SPHERE_FONTS"); e && *e) cands.push_back(e);
+    auto exeDir = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+    cands.push_back("data/fonts");
+    cands.push_back(exeDir / ".." / "data" / "fonts");
+    cands.push_back(exeDir / ".." / "share" / "sphereos" / "fonts");
+    for (auto& c : cands)
+        if (std::filesystem::is_directory(c, ec)) {
+            std::string d = std::filesystem::absolute(c, ec).lexically_normal().string();
+            if (FcConfigAppFontAddDir(nullptr, (const FcChar8*)d.c_str())) fprintf(stderr, "[text] fonts: %s\n", d.c_str());
+            return;
+        }
 }
 
 bool TextSystem::init(float scale) {
@@ -159,10 +233,13 @@ bool TextSystem::init(float scale) {
     FT_Property_Set(lib_, "cff", "no-stem-darkening", &noDarken);
     FT_Property_Set(lib_, "autofitter", "no-stem-darkening", &noDarken);
     FcInit();
-    const char* ui = "SF Pro Text,Inter,Cantarell,Ubuntu,Noto Sans,DejaVu Sans,sans-serif";
-    const char* display = "SF Pro Display,Inter Display,Inter,Cantarell,Ubuntu,Noto Sans,sans-serif";
+    addAppFonts();
+    // SphereOS: Inter (variable: weight and optical size), then per character Google Sans (Thai...) and
+    // Noto Sans CJK (fallbackFace)
+    const char* ui = "Inter Variable,Inter,SF Pro Text,Cantarell,Ubuntu,Noto Sans,DejaVu Sans,sans-serif";
+    const char* display = "Inter Display,Inter Variable,Inter,SF Pro Display,Cantarell,Ubuntu,Noto Sans,sans-serif";
     const char* mono = "SF Mono,JetBrains Mono,Fira Code,Ubuntu Mono,DejaVu Sans Mono,monospace";
-    const char* fallback = "Noto Sans,DejaVu Sans,Noto Sans Symbols,Noto Sans Thai,sans-serif";
+    const char* fallback = "Google Sans,Noto Sans,DejaVu Sans,Noto Sans Symbols,Noto Sans Thai,sans-serif";
     struct { const char* fam; int weight; } spec[kSlots] = {
         {ui, FC_WEIGHT_REGULAR}, {ui, FC_WEIGHT_MEDIUM}, {ui, FC_WEIGHT_DEMIBOLD},
         {ui, FC_WEIGHT_BOLD}, {display, FC_WEIGHT_DEMIBOLD}, {mono, FC_WEIGHT_REGULAR},
@@ -172,7 +249,8 @@ bool TextSystem::init(float scale) {
     for (int i = 0; i < kSlots; i++) {
         int idx = 0;
         std::string path = findFont(spec[i].fam, spec[i].weight, idx);
-        if (!openFace(faces_[i], path, idx)) {
+        // Inter's optical sizes: opsz 14 (text) and 32 (the Display slots, from 20 pt)
+        if (!openFace(faces_[i], path, idx, spec[i].weight, i >= kDisplay0 || i == Display ? 32.f : 14.f)) {
             fprintf(stderr, "[text] failed to load font for slot %d (%s)\n", i, path.c_str());
             if (i == 0) return false;
             faces_[i] = FaceInfo{};
@@ -183,8 +261,9 @@ bool TextSystem::init(float scale) {
     // the Display cut is only used when it really is a separate optical size
     for (int w = 0; w < 4; w++) {
         FaceInfo& d = faces_[kDisplay0 + w];
-        if (d.face && (d.path == faces_[w].path || !d.face->family_name ||
-                       !strstr(d.face->family_name, "Display"))) {
+        bool own = d.path != faces_[w].path && d.face && d.face->family_name && strstr(d.face->family_name, "Display");
+        bool opsz = d.path == faces_[w].path && d.opsz;   // one variable file with an optical-size axis
+        if (d.face && !own && !opsz) {
             FT_Done_Face(d.face);
             hb_font_destroy(d.hb);
             d = FaceInfo{};
