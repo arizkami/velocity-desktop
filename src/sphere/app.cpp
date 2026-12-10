@@ -103,6 +103,25 @@ float App::now() const {
 
 // SPHERE_TEST_FOCUS=1: act as the focused window (headless compositors
 // without a keyboard never activate anything)
+// The window's blur region: its rounded rectangle as whole-pixel rows (a plain rect would let the
+// blurred backdrop show as square corners outside the rounded ones).
+static std::vector<Rect> roundedRegion(const Rect& r, float radius) {
+    std::vector<Rect> out;
+    float rad = std::min(radius, std::min(r.w, r.h) / 2);
+    int rows = (int)std::ceil(rad);
+    auto inset = [&](float d) {   // how far the curve is in from the side, d px from the top / bottom
+        float k = rad - d;
+        return d >= rad ? 0.f : rad - std::sqrt(std::max(0.f, rad * rad - k * k));
+    };
+    for (int i = 0; i < rows; i++) {
+        float dx = std::ceil(inset(i + 0.5f));
+        out.push_back({r.x + dx, r.y + i, r.w - 2 * dx, 1});
+        out.push_back({r.x + dx, r.y + r.h - i - 1, r.w - 2 * dx, 1});
+    }
+    out.push_back({r.x, r.y + rows, r.w, r.h - 2 * rows});
+    return out;
+}
+
 static bool testFocus() {
     static const bool v = getenv("SPHERE_TEST_FOCUS") != nullptr;
     return v;
@@ -133,6 +152,10 @@ void App::openApp(const std::string& id, const std::string& arg) {
     if (!arg.empty()) args.push_back(arg);
     dpy_.activationToken(surf_, "org.sphere." + id, [id, args](std::string token) { launch(id, args, token); });
 }
+
+void App::withToken(std::function<void(std::string)> done) { dpy_.activationToken(surf_, "", std::move(done)); }
+void App::watchFd(int fd, std::function<void()> cb) { dpy_.watch(fd, std::move(cb)); }
+void App::unwatchFd(int fd) { dpy_.unwatch(fd); }
 
 void App::saveSettings() {
     settings_.save();
@@ -181,8 +204,8 @@ int App::run(int argc, char** argv) {
     cfg.appId = std::string("org.sphere.") + desc_.id;
     cfg.width = initW_;
     cfg.height = initH_;
-    cfg.minW = 420;
-    cfg.minH = 260;
+    cfg.minW = minW_;
+    cfg.minH = minH_;
     // room for the shadow: blur 50 px, 22 px down
     cfg.marginL = cfg.marginR = 50;
     cfg.marginT = 30;
@@ -202,8 +225,9 @@ int App::run(int argc, char** argv) {
         return 1;
     }
     icons_.setDir(noIcons ? "" : iconDir.empty() ? Icons::findDefault() : iconDir);
+    setDark(wantDark());
     seeThrough_ = dpy_.canBlur();
-    if (seeThrough_) surf_->setBlurRegion({surf_->content()});
+    if (seeThrough_) surf_->setBlurRegion(roundedRegion(surf_->content(), kWinR));
     fprintf(stderr, "[%s] %dx%d @%dx, compositor blur: %s\n", desc_.id, (int)surf_->content().w,
             (int)surf_->content().h, sc, seeThrough_ ? "yes" : "no");
 
@@ -217,7 +241,10 @@ int App::run(int argc, char** argv) {
         int s = surf_->scale();
         if (s != (int)r_.scale()) ts_.setScale((float)s);
         r_.resize(w * s, h * s, (float)s);
-        if (seeThrough_) surf_->setBlurRegion({surf_->content()});
+        if (seeThrough_) {
+            bool square = surf_->maximized() || surf_->fullscreen();
+            surf_->setBlurRegion(square ? std::vector<Rect>{surf_->content()} : roundedRegion(surf_->content(), kWinR));
+        }
         redraw();
     };
     surf_->onInput = [this](const platform::InputEvent& e) { input(e); };
@@ -228,6 +255,16 @@ int App::run(int argc, char** argv) {
     if (!script.empty()) loadScript(script);
     started(args);
     dpy_.run([this] {
+        // light / dark: dconf reads see a new value without a main loop
+        if (now() - lastAppearance_ > 1) {
+            lastAppearance_ = now();
+            bool d = wantDark();
+            if (d != isDark()) {
+                setDark(d);
+                settingsChanged();
+                redraw();
+            }
+        }
         tick();
         if (!shell_.connected() && now() - lastConnectTry_ > 3) connectShell();
     });
@@ -320,7 +357,7 @@ void App::trafficLights(ui::Node& root, bool focused) {
     const char* parts[3] = {"close", "min", "zoom"};
     for (int i = 0; i < 3; i++) {
         ui::Node& b = layout_.box().absolute(cx + i * pitch - d / 2, cy - d / 2).size(d, d).hit(parts[i]);
-        b.onPaint([this, i, focused, groupHot](const Rect& f) { r_.trafficLight(f, focused || groupHot ? i : 4, groupHot); });
+        b.onPaint([this, i, focused, groupHot](const Rect& f) { r_.trafficLight(f, focused || groupHot ? i : isDark() ? 4 : 3, groupHot); });
         root.add(b);
     }
 }
@@ -453,6 +490,8 @@ void App::input(const platform::InputEvent& e) {
             buttonDown_ = false;
             break;
         }
+        clickShift_ = e.shift;
+        clickCmd_ = e.ctrl || e.super;
         if (e.button != BTN_LEFT) {
             if (e.button == BTN_RIGHT) click("rclick:" + hitAt(e.x, e.y), false);
             break;

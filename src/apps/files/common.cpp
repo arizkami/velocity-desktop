@@ -1,0 +1,250 @@
+#include "common.h"
+#include "ops.h"
+#include "sphere/appindex.h"
+#include "sphere/sysinfo.h"
+
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+#include <cmath>
+#include <ctime>
+#include <sys/stat.h>
+
+namespace finder {
+
+using namespace sphere;
+
+FileEntry entryFor(const std::string& path) {
+    FileEntry e;
+    e.path = path;
+    e.name = files::baseName(path);
+    struct stat st;
+    if (stat(path.c_str(), &st) == 0) {
+        e.dir = S_ISDIR(st.st_mode);
+        e.size = e.dir ? 0 : (uintmax_t)st.st_size;
+        e.mtime = st.st_mtime;
+    }
+    e.type = files::contentType(path, e.dir);
+    return e;
+}
+
+std::string dateOf(long long t) {
+    if (t <= 0) return "--";
+    time_t tt = (time_t)t, nowt = time(nullptr);
+    tm a{}, b{};
+    localtime_r(&tt, &a);
+    localtime_r(&nowt, &b);
+    char buf[64], hm[16];
+    strftime(hm, sizeof hm, "%H:%M", &a);
+    long days = (long)(b.tm_year - a.tm_year) * 366 + (b.tm_yday - a.tm_yday);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(buf, sizeof buf, "Today at %s", hm);
+    else if (days == 1) snprintf(buf, sizeof buf, "Yesterday at %s", hm);
+    else strftime(buf, sizeof buf, "%b %-d, %Y at %H:%M", &a);
+    return buf;
+}
+
+std::string longDate(long long t) {
+    if (t <= 0) return "--";
+    time_t tt = (time_t)t;
+    tm a{};
+    localtime_r(&tt, &a);
+    char buf[96];
+    strftime(buf, sizeof buf, "%A, %B %-d, %Y at %H:%M", &a);
+    return buf;
+}
+
+std::string humanBytes(uintmax_t b) {
+    char buf[32];
+    double v = (double)b;
+    const char* units[] = {"bytes", "KB", "MB", "GB", "TB"};
+    int u = 0;
+    while (v >= 1000 && u < 4) { v /= 1000; u++; }
+    snprintf(buf, sizeof buf, u == 0 ? "%.0f %s" : "%.1f %s", v, units[u]);
+    return buf;
+}
+
+std::string lower(std::string s) {
+    for (auto& c : s) c = (char)tolower((unsigned char)c);
+    return s;
+}
+
+std::string utf8(uint32_t c) {
+    std::string s;
+    if (c < 0x80) s += (char)c;
+    else if (c < 0x800) { s += (char)(0xC0 | (c >> 6)); s += (char)(0x80 | (c & 0x3F)); }
+    else if (c < 0x10000) { s += (char)(0xE0 | (c >> 12)); s += (char)(0x80 | ((c >> 6) & 0x3F)); s += (char)(0x80 | (c & 0x3F)); }
+    else { s += (char)(0xF0 | (c >> 18)); s += (char)(0x80 | ((c >> 12) & 0x3F)); s += (char)(0x80 | ((c >> 6) & 0x3F)); s += (char)(0x80 | (c & 0x3F)); }
+    return s;
+}
+
+std::string tilde(const std::string& p) {
+    static const std::string home = sysinfo::homeDir();
+    return p.rfind(home, 0) == 0 ? "~" + p.substr(home.size()) : p;
+}
+
+bool isText(const FileEntry& e) {
+    if (e.dir || e.app >= 0 || e.size > 4 * 1024 * 1024) return false;
+    const std::string& t = e.type;
+    if (t.rfind("text/", 0) == 0) return true;
+    for (const char* k : {"application/json", "application/xml", "application/javascript", "application/x-shellscript",
+                          "application/x-desktop", "application/toml", "application/x-yaml", "application/sql",
+                          "application/x-perl", "application/x-ruby", "application/x-php", "application/x-python"})
+        if (t == k) return true;
+    return false;
+}
+
+// ---------------------------------------------------------------- TextEdit
+void TextEdit::set(const std::string& t, size_t selFrom, size_t selTo) {
+    text = t;
+    anchor = std::min(selFrom, t.size());
+    caret = std::min(selTo, t.size());
+}
+
+size_t TextEdit::prev(size_t i) const {
+    if (i == 0) return 0;
+    do i--; while (i > 0 && ((unsigned char)text[i] & 0xC0) == 0x80);
+    return i;
+}
+
+size_t TextEdit::next(size_t i) const {
+    if (i >= text.size()) return text.size();
+    do i++; while (i < text.size() && ((unsigned char)text[i] & 0xC0) == 0x80);
+    return i;
+}
+
+void TextEdit::replace(const std::string& s) {
+    size_t x = a();
+    text.replace(x, b() - x, s);
+    caret = anchor = x + s.size();
+}
+
+bool TextEdit::key(const platform::InputEvent& e) {
+    bool cmd = e.ctrl || e.super;
+    auto moveTo = [&](size_t i) {
+        caret = i;
+        if (!e.shift) anchor = i;
+    };
+    switch (e.keysym) {
+    case XKB_KEY_BackSpace:
+        if (caret == anchor) anchor = cmd ? 0 : prev(caret);
+        replace("");
+        return true;
+    case XKB_KEY_Delete:
+        if (caret == anchor) anchor = cmd ? text.size() : next(caret);
+        replace("");
+        return true;
+    case XKB_KEY_Left:
+        if (cmd) moveTo(0);
+        else if (caret != anchor && !e.shift) caret = anchor = a();
+        else moveTo(prev(caret));
+        return true;
+    case XKB_KEY_Right:
+        if (cmd) moveTo(text.size());
+        else if (caret != anchor && !e.shift) caret = anchor = b();
+        else moveTo(next(caret));
+        return true;
+    case XKB_KEY_Home: moveTo(0); return true;
+    case XKB_KEY_End: moveTo(text.size()); return true;
+    case XKB_KEY_a: case XKB_KEY_A:
+        if (cmd) {
+            anchor = 0;
+            caret = text.size();
+            return true;
+        }
+        break;
+    }
+    if (e.utf32 >= 0x20 && e.utf32 != 0x7F && !cmd) {
+        replace(utf8(e.utf32));
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- FinderApp
+FinderApp::FinderApp(int w, int h) : App(*findApp("files"), w, h) {}
+
+void FinderApp::drawIcon(const FileEntry& e, const Rect& f, bool big, bool thumbs) {
+    auto& R = r();
+    float sc = R.scale();
+    auto contain = [&](const gfx::Texture& t, const Rect& box) {
+        float k = std::min(box.w / t.w, box.h / t.h);
+        return Rect{box.cx() - t.w * k / 2, box.cy() - t.h * k / 2, t.w * k, t.h * k};
+    };
+    if (e.app >= 0) {
+        const auto& all = apps::all();
+        if (e.app < (int)all.size()) {
+            const auto& a = all[e.app];
+            if (!a.themeFile.empty())
+                if (gfx::Texture t = themeIcon(a.themeFile)) {
+                    R.image(f.inset(-f.w * 0.06f), t.id, 0);
+                    return;
+                }
+            if (!a.iconPath.empty()) {
+                int px = (int)std::ceil(f.w * sc);
+                if (gfx::Texture t = R.loadImage(a.iconPath, px, px, true)) {
+                    R.image(contain(t, f.inset(f.w * 0.06f)), t.id, 0);
+                    return;
+                }
+            }
+        }
+        symbol(f.inset(f.w * 0.15f), "app", Color::white(0.7f), 115);
+        return;
+    }
+    if (e.dir) {
+        static const std::string home = sysinfo::homeDir();
+        std::string file = "folder default";
+        if (e.path == home) file = "folder home";
+        else if (files::parentOf(e.path) == home) {
+            static const std::pair<const char*, const char*> special[] = {
+                {"Desktop", "folder desktop"}, {"Documents", "folder docs"}, {"Downloads", "folder downloads"},
+                {"Music", "folder music"}, {"Pictures", "folder pictures"}, {"Videos", "folder videos"}, {"Games", "folder games"}};
+            for (auto& [n, fl] : special)
+                if (e.name == n) file = fl;
+        }
+        if (gfx::Texture t = themeIcon(file)) R.image(big ? f : f.inset(-1.5f), t.id, 0);
+        else symbol(f.inset(big ? f.w * 0.1f : 0), "folder.fill", Color::rgb(100, 178, 255), 105);
+        return;
+    }
+    // pictures show themselves
+    if (thumbs && e.type.rfind("image/", 0) == 0 && e.type != "image/svg+xml") {
+        int px = big ? (f.w * sc > 200 ? 512 : 256) : 64;
+        if (gfx::Texture t = R.loadImageAsync(e.path, px, px, true)) {
+            Rect box = contain(t, big ? f.inset(f.w * 0.06f) : f);
+            if (big) R.shadow(box.offset(0, 1), 2, 4, Color::black(0.35f));
+            R.image(box, t.id, big ? 2 : 1);
+            if (big) R.rectBorder(box, 2, Color::black(0), 1.f, Color::white(0.25f));
+            return;
+        }
+    }
+    std::string icon = files::iconFile(e.type);
+    if (!icon.empty()) {
+        int px = (int)std::ceil(f.w * sc);
+        if (gfx::Texture t = R.loadImage(icon, px, px, true)) {
+            R.image(contain(t, f), t.id, 0);
+            return;
+        }
+    }
+    symbol(f.inset(big ? f.w * 0.18f : 1), "text.document", fg(0.8f), 106);
+}
+
+void FinderApp::drawField(const TextEdit& t, const Rect& f, float size, int align, float t0, bool active) {
+    auto& R = r();
+    using text::Regular;
+    R.rect(f, 5, kField);
+    R.rectBorder(f, 5, Color::black(0), active ? 2.f : 1.f, active ? kAccent : fg(0.14f));
+    float tw = ts().measure(Regular, size, t.text);
+    float x = align == 1 ? f.cx() - tw / 2 : f.x + 6;
+    R.pushClip(f.inset(2));
+    if (active) {
+        float x0 = x + ts().measure(Regular, size, t.text.substr(0, t.a()));
+        float x1 = x + ts().measure(Regular, size, t.text.substr(0, t.b()));
+        if (x1 > x0) R.rect({x0, f.y + 3, x1 - x0, f.h - 6}, 2, Color{kAccent.r, kAccent.g, kAccent.b, 0.55f});
+    }
+    ts().drawIn(R, Regular, size, {x, f.y, tw + 4, f.h}, t.text, kInk, 0);
+    if (active) {
+        float xc = x + ts().measure(Regular, size, t.text.substr(0, t.caret));
+        if (std::fmod(now() - t0, 1.f) < 0.55f) R.rect({xc, f.y + 3, 1.5f, f.h - 6}, 0, kInk);
+    }
+    R.popClip();
+}
+
+} // namespace finder

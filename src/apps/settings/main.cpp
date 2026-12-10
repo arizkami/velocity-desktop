@@ -18,7 +18,10 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <fstream>
 #include <functional>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <map>
 #include <tuple>
 
@@ -218,10 +221,12 @@ int paneIndex(const std::string& key) {
     return -1;
 }
 
-const std::vector<std::string>& wallpapers() {
-    static const std::vector<std::string> w = S::wallpaperChoices();
+// rescanned each time the Wallpaper pane opens, so pictures saved meanwhile show up
+std::vector<std::string>& wallpapers() {
+    static std::vector<std::string> w = S::wallpaperChoices();
     return w;
 }
+void rescanWallpapers() { wallpapers() = S::wallpaperChoices(); }
 
 // =============================================================== the app
 class SystemSettings : public App {
@@ -286,6 +291,8 @@ private:
         sheet_ = Sheet{true, password, true, sel, std::move(title), std::move(msg), std::move(prefill), std::move(ok), std::move(done)};
         redraw();
     }
+    std::string pickResult_;   // zenity fallback: the file its answer lands in
+    std::function<void(std::vector<std::string>)> pickTake_;
     void alert(std::string title, std::string msg) {
         sheet_ = Sheet{true, false, false, false, std::move(title), std::move(msg), "", "OK", nullptr};
         redraw();
@@ -318,6 +325,8 @@ private:
     Page displays();
     void changeDisplay(const S::DisplayChange& c);
     Page wallpaper();
+    void chooseWallpaper();
+    void useWallpaper(const std::string& path);
     Page notifications();
     Page sound();
     Page focus();
@@ -380,6 +389,7 @@ void SystemSettings::openPane(int i) {
     refreshArea();
     std::string k = panes()[pane_].key;
     if (k == "wifi") { S::wifiScan(); lastScan_ = now(); }
+    if (k == "wallpaper") rescanWallpapers();
     if (k == "bluetooth" && S::bluetooth().powered) S::setBluetoothDiscovering(true);
     setTitle(panes()[pane_].name);
     redraw();
@@ -784,7 +794,7 @@ Page SystemSettings::storage() {
             n.add(L.label(txt, Semibold, 13, kInk));
             ui::Node& b = L.box().h(16);
             b.onPaint([&R, frac](const Rect& f) {
-                R.rect(f, 5, Color::white(0.10f));
+                R.rect(f, 5, fg(0.10f));
                 R.pushClip({f.x, f.y, std::max(10.f, f.w * frac), f.h});
                 R.rectGradient(f, 5, frac > 0.9f ? cRed : Color::rgb(80, 160, 255), frac > 0.9f ? cRed : cBlue);
                 R.popClip();
@@ -989,7 +999,7 @@ Page SystemSettings::appearance() {
                     if (k == 2) R.popClip();
                 }
                 if (sel) R.rectBorder(f.inset(-3), 10, Color::black(0), 2.5f, kAccent);
-                else R.rectBorder(f, 7, Color::black(0), 0.5f, Color::white(0.15f));
+                else R.rectBorder(f, 7, Color::black(0), 0.5f, fg(0.15f));
             });
             opt.add(th);
             opt.add(L.label(names[k], sel ? Semibold : Regular, 11.5f, sel ? kInk : kInk2));
@@ -1254,6 +1264,11 @@ Page SystemSettings::wallpaper() {
     std::string own = settings().str("wallpaper");
     bool procedural = own == "procedural";
     std::string shown = procedural ? "" : !own.empty() ? own : desktop;
+    {   // a picture chosen from anywhere is offered first
+        auto& ws = wallpapers();
+        if (!shown.empty() && S::isPicture(shown) && std::find(ws.begin(), ws.end(), shown) == ws.end())
+            ws.insert(ws.begin(), shown);
+    }
     Group g;
     Row hero;
     hero.kind = Kind::Custom;
@@ -1264,13 +1279,13 @@ Page SystemSettings::wallpaper() {
         n.row().align(YGAlignCenter).pad(12, 12).gap(14);
         ui::Node& th = L.box().size(136, 86);
         th.onPaint([&R, shown](const Rect& f) {
-            gfx::Texture t = shown.empty() ? gfx::Texture{} : R.loadImage(shown, 272, 172);
+            gfx::Texture t = shown.empty() ? gfx::Texture{} : R.loadImageAsync(shown, 272, 172);
             if (t.id) R.image(f, t.id, 8);
             else {
                 R.rectGradient(f, 8, Color::rgb(255, 160, 90), Color::rgb(120, 40, 90));
                 R.icon(f.inset(26), 100, Color::white(0.9f));
             }
-            R.rectBorder(f, 8, Color::black(0), 0.5f, Color::white(0.15f));
+            R.rectBorder(f, 8, Color::black(0), 0.5f, fg(0.15f));
         });
         n.add(th);
         ui::Node& col = L.box().column().grow().shrink(1).gap(4);
@@ -1283,6 +1298,7 @@ Page SystemSettings::wallpaper() {
     g.rows.push_back(gsEnum("Fit", BG, "picture-options",
                             {{"zoom", "Fill Screen"}, {"scaled", "Fit to Screen"}, {"stretched", "Stretch to Fill Screen"},
                              {"centered", "Center"}, {"wallpaper", "Tile"}, {"spanned", "Span Displays"}}));
+    g.rows.push_back(button("Use a picture of your own", "Choose…", [this] { chooseWallpaper(); }));
     if (!own.empty())
         g.rows.push_back(button("SphereOS shows its own wallpaper", "Use Desktop Wallpaper", [this] {
             settings().setStr("wallpaper", "");
@@ -1312,12 +1328,12 @@ Page SystemSettings::wallpaper() {
                     R.rectGradient(f, 7, Color::rgb(255, 160, 90), Color::rgb(120, 40, 90));
                     R.icon(f.inset(18, 14), 100, Color::white(0.9f));
                 } else {
-                    gfx::Texture t = R.loadImage(path, 216, 132);
+                    gfx::Texture t = R.loadImageAsync(path, 216, 132);
                     if (t.id) R.image(f, t.id, 7);
                     else R.rect(f, 7, Color::rgb(60, 60, 64));
                 }
                 if (on) R.rectBorder(f.inset(-3), 9, Color::black(0), 2.5f, kAccent);
-                else if (hot) R.rectBorder(f.inset(-2), 8, Color::black(0), 1.5f, Color::white(0.35f));
+                else if (hot) R.rectBorder(f.inset(-2), 8, Color::black(0), 1.5f, fg(0.35f));
             });
             nd.add(th);
         }
@@ -1325,6 +1341,46 @@ Page SystemSettings::wallpaper() {
     pics.rows.push_back(grid);
     p.groups.push_back(pics);
     return p;
+}
+
+void SystemSettings::useWallpaper(const std::string& path) {
+    // the desktop setting (GNOME's, which the shell follows); SphereOS's own override is cleared so it shows
+    S::setWallpaper(path);
+    settings().setStr("wallpaper", "");
+    saveSettings();
+    auto& ws = wallpapers();
+    if (std::find(ws.begin(), ws.end(), path) == ws.end()) ws.insert(ws.begin(), path);
+    refreshArea();
+    redraw();
+}
+
+void SystemSettings::chooseWallpaper() {
+    std::string pics = sysinfo::homeDir() + "/Pictures";
+    auto take = [this](std::vector<std::string> paths) {
+        if (paths.empty()) return;   // cancelled
+        if (!S::isPicture(paths[0])) {
+            alert("This file isn't a picture", "Choose a JPEG, PNG, WebP, HEIC or similar image.");
+            return;
+        }
+        useWallpaper(paths[0]);
+    };
+    if (S::pickFiles("Choose a Wallpaper", {"image/*"}, pics, false, take)) return;
+    // no desktop portal: zenity, without blocking the window
+    if (system("command -v zenity >/dev/null 2>&1") == 0) {
+        std::string out = "/tmp/sphere-settings-pick-" + std::to_string(getpid());
+        std::string cmd = "zenity --file-selection --title='Choose a Wallpaper' --file-filter='Pictures | *.jpg *.jpeg *.png "
+                          "*.webp *.bmp *.gif *.tif *.tiff *.avif *.heic *.JPG *.JPEG *.PNG' --filename='" + pics + "/' > '" +
+                          out + ".part' 2>/dev/null; mv '" + out + ".part' '" + out + "'";
+        if (pid_t pid = fork(); pid == 0) {   // double fork: no zombie left behind
+            setsid();
+            if (fork() == 0) execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
+            _exit(0);
+        } else if (pid > 0) waitpid(pid, nullptr, 0);
+        pickResult_ = out;
+        pickTake_ = take;
+        return;
+    }
+    alert("No file chooser", "Install xdg-desktop-portal-gtk (or zenity), or put pictures in ~/Pictures/Wallpapers.");
 }
 
 // -------------------------------------------------------- Notifications
@@ -1631,8 +1687,7 @@ void SystemSettings::click(const std::string& part, bool) {
     } else if (part.rfind("wall:", 0) == 0) {
         size_t i = std::stoul(part.substr(5));
         if (i < wallpapers().size()) {
-            S::setWallpaper(wallpapers()[i]);
-            settings().setStr("wallpaper", "");
+            useWallpaper(wallpapers()[i]);
         } else {
             settings().setStr("wallpaper", "procedural");
         }
@@ -1694,6 +1749,16 @@ bool SystemSettings::key(const platform::InputEvent& e) {
 
 void SystemSettings::tick() {
     S::pump();
+    if (r().takeDecoded()) redraw();   // wallpaper thumbnails
+    if (!pickResult_.empty() && access(pickResult_.c_str(), F_OK) == 0) {
+        std::ifstream f(pickResult_);
+        std::string line;
+        std::getline(f, line);
+        unlink(pickResult_.c_str());
+        pickResult_.clear();
+        auto take = std::move(pickTake_);
+        if (take) take(line.empty() ? std::vector<std::string>{} : std::vector<std::string>{line});
+    }
     float t = now();
     if (sheet_.open && sheet_.field) {   // caret blink
         bool phase = std::fmod(t, 1.f) < 0.55f;
@@ -1715,7 +1780,7 @@ void SystemSettings::tick() {
 void SystemSettings::tile(const Rect& f, float rad, Color c, const std::string& sym, float margin) {
     auto& R = r();
     R.rectGradient(f, rad, lighter(c), c);
-    R.rectBorder(f, rad, Color::black(0), 0.5f, Color::white(0.12f));
+    R.rectBorder(f, rad, Color::black(0), 0.5f, fg(0.12f));
     symbol(f.inset(f.w * margin), sym, Color::white(), 0);
 }
 
@@ -1724,7 +1789,7 @@ void SystemSettings::tahoeSwitch(const Rect& f, bool on, bool enabled) {
     auto& R = r();
     const float TW = 36, TH = 16;
     Rect t{f.right() - TW, f.cy() - TH / 2, TW, TH};
-    Color c = on ? kAccent : Color::white(0.18f);
+    Color c = on ? kAccent : fg(0.18f);
     if (!enabled) c.a *= 0.5f;
     R.rect(t, TH / 2, c);
     float kw = 20, kx = t.x + 2 + (on ? TW - 4 - kw : 0);
@@ -1745,7 +1810,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
     float sepX = hasIcon ? 12 + 26 + 10 : 12;
     row.onPaint([&R, last, hot, sepX](const Rect& f) {
         if (hot) R.rect(f.inset(5, 3), 7, kHover);
-        if (!last) R.rect({f.x + sepX, f.bottom() - 0.5f, f.w - sepX - 12, 0.5f}, 0, Color::white(0.08f));
+        if (!last) R.rect({f.x + sepX, f.bottom() - 0.5f, f.w - sepX - 12, 0.5f}, 0, fg(0.08f));
     });
     if (!hid.empty()) row.hit(hid);
     if (rw.kind == Kind::Custom) {
@@ -1769,7 +1834,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         row.add(ic);
     }
     ui::Node& col = L.box().column().grow().shrink(1).gap(2);
-    Color ink = kInk.alpha(alpha), ink2 = Color::white(0.5f * alpha);
+    Color ink = kInk.alpha(alpha), ink2 = fg(0.5f * alpha);
     col.add(L.label(rw.label, Regular, 13, ink));
     if (!rw.detail.empty()) col.add(L.label(rw.detail, Regular, 11, ink2));
     if (rw.kind == Kind::Slider) col.w(150).grow(0);
@@ -1777,7 +1842,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
 
     for (auto& t : rw.trail) {
         ui::Node& s = L.box().size(15, 13);
-        s.onPaint([this, t](const Rect& f) { symbol(f, t, Color::white(0.6f), 0); });
+        s.onPaint([this, t](const Rect& f) { symbol(f, t, fg(0.6f), 0); });
         row.add(s);
     }
     switch (rw.kind) {
@@ -1799,8 +1864,8 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         float a = alpha;
         b.onPaint([this, &R, id, hotb, a](const Rect& f) {
             controlRects_[id] = f;
-            R.rect(f, 6, Color::white(hotb ? 0.16f : 0.10f));
-            symbol({f.right() - 17, f.cy() - 6, 8, 12}, "chevron.up.chevron.down", Color::white(0.75f * a), 0);
+            R.rect(f, 6, fg(hotb ? 0.16f : 0.10f));
+            symbol({f.right() - 17, f.cy() - 6, 8, 12}, "chevron.up.chevron.down", fg(0.75f * a), 0);
         });
         b.add(L.label(cur, Regular, 13, ink));
         row.add(b);
@@ -1810,7 +1875,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         if (!rw.symL.empty()) {
             ui::Node& il = L.box().size(14, 14);
             std::string s = rw.symL;
-            il.onPaint([this, s, alpha](const Rect& f) { symbol(f.inset(1), s, Color::white(0.55f * alpha), 0); });
+            il.onPaint([this, s, alpha](const Rect& f) { symbol(f.inset(1), s, fg(0.55f * alpha), 0); });
             row.add(il);
         }
         ui::Node& tr = L.box().h(22).grow().hit(rw.enabled ? "sld:" + id : "");
@@ -1818,7 +1883,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         tr.onPaint([this, &R, id, v, alpha](const Rect& f) {
             sliderRects_[id] = f;
             Rect t{f.x, f.cy() - 2.5f, f.w, 5};
-            R.rect(t, 2.5f, Color::white(0.15f));
+            R.rect(t, 2.5f, fg(0.15f));
             Rect knob{f.x + (f.w - 22) * v, f.cy() - 8, 22, 16};
             R.rect({t.x, t.y, knob.cx() - t.x, t.h}, 2.5f, kAccent.alpha(alpha));
             R.shadow(knob.offset(0, 1), 8, 4, Color::black(0.35f));
@@ -1828,7 +1893,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         if (!rw.symR.empty()) {
             ui::Node& ir = L.box().size(16, 16);
             std::string s = rw.symR;
-            ir.onPaint([this, s, alpha](const Rect& f) { symbol(f, s, Color::white(0.55f * alpha), 0); });
+            ir.onPaint([this, s, alpha](const Rect& f) { symbol(f, s, fg(0.55f * alpha), 0); });
             row.add(ir);
         }
         break;
@@ -1836,7 +1901,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
     case Kind::Link: {
         if (!rw.value.empty()) row.add(L.label(rw.value, Regular, 13, ink2, 2).shrink(1).maxW(width * 0.5f));
         ui::Node& ch = L.box().size(7, 12);
-        ch.onPaint([this](const Rect& f) { symbol(f, "chevron.right", Color::white(0.35f), 0); });
+        ch.onPaint([this](const Rect& f) { symbol(f, "chevron.right", fg(0.35f), 0); });
         row.add(ch);
         break;
     }
@@ -1846,8 +1911,8 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
         if (rw.enabled) b.hit("act:" + id);
         bool hotb = hover() == "act:" + id;
         b.onPaint([&R, hotb](const Rect& f) {
-            R.rect(f, 6, Color::white(hotb ? 0.18f : 0.11f));
-            R.rectBorder(f, 6, Color::black(0), 0.5f, Color::white(0.08f));
+            R.rect(f, 6, fg(hotb ? 0.18f : 0.11f));
+            R.rectBorder(f, 6, Color::black(0), 0.5f, fg(0.08f));
         });
         b.add(L.label(rw.button, Regular, 13, rw.danger ? cRed : ink));
         row.add(b);
@@ -1871,7 +1936,7 @@ void SystemSettings::build(ui::Node& root, bool focused) {
     auto& R = r();
     const Rect W = window();
     const float toolbarH = 52, sideW = 239;
-    root.row().onPaint([&R](const Rect& f) { R.rect(f, kWinR, kContent); });
+    root.row().onPaint([&R](const Rect& f) { R.rect(f, kWinR, kGrouped); });
     root.add(L.box().absolute(0, 0).size(W.w, toolbarH).hit("title"));
     const auto& P = panes();
 
@@ -1884,11 +1949,14 @@ void SystemSettings::build(ui::Node& root, bool focused) {
     ui::Node& area = L.box().column().grow().shrink(1).clip();
     ui::Node& list = L.box().column().shrink(0).margin(YGEdgeTop, -sideScroll_).padEdge(YGEdgeLeft, 9).padEdge(YGEdgeRight, 9);
     ui::Node& search = L.box().row().h(28).pad(9, 0).gap(6).align(YGAlignCenter).margin(YGEdgeBottom, 10).shrink(0);
-    search.onPaint([&R](const Rect& f) { R.rect(f, 8, Color::white(0.08f)); });
+    search.onPaint([&R](const Rect& f) {
+        R.rect(f, f.h / 2, fg(0.08f));
+        R.rectBorder(f, f.h / 2, Color::black(0), 0.5f, fg(0.08f));
+    });
     ui::Node& mag = L.box().size(12, 12);
-    mag.onPaint([this](const Rect& f) { symbol(f, "magnifyingglass", Color::white(0.45f), 103); });
+    mag.onPaint([this](const Rect& f) { symbol(f, "magnifyingglass", fg(0.45f), 103); });
     search.add(mag);
-    search.add(L.label("Search", Regular, 13, Color::white(0.35f)));
+    search.add(L.label("Search", Regular, 13, fg(0.35f)));
     list.add(search);
 
     const S::User* me = nullptr;
@@ -1945,28 +2013,33 @@ void SystemSettings::build(ui::Node& root, bool focused) {
     // ---------------------------------------------------------- content
     Page page = current();
     float contentW = W.w - sideW;
-    ui::Node& content = L.box().column().grow().shrink(1);
-    ui::Node& tb = L.box().row().h(toolbarH).padEdge(YGEdgeLeft, 6).gap(10).align(YGAlignCenter).shrink(0);
-    ui::Node& nav = L.box().row().h(32).pad(3, 0).align(YGAlignCenter);
+    // the page fills the pane to the top and scrolls under a floating
+    // Liquid Glass toolbar (Tahoe)
+    ui::Node& content = L.box().grow().shrink(1);
+    ui::Node& tb = L.box().absolute(0, 0).wPct(100).row().h(toolbarH).padEdge(YGEdgeLeft, 6).gap(10).align(YGAlignCenter).hit("title");
+    tb.onPaint([&R](const Rect& f) {
+        scrollEdge(R, {f.x, f.y, f.w, f.h + 8}, kGrouped);
+        R.captureBackdrop();   // the capsule refracts the page under it
+    });
+    ui::Node& nav = L.box().row().h(36).pad(3, 0).align(YGAlignCenter);
     nav.onPaint([&R](const Rect& f) { capsule(R, f); });
     bool canBack = stack_.size() > 1, canFwd = !forward_.empty();
     for (int k = 0; k < 2; k++) {
         bool en = k == 0 ? canBack : canFwd;
         std::string hid = en ? (k == 0 ? "nav:back" : "nav:fwd") : "";
         bool hot = en && hover() == hid;
-        ui::Node& b = L.box().size(36, 28).hit(hid);
+        ui::Node& b = L.box().size(38, 30).hit(hid);
         b.onPaint([this, &R, k, en, hot](const Rect& f) {
-            if (hot) R.rect(f.inset(2, 1), 13, kHover);
-            symbol(f.inset(11, 8), k == 0 ? "chevron.left" : "chevron.right", Color::white(en ? 0.85f : 0.28f), 107 + k);
+            if (hot) R.rect(f, 15, fg(0.09f));
+            symbol(f.inset(11, 8), k == 0 ? "chevron.left" : "chevron.right", fg(en ? 0.92f : 0.30f), 107 + k);
         });
         nav.add(b);
     }
     tb.add(nav);
     tb.add(L.label(stack_.empty() ? "" : stack_.back().title, Bold, 15, kInk).shrink(1));
-    content.add(tb);
 
-    ui::Node& view = L.box().column().grow().shrink(1).clip().hit("content");
-    ui::Node& col = L.box().column().shrink(0).pad(20, 0).padEdge(YGEdgeBottom, 24).gap(18).margin(YGEdgeTop, -scroll_);
+    ui::Node& view = L.box().absolute(0, 0).wPct(100).hPct(100).column().clip().hit("content");
+    ui::Node& col = L.box().column().shrink(0).pad(20, 0).padEdge(YGEdgeTop, toolbarH).padEdge(YGEdgeBottom, 24).gap(18).margin(YGEdgeTop, -scroll_);
     float groupW = contentW - 40;
 
     if (!page.heroTitle.empty() || !page.heroIcon.empty()) {
@@ -2013,8 +2086,8 @@ void SystemSettings::build(ui::Node& root, bool focused) {
         }
         ui::Node& boxn = L.box().column().shrink(0);
         boxn.onPaint([&R](const Rect& f) {
-            R.rect(f, 11, Color::white(0.045f));
-            R.rectBorder(f, 11, Color::black(0), 0.5f, Color::white(0.07f));
+            R.rect(f, 11, kCard);
+            R.rectBorder(f, 11, Color::black(0), 0.5f, fg(0.07f));
         });
         for (size_t i = 0; i < grp.rows.size(); i++)
             drawRow(boxn, grp.rows[i], std::to_string(g) + ":" + std::to_string(i), i + 1 == grp.rows.size(), groupW);
@@ -2027,12 +2100,14 @@ void SystemSettings::build(ui::Node& root, bool focused) {
         if (mx != contentMax_) contentMax_ = mx;
         if (scroll_ > contentMax_) { scroll_ = contentMax_; redraw(); }
         if (contentMax_ > 0) {   // thin overlay scroll indicator
-            float h = std::max(30.f, f.h * f.h / col.frame.h);
-            float y = f.y + (f.h - h) * (scroll_ / contentMax_);
-            R.rect({f.right() - 7, y + 2, 4, h - 4}, 2, Color::white(0.22f));
+            float top = 52, track = f.h - top;   // below the toolbar
+            float h = std::max(30.f, track * f.h / col.frame.h);
+            float y = f.y + top + (track - h) * (scroll_ / contentMax_);
+            R.rect({f.right() - 7, y + 2, 4, h - 4}, 2, fg(0.22f));
         }
     });
     content.add(view);
+    content.add(tb);
     root.add(content);
 
     if (popup_.open) buildPopup(root);
@@ -2059,9 +2134,7 @@ void SystemSettings::buildPopup(ui::Node& root) {
     ui::Node& menu = L.box().absolute(x - W.x, y - W.y).size(w, h).column().pad(6).clip();
     ui::Node& items = L.box().column().shrink(0).margin(YGEdgeTop, -popupScroll_);
     menu.onPaint([&R](const Rect& f) {
-        R.shadow(f.offset(0, 8), kMenuR, 24, Color::black(0.45f));
-        R.glass(f, kMenuR, menuGlass());
-        popoverBorder(R, f, kMenuR);
+        popoverGlass(R, f, kMenuR);
     });
     for (size_t i = 0; i < popup_.options.size(); i++) {
         std::string hid = "opt:" + std::to_string(i);
@@ -2069,10 +2142,10 @@ void SystemSettings::buildPopup(ui::Node& root) {
         ui::Node& it = L.box().row().h(itemH).align(YGAlignCenter).hit(hid);
         it.onPaint([this, &R, hot, sel](const Rect& f) {
             if (hot) R.rect(f, kMenuHiR, kMenuAccent);
-            if (sel) symbol({f.x + 7, f.cy() - 5.5f, 12, 11}, "checkmark", Color::white(), 0);
+            if (sel) symbol({f.x + 7, f.cy() - 5.5f, 12, 11}, "checkmark", hot ? Color::white() : kInk, 0);
         });
         it.add(L.box().w(24));
-        it.add(L.label(popup_.options[i], Regular, 13, kInk));
+        it.add(L.label(popup_.options[i], Regular, 13, hot ? Color::white() : kInk));
         items.add(it);
     }
     menu.add(items);
@@ -2089,9 +2162,7 @@ void SystemSettings::buildSheet(ui::Node& root) {
     const float sw = 400;
     ui::Node& sh = L.box().absolute((W.w - sw) / 2, 64).w(sw).column().pad(20).gap(8);
     sh.onPaint([&R](const Rect& f) {
-        R.shadow(f.offset(0, 12), 20, 36, Color::black(0.5f));
-        R.rect(f, 20, Color::rgb(46, 46, 50));
-        R.rectBorder(f, 20, Color::black(0), 0.5f, Color::white(0.14f));
+        popoverGlass(R, f, 22);
     });
     // long titles and messages: two lines
     auto lines = [&](const std::string& s, Font f, float size, Color c) {
@@ -2107,7 +2178,7 @@ void SystemSettings::buildSheet(ui::Node& root) {
         std::string shown = sheet_.password ? std::string(sheet_.text.size(), '*') : sheet_.text;
         ui::Node& fld = L.box().h(28).row().align(YGAlignCenter).pad(8, 0).margin(YGEdgeTop, 6);
         fld.onPaint([&R](const Rect& f) {
-            R.rect(f, 6, Color::black(0.25f));
+            R.rect(f, 6, isDark() ? Color::black(0.25f) : Color::white());
             R.rectBorder(f.inset(-2), 8, Color::black(0), 2.5f, kAccent.alpha(0.75f));
         });
         ui::Node& lbl = L.label(shown, Regular, 13, kInk);
@@ -2117,7 +2188,7 @@ void SystemSettings::buildSheet(ui::Node& root) {
             if (sel) R.rect({f.x - 1, f.y - 1, f.w + 2, f.h + 2}, 3, kAccent.alpha(0.55f));
         });
         fld.onPaintAfter([&R, &lbl, blink, sel](const Rect& f) {
-            if (blink && !sel) R.rect({lbl.frame.right() + 1, f.y + 6, 1.5f, f.h - 12}, 0, Color::white(0.9f));
+            if (blink && !sel) R.rect({lbl.frame.right() + 1, f.y + 6, 1.5f, f.h - 12}, 0, fg(0.9f));
         });
         sh.add(fld);
     }
@@ -2127,9 +2198,10 @@ void SystemSettings::buildSheet(ui::Node& root) {
         ui::Node& b = L.box().h(26).w(std::max(76.f, tw + 28)).center().hit(hid);
         bool hot = hover() == hid;
         b.onPaint([&R, primary, hot](const Rect& f) {
-            R.rect(f, 13, primary ? kAccent.alpha(hot ? 0.85f : 1) : Color::white(hot ? 0.2f : 0.13f));
+            if (primary) R.rect(f, f.h / 2, kAccent.alpha(hot ? 0.85f : 1));
+            else R.rect(f, f.h / 2, fg(hot ? 0.2f : 0.13f));
         });
-        b.add(L.label(label, primary ? Semibold : Regular, 13, Color::white()));
+        b.add(L.label(label, primary ? Semibold : Regular, 13, primary ? Color::white() : kInk));
         btns.add(b);
     };
     if (sheet_.field) btn("Cancel", "sheet:cancel", false);

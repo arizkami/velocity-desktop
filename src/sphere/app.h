@@ -12,6 +12,7 @@
 #include "ui/layout.h"
 
 #include <chrono>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,8 @@ enum BaseAction { ActAbout = 1000, ActSettings, ActHide, ActQuit, ActMinimize, A
 class App {
 public:
     explicit App(const AppDesc& desc, int width, int height);
+    // smallest size the window may be resized to (before run())
+    void setMinSize(int w, int h) { minW_ = w; minH_ = h; }
     virtual ~App() = default;
     int run(int argc, char** argv);
 
@@ -104,6 +107,14 @@ protected:
     void setTitle(const std::string& t);
     void notify(const std::string& title, const std::string& body);
     void openApp(const std::string& id, const std::string& arg = "");
+    // an xdg-activation token for the latest input (so what it launches may take focus); "" if none
+    void withToken(std::function<void(std::string)> done);
+    // call `cb` (on the UI thread) whenever fd is readable
+    void watchFd(int fd, std::function<void()> cb);
+    void unwatchFd(int fd);
+    // modifiers of the latest pointer button press (shift-click, ⌘-click)
+    bool clickShift() const { return clickShift_; }
+    bool clickCmd() const { return clickCmd_; }
     void symbol(const Rect& box, const std::string& name, Color c, int fallback) { icons_.symbol(r_, box, name, c, fallback); }
     gfx::Texture themeIcon(const std::string& file) { return icons_.themeIcon(r_, file); }
     const AppDesc& desc() const { return desc_; }
@@ -122,6 +133,7 @@ private:
 
     AppDesc desc_;
     int initW_, initH_;
+    int minW_ = 420, minH_ = 260;
     platform::Display dpy_;
     platform::Surface* surf_ = nullptr;
     gfx::Renderer r_;
@@ -132,7 +144,7 @@ private:
     IpcConn shell_;
     std::string sentMenus_, title_;
     bool sentFocus_ = false, helloSent_ = false;
-    float lastConnectTry_ = -10;
+    float lastAppearance_ = 0, lastConnectTry_ = -10;
 
     Rect win_;
     std::vector<ui::Hit> hits_, lastHits_;
@@ -140,6 +152,7 @@ private:
     float lastClickTime_ = -10;
     float mx_ = -1, my_ = -1;
     bool buttonDown_ = false, animating_ = false, seeThrough_ = false;
+    bool clickShift_ = false, clickCmd_ = false;
     std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
 
     // headless testing

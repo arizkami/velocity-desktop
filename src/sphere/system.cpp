@@ -20,6 +20,7 @@
 #include <set>
 #include <sstream>
 #include <sys/statvfs.h>
+#include <tuple>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -723,10 +724,10 @@ void refreshMonitors() {
 // ~/.config/sphereos/displays.conf, which sphereos-session turns into Weston's
 // [output] sections at the next login (Weston can't switch modes while running).
 static bool gSessionDisplays = false;
-// labwc (wlroots): sphere-displays applies changes right away, fractional scales included
+// labwc / sphere-compositor (wlroots): sphere-displays applies changes right away, fractional scales included
 static bool liveDisplays() {
     const char* c = getenv("SPHEREOS_COMPOSITOR");
-    return c && !strcmp(c, "labwc");
+    return c && (!strcmp(c, "labwc") || !strcmp(c, "sphere"));
 }
 static double gnomeScale(const std::string& connector) {   // the scale GNOME used (~/.config/monitors.xml)
     const char* x = getenv("XDG_CONFIG_HOME");
@@ -1649,25 +1650,130 @@ void setWallpaper(const std::string& path) {
         gsSetString("org.gnome.desktop.background", "picture-options", "zoom");
     g_free(uri);
 }
+bool isPicture(const std::string& path) {
+    std::string ext = fs::path(path).extension().string();
+    for (auto& c : ext) c = (char)tolower((unsigned char)c);
+    for (const char* e : {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".heic"})
+        if (ext == e) return true;
+    return false;
+}
+
 std::vector<std::string> wallpaperChoices() {
     std::vector<std::string> out;
     std::error_code ec;
     char exe[4096];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string exeDir = n > 0 ? fs::path(std::string(exe, n)).parent_path().string() : ".";
-    for (std::string dir : {std::string("/usr/share/backgrounds"), sysinfo::homeDir() + "/Pictures/Wallpapers",
-                            exeDir + "/../wallpapers", std::string("wallpapers")}) {
+    std::string home = sysinfo::homeDir();
+    auto add = [&](const fs::path& f) {
+        if (!isPicture(f.string()) || !fs::is_regular_file(f, ec)) return;
+        std::string p = fs::weakly_canonical(f, ec).string();
+        if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+    };
+    // dir, recursive, cap for this dir
+    const std::tuple<std::string, bool, size_t> dirs[] = {
+        {home + "/Pictures/Wallpapers", true, 60}, {home + "/Pictures", false, 40},
+        {exeDir + "/../wallpapers", true, 60},     {"wallpapers", true, 60},
+        {"/usr/share/backgrounds", true, 60}};
+    for (auto& [dir, rec, cap] : dirs) {
         if (!fs::is_directory(dir, ec)) continue;
-        for (auto& e : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
-            std::string ext = e.path().extension().string();
-            for (auto& c : ext) c = (char)tolower((unsigned char)c);
-            if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp") continue;
-            std::string p = fs::weakly_canonical(e.path(), ec).string();
-            if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
-            if (out.size() >= 60) return out;
+        size_t start = out.size();
+        if (rec) {
+            for (auto& e : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) {
+                add(e.path());
+                if (out.size() - start >= cap) break;
+            }
+        } else {
+            std::vector<fs::path> files;
+            for (auto& e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec)) files.push_back(e.path());
+            std::sort(files.begin(), files.end());
+            for (auto& f : files) {
+                add(f);
+                if (out.size() - start >= cap) break;
+            }
         }
+        if (out.size() >= 200) break;
     }
     return out;
+}
+
+// ------------------------------------------------------------ file chooser
+namespace {
+struct Pick {
+    std::function<void(std::vector<std::string>)> done;
+    guint sub = 0;
+};
+void pickResponse(GDBusConnection* c, const gchar*, const gchar*, const gchar*, const gchar*, GVariant* params, gpointer data) {
+    auto* p = static_cast<Pick*>(data);
+    guint32 code = 2;
+    GVariant* results = nullptr;
+    g_variant_get(params, "(u@a{sv})", &code, &results);
+    std::vector<std::string> paths;
+    if (code == 0 && results) {
+        if (GVariant* uris = g_variant_lookup_value(results, "uris", G_VARIANT_TYPE("as"))) {
+            gsize n = 0;
+            const gchar** v = g_variant_get_strv(uris, &n);
+            for (gsize i = 0; i < n; i++)
+                if (gchar* f = g_filename_from_uri(v[i], nullptr, nullptr)) {
+                    paths.push_back(f);
+                    g_free(f);
+                }
+            g_free(v);
+            g_variant_unref(uris);
+        }
+    }
+    if (results) g_variant_unref(results);
+    g_dbus_connection_signal_unsubscribe(c, p->sub);
+    auto done = std::move(p->done);
+    delete p;
+    if (done) done(paths);
+}
+} // namespace
+
+bool pickFiles(const std::string& title, const std::vector<std::string>& mimeTypes, const std::string& folder,
+               bool multiple, std::function<void(std::vector<std::string>)> done) {
+    GDBusConnection* c = sesbus();
+    if (!c) return false;
+    // the Response signal comes on a path made from our bus name and a token: subscribe first
+    static int serial = 0;
+    std::string token = "sphere" + std::to_string(getpid()) + "_" + std::to_string(++serial);
+    std::string sender = g_dbus_connection_get_unique_name(c) + 1;   // without ':'
+    for (auto& ch : sender)
+        if (ch == '.') ch = '_';
+    std::string handle = "/org/freedesktop/portal/desktop/request/" + sender + "/" + token;
+    auto* p = new Pick{std::move(done)};
+    p->sub = g_dbus_connection_signal_subscribe(c, "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response",
+                                                handle.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NO_MATCH_RULE, pickResponse, p, nullptr);
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&opts, "{sv}", "handle_token", g_variant_new_string(token.c_str()));
+    g_variant_builder_add(&opts, "{sv}", "modal", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&opts, "{sv}", "multiple", g_variant_new_boolean(multiple));
+    if (!mimeTypes.empty()) {
+        GVariantBuilder pats;
+        g_variant_builder_init(&pats, G_VARIANT_TYPE("a(us)"));
+        for (auto& m : mimeTypes) g_variant_builder_add(&pats, "(us)", 1u, m.c_str());
+        GVariantBuilder filters;
+        g_variant_builder_init(&filters, G_VARIANT_TYPE("a(sa(us))"));
+        g_variant_builder_add(&filters, "(s@a(us))", "Pictures", g_variant_builder_end(&pats));
+        g_variant_builder_add(&opts, "{sv}", "filters", g_variant_builder_end(&filters));
+    }
+    if (!folder.empty())
+        g_variant_builder_add(&opts, "{sv}", "current_folder", g_variant_new_bytestring(folder.c_str()));
+    GError* e = nullptr;
+    GVariant* r = g_dbus_connection_call_sync(c, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                                              "org.freedesktop.portal.FileChooser", "OpenFile",
+                                              g_variant_new("(ss@a{sv})", "", title.c_str(), g_variant_builder_end(&opts)),
+                                              G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, 10000, nullptr, &e);
+    if (!r) {
+        fprintf(stderr, "[sys] file chooser: %s\n", e ? e->message : "?");
+        if (e) g_error_free(e);
+        g_dbus_connection_signal_unsubscribe(c, p->sub);
+        delete p;
+        return false;
+    }
+    g_variant_unref(r);
+    return true;
 }
 
 // ============================================================== refresh

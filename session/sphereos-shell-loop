@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# labwc session: keeps sphere-shell running. A crash restarts it; five quick
+# labwc / sphere-compositor session: keeps sphere-shell running. A crash restarts it; five quick
 # failures in a row end the session (back to the login screen) instead of
 # leaving you with an empty screen.
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -13,7 +13,7 @@ while :; do
   echo "[sphereos-shell-loop] sphere-shell exited ($rc)"
   if [ "$fails" -ge 5 ]; then
     echo "[sphereos-shell-loop] sphere-shell keeps failing; ending the session"
-    labwc --exit 2>/dev/null
+    if [ -n "${SPHERE_COMPOSITOR_PID:-}" ]; then kill "$SPHERE_COMPOSITOR_PID" 2>/dev/null; else labwc --exit 2>/dev/null; fi
     exit 1
   fi
   sleep 1

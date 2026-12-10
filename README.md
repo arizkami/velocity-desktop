@@ -21,7 +21,7 @@ The visual design follows the dark Golden Gate look of the sibling `../WacOS` pr
 | Corners | Apple-style continuous (squircle, 60 % smoothing) corners for every rounded shape (`shaders/lib_shape.glsl`); windows use a 24 px radius (about macOS 26's toolbar windows; WacOS uses 16) with concentric 17 px inner panels |
 | Shapes | SDF rounded rects, erf gaussian shadows, procedural SDF icons (`shaders/icon_fs.glsl`) |
 | Wallpaper | Procedural golden-hour scene from the rocky shore under the bridge, with the bridge in true perspective (`shaders/wallpaper_fs.glsl`), baked once per resize — see [wallpaper.png](screenshots/wallpaper.png) |
-| Text | CoreText-style: HarfBuzz shaping (GPOS kerning, ligatures), unhinted FreeType outlines at 1/4-px horizontal positions with the baseline on the pixel grid, SF Pro Text / Display optical sizes switched at 20 pt with the tracking from the font's own `trak` table, unrounded hhea metrics; fontconfig picks SF Pro / Inter / Ubuntu / DejaVu, whichever is installed |
+| Text | CoreText-style: HarfBuzz shaping (GPOS kerning, ligatures), unhinted FreeType outlines at 1/4-px horizontal positions with the baseline on the pixel grid, SF Pro Text / Display optical sizes switched at 20 pt with the tracking from the font's own `trak` table, unrounded hhea metrics; fontconfig picks SF Pro / Inter / Ubuntu / DejaVu, whichever is installed; characters the font lacks (Thai, CJK, emoji…) come from fontconfig's fallback for that character and language, so your `fonts.conf` rules apply (e.g. Thai → SF Thonburi), at the run's weight |
 | Layout | Yoga flexbox, rebuilt every frame (immediate-mode style), used for menu bar, dock, menus and windows |
 
 ## Architecture
@@ -37,6 +37,35 @@ sphere-settings     /
 libsphere           gfx · text · ui · platform (Wayland) · sphere (App, IPC, theme, settings, sysinfo)
 ```
 
+**Finder** (`sphere-files`, `src/apps/files/`): opens documents in their default app (GIO) or *Open With*
+any app that handles the type, launches apps from *Applications* (the installed .desktop apps), and
+follows the folder on disk (GFileMonitor). New Folder (⇧⌘N, then named in place), rename in place (↩),
+Duplicate (⌘D), Copy / Cut / Paste (⌘C ⌘X ⌘V, between Finder windows; copies and moves run in the
+background), Move to Trash (⌘⌫), Put Back and Empty Trash (freedesktop Trash, so GNOME's Trash agrees),
+Get Info (⌘I), search this folder (⌘F), sort by any column, hidden files (⇧⌘.), shift / ⌘-click and
+arrow-key selection, type-to-select, a right-click menu, picture thumbnails, mounted drives in the
+sidebar. Not yet: drag and drop, the system clipboard (Nautilus can't paste Finder's copies), undo.
+
+**Quick Look** (Space, or File > Quick Look): a window of its own (`sphere-files --quicklook`) that shows
+pictures at their own shape and edge to edge (no title bar: the window lights, the name and a Liquid
+Glass "Open with" float over the content; behind text and icons the window is blurred glass), text and source code, a PDF's first page (pdftoppm) and a movie frame
+(ffmpeg; both cached in `~/.cache/sphereos/quicklook`), anything else as its big icon with kind, size and
+date; "Open with <App>" in the title bar. It follows the Finder selection (arrow keys in either window)
+and closes on Space / Esc. **Get Info** (⌘I) opens one Info window per item (`sphere-files --info PATH`):
+General (kind, size and size on disk — folders counted in the background — where, created, modified,
+Locked), More Info (dimensions, last opened), Name & Extension (rename on ↩), Comments (saved in the
+`user.xdg.comment` xattr), Open with (+ Change All… sets the default app for the type), Preview, Sharing
+& Permissions.
+
+**Open / Save dialogs are Finder panels.** `sphere-files --portal` is an xdg-desktop-portal FileChooser
+backend (`org.freedesktop.impl.portal.desktop.sphere`): every app that asks the portal for a file (GTK 4,
+Firefox, Chrome, Electron, Flatpak apps, our own Settings) gets a Finder window with the sidebar, Save As
+field, the app's file-type pop-up (files that don't match are dimmed), Cancel / Open (or Save, with the
+"already exists. Replace?" sheet). `scripts/install.sh` puts `sphere.portal` in
+`/usr/share/xdg-desktop-portal/portals` and the D-Bus service in `/usr/share/dbus-1/services` (the portal
+reads backends only from there); `sphereos-portals.conf` picks it, GTK's chooser if it's missing.
+Apps that draw their own GTK 3 dialog without the portal (`GTK_USE_PORTAL` unset) still show GTK's.
+
 The shell starts apps (`sphere-<id>` next to its own binary) with an `xdg-activation` token, raises
 running ones by handing them a token over IPC, shows the focused app's menus, a running dot and a
 window list per app in the dock (New Window / Hide / Quit), and rebroadcasts settings changes, so
@@ -44,7 +73,8 @@ Control Center and System Settings stay in sync. Glass in the shell samples the 
 can't see other clients); real blur of whatever is behind needs the compositor — see
 [docs/compositor-plan.md](docs/compositor-plan.md).
 
-Shell features: transparent menu bar with working dark drop-down menus and live clock/battery,
+Shell features: transparent menu bar (dark text over a bright wallpaper, white text with a soft halo over a
+dark one, measured from the wallpaper's top edge, as in macOS 26) with working dark drop-down menus and live clock/battery,
 Control Center (Wi-Fi/Bluetooth/Focus/Dark Mode toggles, brightness and volume sliders, all real), a Liquid Glass dock laid
 out like macOS (pinned apps · open unpinned apps · Downloads, minimised-window miniatures, Trash
 empty/full), with cos² magnification, tooltips, bounce, running indicators and right-click menus
@@ -76,10 +106,34 @@ power-profiles-daemon), Focus; the search icon opens Launchpad; the clock opens 
 (month calendar with today marked, the notifications received, Clear). App windows have macOS 26/27
 traffic lights drawn by `shaders/light_fs.glsl` from measurements of WacOS's 2x capture (flat fill
 lightening downwards, dark side rim, soft under-glow, hover glyphs) and Tahoe-style sidebar panels
-(see-through when the compositor blurs behind windows, an opaque frosted tone otherwise). The apps:
-**Files** (browses your real filesystem; list view with Date Modified/Size/Kind or icon view,
-capsule toolbar, history), **Terminal** (runs commands non-interactively via `sh -c` with a 3 s
-timeout, supports `cd`/`clear`/`exit`), and **System Settings** (below).
+(see-through when the compositor blurs behind windows, an opaque frosted tone otherwise).
+
+**Light and dark appearance**: the shell and the apps follow
+`org.gnome.desktop.interface color-scheme`. `prefer-dark` is dark; anything else is light, which is
+what Control Center's Dark Mode switch and Settings > Appearance write.
+- They switch live within a second, without a restart.
+- The palette in `src/sphere/theme.h` (`kInk`, `kContent`, `kCard`..., plus `fg(alpha)` for neutral
+  fills and text) and every glass material change with it.
+- Light mode follows macOS: white windows, Settings' grey page with white boxes, milky menus,
+  Control Center and Dock, and Terminal's "Clear Light".
+- The menu bar text follows the wallpaper under it, as in macOS 26, not the appearance.
+- `SPHERE_APPEARANCE=light|dark` overrides the setting, for testing.
+
+**Liquid Glass, as in macOS 26 Tahoe** (`src/sphere/theme.*`):
+- Toolbars float. In Files and System Settings the content fills the window to the top and scrolls
+  under the toolbar, fading into the window there (`scrollEdge`).
+- The toolbar capsules, buttons and the search field are Liquid Glass lenses that refract the files
+  or settings passing under them (`capsule` / `glassControl`). The toolbar captures the window's own
+  backdrop once a frame.
+- Menus, pop-ups, alerts and sheets inside a window are frosted glass over the window's content
+  (`popoverGlass`), not holes onto the desktop.
+- Terminal uses macOS 26's "Clear Dark": the whole window is tinted glass over the compositor's blur.
+- Control Center modules are glass pills with a specular rim, concentric with the panel.
+- Quick Look floats its controls over the picture in the same material.
+
+The apps: **Files** (browses your real filesystem; list view with Date Modified/Size/Kind or icon
+view, floating glass toolbar, history), **Terminal** (runs commands non-interactively via `sh -c`
+with a 3 s timeout, supports `cd`/`clear`/`exit`), and **System Settings** (below).
 
 ### System Settings and Control Center talk to the real system
 
@@ -95,7 +149,7 @@ Center. Nothing is simulated: every pane reads the machine and every switch, sli
 | Sound | PulseAudio protocol via libpulse (PipeWire's pipewire-pulse): output/input volume and mute, default device |
 | General | hostnamed (rename, asks polkit), timedated (NTP, time zone picker), localed, AccountsService, mounted disks (statvfs), XDG autostart login items, systemd service states (Sharing) |
 | Appearance, Accessibility, Desktop & Dock, Notifications, Focus, Lock Screen, Privacy, Keyboard, Mouse, Trackpad | GSettings `org.gnome.desktop.*` / `org.gnome.settings-daemon.*` (color scheme, accent, text size, a11y, per-app notifications, idle/lock, privacy, repeat rate, pointer speed, tap to click...); the dock's own options stay in `settings.conf` |
-| Wallpaper | `org.gnome.desktop.background` (picture + fit), choices from `/usr/share/backgrounds`, `~/Pictures/Wallpapers`, `wallpapers/` |
+| Wallpaper | `org.gnome.desktop.background` (picture + fit); choices from `~/Pictures/Wallpapers`, `~/Pictures`, `wallpapers/`, `/usr/share/backgrounds` (rescanned when the pane opens, thumbnails decoded off the UI thread through the shared `~/.cache/thumbnails`); **Choose…** picks any picture with the desktop file chooser (xdg-desktop-portal, zenity as fallback) |
 | Printers | CUPS (`lpstat`, `lpoptions -d`) |
 
 Keys missing on a desktop (no GNOME schemas, no trackpad...) show dimmed. The shell polls Wi-Fi/Bluetooth/
@@ -156,13 +210,24 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
 
 - `/opt/sphereos/bin/sphereos-session` writes the compositor's configuration from your GNOME settings at
   every login (keyboard layouts with Super+Space to switch, key repeat, tap-to-click, natural scrolling,
-  cursor theme) and starts it. `~/.config/sphereos/session.conf` can set `SPHEREOS_COMPOSITOR=weston`.
+  cursor theme) and starts it: sphere-compositor when it was built (window animations, blur), else labwc,
+  else Weston; if sphere-compositor fails at start the session goes on with labwc.
+  `~/.config/sphereos/session.conf` can pick one: `SPHEREOS_COMPOSITOR=labwc` (or `weston`, `sphere`).
 - On labwc, `sphere-shell` runs as layer-shell panels and sees every app's windows
-  (wlr-foreign-toplevel): running apps appear in the Dock, and the menu bar shows the active app's menus.
-  GTK apps that export their actions or menu bar on D-Bus (org.gtk.Actions / org.gtk.Menus: Text Editor,
-  Nautilus...) get them (About, Settings, New Window, Keyboard Shortcuts, their own File/Edit/View...);
-  every app gets the app menu (Hide, Hide Others, Quit), File > Close Window and the Window menu, which act
-  through the compositor. Firefox, Chrome and Electron apps export no menus on Wayland.
+  (wlr-foreign-toplevel): running apps appear in the Dock, and the menu bar shows the active app's menus:
+  - GTK 3 / GTK 4 apps that export their actions or menu bar on D-Bus (org.gtk.Actions / org.gtk.Menus:
+    Text Editor, Nautilus, Terminal...): About, Settings, New Window, Keyboard Shortcuts, their own menus.
+  - Qt and KDE apps (VLC, qBittorrent, Kate...), and Chromium / Electron apps running on X11: their whole
+    menu bar (com.canonical.dbusmenu, with check marks and shortcuts), through the
+    `com.canonical.AppMenu.Registrar` the shell provides; the app hides its in-window menu bar. The
+    registration's window id means nothing on Wayland, so a menu goes to the active window whose app it
+    belongs to (by the registering process: its desktop file, executable, command).
+  - Electron apps export menus only on X11: `SPHEREOS_ELECTRON_MENUS=1` in `~/.config/sphereos/session.conf`
+    runs them under XWayland (menus in the menu bar, but blurry at fractional scales). Chrome and Brave:
+    chrome://flags, "Preferred Ozone platform" = X11, for the same trade.
+  - Every app gets the app menu (Hide, Hide Others, Quit), File > Close Window and the Window menu, which act
+    through the compositor. Firefox and Wayland-native Chromium/Electron export no menus.
+  - `sphere-shell --send menu-item MENU ITEM` picks an item of the active app's menu bar (scripting, tests).
 - Password prompts: the shell is the session's polkit authentication agent (apps asking for administrator
   rights: `pkexec`, Software, Disks...) and `SUDO_ASKPASS` points at `sphereos-askpass`, so `sudo -A ...`
   asks in the same dialog.
@@ -176,9 +241,32 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
   labwc theme, and GTK 3 / GTK 4 / libadwaita apps get the SphereOS GTK theme (`GTK_THEME`), which turns
   their window buttons into traffic lights on the left (light and dark follow the app). The button order
   is GNOME's `button-layout` setting, given for this session only by a dconf layer under your own
-  settings (`DCONF_PROFILE`), so GNOME keeps its layout. Firefox, Chrome and Electron apps draw their own
-  titlebars (Chrome: Settings > Appearance > "Use system title bar and borders" gives it the SphereOS one).
+  settings (`DCONF_PROFILE`), so GNOME keeps its layout. Chrome, Brave and other Chromium browsers get the same
+  traffic lights when their theme is GTK (Settings > Appearance > Theme / Mode: GTK); with their Classic or
+  custom-colour themes they draw their own buttons ("Use system title bar and borders" gives them the
+  labwc titlebar instead). Firefox and Electron apps draw their own titlebars.
   `SPHEREOS_WINDOW_STYLE=app` in `~/.config/sphereos/session.conf` leaves apps as they are.
+- **sphere-compositor** (the default): SphereOS's own compositor (wlroots 0.19), built when
+  `libwlroots-0.19-dev libinput-dev libseat-dev` are installed (`scripts/install.sh` says when it can't
+  be). `SPHEREOS_COMPOSITOR=labwc` in `~/.config/sphereos/session.conf` uses labwc instead (log out and in).
+  It draws Golden Gate frames (traffic lights, title, rounded top corners, soft shadow) for apps that let
+  the compositor decorate them (Qt/KDE apps, X11 apps, others that ask for server-side decorations), and puts traffic
+  lights over the buttons of apps that draw their own titlebar when `share/sphereos/window-rules` (or
+  `~/.config/sphereos/window-rules`, read first) has a line for them: the colour under the lights is read
+  from the app's own pixels. Clicks: red closes, yellow minimises, green goes full screen (Option-click or
+  a double-click on the titlebar zooms). Same keys as labwc; Super-drag moves any window. Everything the
+  shell needs is there (layer-shell, foreign-toplevel, activation, screencopy, output management, Xwayland).
+  **Real glass**: it implements ext-background-effect-v1, so the Dock, menus, Control Center, Launchpad and
+  the sidebars of SphereOS apps show the live windows behind them blurred (not a blur of the wallpaper, as
+  on labwc). Tuning: `SPHERE_BLUR_SIGMA` (logical px, default 14; 0 turns it off),
+  `SPHERE_BLUR_SATURATION` (default 1.6); `SPHERE_SEE_THROUGH=0` makes the shell draw its old wallpaper glass.
+  **Window animations** (WacOS / macOS timings): windows grow in when they open, shrink and fade when they
+  close, glide when zoomed, full-screened or snapped, and **genie** into their Dock icon when minimised (the
+  shell tells the compositor where each icon is) and back out when restored, with **motion blur** along
+  the way (`SPHERE_MOTION_BLUR=0` turns that off). `SPHERE_REDUCE_MOTION=1` turns them off;
+  `SPHERE_ANIM_SLOW=10` plays them ten times slower.
+  Not yet: Night Shift (gamma works), a lock screen, rounded bottom corners.
+  Try it in a window first: `/opt/sphereos/bin/sphere-compositor -s /opt/sphereos/bin/sphere-terminal`.
 - `sphere-screenshot [FILE]` saves the screen (wlr-screencopy) to `~/Pictures/Screenshots`.
 - Keys (labwc): Super = Launchpad, F3 / Ctrl+Up = Mission Control, Alt+Tab, Super+W close,
   Super+M minimise, Super+Up/Left/Right zoom/tile, Super+T Terminal, Super+E Files, volume and
@@ -258,6 +346,13 @@ src/sphere/         App base class (window chrome), IPC, theme/materials, settin
 src/shell/          sphere-shell (shell.cpp; launchpad.cpp, missioncontrol.cpp, topbar.cpp, notifyd.cpp = notification server,
                     appmenus.cpp = other apps' menus, auth.cpp = polkit agent / askpass)
 src/tools/          sphere-displays (wlr-output-management), sphere-screenshot (wlr-screencopy)
+src/compositor/     sphere-compositor (wlroots scene graph): output.cpp screens / layer-shell / output management,
+                    view.cpp windows / Xwayland / focus / foreign-toplevel, input.cpp seat / move / resize / keys,
+                    deco.cpp Golden Gate frames, shadows, traffic lights over apps' own buttons (window-rules)
+                    blur.cpp backdrop blur under glass surfaces (ext-background-effect-v1, GLES passes),
+                    anim.cpp open / close / zoom / genie animations on snapshots
+tools/headless/     headless tests: lab-shot.sh (private labwc + shell + an app), comp-shot.sh (the same on
+                    sphere-compositor; ACTIONS with sphere-vinput for pointer / keys), lights.py
 themes/SphereOS/    window style for other apps: labwc theme (traffic-light SVGs), GTK 3 / GTK 4 CSS
 src/apps/           sphere-files, sphere-terminal, sphere-settings
 scripts/            headless / nested / fullscreen runners, install.sh / uninstall.sh

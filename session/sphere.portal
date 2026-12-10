@@ -1,0 +1,4 @@
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.sphere
+Interfaces=org.freedesktop.impl.portal.FileChooser;
+UseIn=sphereos

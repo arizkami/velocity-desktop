@@ -102,6 +102,8 @@ private:
         std::vector<ui::Hit> hits;
         float lastFrame = 0;
         bool dumped = false;               // SPHERE_DUMP_DIR
+        std::vector<Rect> glass;           // blur region last sent (compositor blur)
+        bool glassSent = false;
     };
     Rect hitRect(const std::string& id) const;
 
@@ -232,7 +234,9 @@ private:
     float W_ = 0, H_ = 0;
     int scale_ = 1;
     std::string wallpaper_;
-    bool wallpaperFixed_ = false;   // --wallpaper given: don't follow the desktop config
+    bool wallpaperFixed_ = false;
+    bool barDark_ = false;          // a bright wallpaper under the menu bar: dark text, as macOS 26 does
+    void measureBarBackdrop();   // --wallpaper given: don't follow the desktop config
     float wallpaperChecked_ = 0;
     void refreshWallpaper(bool startup);
     bool doNotDisturb() const;
@@ -251,6 +255,9 @@ private:
     Rect dockRect_;
     std::unordered_map<std::string, DockAnim> dockAnim_;
     std::unordered_map<std::string, std::string> dockLabels_;
+    std::unordered_map<std::string, Rect> dockIcons_;         // app id -> icon rect on the dock surface
+    std::unordered_map<uint32_t, Rect> iconRectsSent_;        // toplevel id -> what the compositor knows
+    void sendDockIconRects();
     bool trashFull_ = false;
     float trashChecked_ = -10;
     std::string dockMenuFor_;

@@ -1,6 +1,7 @@
 // Other clients' windows through wlr-foreign-toplevel-management (labwc, sway,
 // Wayfire, Hyprland...). Each handle's state arrives as a batch closed by
 // "done"; the list the shell sees is republished after each batch.
+#include <cmath>
 #include "platform/wayland.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 
@@ -114,6 +115,14 @@ void Display::toplevelSetFullscreen(uint32_t id, bool on) {
     if (!h || zwlr_foreign_toplevel_handle_v1_get_version(h) < 2) return;
     if (on) zwlr_foreign_toplevel_handle_v1_set_fullscreen(h, nullptr);
     else zwlr_foreign_toplevel_handle_v1_unset_fullscreen(h);
+    wl_display_flush(display_);
+}
+
+void Display::toplevelSetRectangle(uint32_t id, Surface* on, const Rect& r) {
+    auto* h = handleOf(ft_, id);
+    if (!h || !on || !on->surface_) return;
+    zwlr_foreign_toplevel_handle_v1_set_rectangle(h, on->surface_, (int)std::lround(r.x), (int)std::lround(r.y),
+                                                  (int)std::lround(r.w), (int)std::lround(r.h));
     wl_display_flush(display_);
 }
 

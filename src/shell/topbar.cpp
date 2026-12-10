@@ -22,7 +22,8 @@ using namespace text;
 using namespace sphere;
 
 namespace {
-constexpr Color kInk = Color::white(0.92f);
+// panel text (calendar, notifications, alerts): follows the appearance
+Color panelInk() { return isDark() ? Color::white(0.92f) : Color::black(0.85f); }
 
 const apps::App* findApp(std::initializer_list<const char*> ids) {
     for (const char* id : ids)
@@ -418,7 +419,7 @@ void Shell::drawNotificationCenter() {
     const float cell = (PW - 32) / 7, rowH = 24;
     float ch = 16 + 20 + 20 + rows * rowH + 12;
     Rect card{x0, y, PW, ch};
-    R().shadow(card.offset(0, 10), 24, 26, Color::black(0.35f));
+    R().shadow(card.offset(0, 10), 24, 26, Color::black(isDark() ? 0.35f : 0.18f));
     R().glass(card, 24, menuGlass());
     popoverBorder(R(), card, 24);
     hits.push_back({"nc:card", card});
@@ -427,11 +428,11 @@ void Shell::drawNotificationCenter() {
     strftime(year, sizeof year, "%Y", &lt);
     float mw = ts_.measure(Bold, 15, month);
     ts_.drawIn(R(), Bold, 15, {x0 + 16, y + 14, 200, 20}, month, Color::rgb(255, 69, 58), 0);
-    ts_.drawIn(R(), Bold, 15, {x0 + 16 + mw + 6, y + 14, 120, 20}, year, kInk, 0);
+    ts_.drawIn(R(), Bold, 15, {x0 + 16 + mw + 6, y + 14, 120, 20}, year, panelInk(), 0);
     const char* wd[] = {"S", "M", "T", "W", "T", "F", "S"};
     float gy = y + 16 + 22;
     for (int i = 0; i < 7; i++)
-        ts_.drawIn(R(), Semibold, 10.5f, {x0 + 16 + i * cell, gy, cell, 16}, wd[i], Color::white(0.45f), 1);
+        ts_.drawIn(R(), Semibold, 10.5f, {x0 + 16 + i * cell, gy, cell, 16}, wd[i], fg(0.45f), 1);
     gy += 20;
     for (int d = 1; d <= days; d++) {
         int k = lead + d - 1;
@@ -440,17 +441,17 @@ void Shell::drawNotificationCenter() {
         if (today) R().rect({c.cx() - 11, c.cy() - 11, 22, 22}, 11, Color::rgb(255, 69, 58));
         bool weekend = k % 7 == 0 || k % 7 == 6;
         ts_.drawIn(R(), today ? Bold : Medium, 12, c, std::to_string(d),
-                   today ? Color::white() : weekend ? Color::white(0.55f) : kInk, 1);
+                   today ? Color::white() : weekend ? fg(0.55f) : panelInk(), 1);
     }
     y += ch + 10;
 
     // ---- notifications
-    ts_.drawIn(R(), Bold, 13, {x0 + 6, y, 200, 22}, "Notifications", Color::white(0.95f), 0);
+    ts_.drawIn(R(), Bold, 13, {x0 + 6, y, 200, 22}, "Notifications", fg(0.95f), 0);
     if (!history_.empty()) {
         Rect clr{x0 + PW - 64, y, 64, 22};
         bool hot = hover_ == "nc:clear";
-        R().rect(clr, 11, Color::white(hot ? 0.22f : 0.12f));
-        ts_.drawIn(R(), Semibold, 11.5f, clr, "Clear", kInk, 1);
+        R().rect(clr, 11, fg(hot ? 0.22f : 0.12f));
+        ts_.drawIn(R(), Semibold, 11.5f, clr, "Clear", panelInk(), 1);
         hits.push_back({"nc:clear", clr});
     }
     y += 30;
@@ -458,7 +459,7 @@ void Shell::drawNotificationCenter() {
         Rect empty{x0, y, PW, 56};
         R().glass(empty, 20, menuGlass());
         popoverBorder(R(), empty, 20);
-        ts_.drawIn(R(), Medium, 12.5f, empty, "No Notifications", Color::white(0.50f), 1);
+        ts_.drawIn(R(), Medium, 12.5f, empty, "No Notifications", fg(0.50f), 1);
         hits.push_back({"nc:card", empty});
     }
     float maxY = H_ - dockRect_.h - 30;
@@ -479,12 +480,12 @@ void Shell::drawNotificationCenter() {
         tm when{};
         localtime_r(&n.when, &when);
         strftime(tm_, sizeof tm_, "%H:%M", &when);
-        ts_.drawIn(R(), Regular, 11, {f.x + f.w - 70, f.y + 12, 56, 16}, tm_, Color::white(0.45f), 2);
+        ts_.drawIn(R(), Regular, 11, {f.x + f.w - 70, f.y + 12, 56, 16}, tm_, fg(0.45f), 2);
         ts_.drawIn(R(), Semibold, 13, {f.x + 56, f.y + 12, f.w - 56 - 76, 17},
-                   ts_.ellipsize(Semibold, 13, n.title, f.w - 56 - 76), kInk, 0);
+                   ts_.ellipsize(Semibold, 13, n.title, f.w - 56 - 76), panelInk(), 0);
         float ly = f.y + 12 + 18;
         for (auto& l : lines) {
-            ts_.drawIn(R(), Regular, 12, {f.x + 56, ly, f.w - 70, 16}, l, Color::white(0.78f), 0);
+            ts_.drawIn(R(), Regular, 12, {f.x + 56, ly, f.w - 70, 16}, l, fg(0.78f), 0);
             ly += 16;
         }
         hits.push_back({"nc:card", f});
@@ -541,14 +542,14 @@ void Shell::drawAlert() {
     hits.push_back({"alert:panel", P});
     appIcon({P.cx() - 30, P.y + pad, 60, 60}, 8, "Settings");
     float y = P.y + pad + 70;
-    for (auto& l : title) { ts_.drawIn(R(), Bold, 13, {P.x + pad, y, AW - 2 * pad, 17}, l, kInk, 1); y += 17; }
+    for (auto& l : title) { ts_.drawIn(R(), Bold, 13, {P.x + pad, y, AW - 2 * pad, 17}, l, panelInk(), 1); y += 17; }
     y += 6;
-    for (auto& l : msg) { ts_.drawIn(R(), Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, Color::white(0.80f), 1); y += 15; }
+    for (auto& l : msg) { ts_.drawIn(R(), Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, fg(0.80f), 1); y += 15; }
     y += 16;
     float bw = (AW - 2 * pad - 10) / 2;
     Rect cancel{P.x + pad, y, bw, 30}, ok{P.x + pad + bw + 10, y, bw, 30};
-    R().rect(cancel, 15, Color::white(hover_ == "alert:cancel" ? 0.22f : 0.14f));
-    ts_.drawIn(R(), Medium, 13, cancel, "Cancel", kInk, 1);
+    R().rect(cancel, 15, fg(hover_ == "alert:cancel" ? 0.22f : 0.14f));
+    ts_.drawIn(R(), Medium, 13, cancel, "Cancel", panelInk(), 1);
     R().rect(ok, 15, alert_.destructive ? Color::rgb(235, 64, 52) : kMenuAccent);
     if (hover_ == "alert:ok") R().rect(ok, 15, Color::white(0.10f));
     ts_.drawIn(R(), Semibold, 13, ok, alert_.ok, Color::white(), 1);
@@ -598,30 +599,30 @@ void Shell::drawAuth() {
     r.rect(badge, 13, Color{0.98f, 0.80f, 0.20f, 1});
     symbol(badge.inset(6), "lock.fill", Color::black(0.75f), 0);
     float y = ic.bottom() + 12;
-    for (auto& l : title) { ts_.drawIn(r, Bold, 13, {P.x + pad, y, AW - 2 * pad, 17}, l, kInk, 1); y += 17; }
+    for (auto& l : title) { ts_.drawIn(r, Bold, 13, {P.x + pad, y, AW - 2 * pad, 17}, l, panelInk(), 1); y += 17; }
     y += 4;
-    for (auto& l : msg) { ts_.drawIn(r, Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, Color::white(0.78f), 1); y += 15; }
+    for (auto& l : msg) { ts_.drawIn(r, Regular, 11.5f, {P.x + pad, y, AW - 2 * pad, 15}, l, fg(0.78f), 1); y += 15; }
     y += 14;
 
     // User Name (fixed) and Password
     Rect uf{P.x + pad, y, AW - 2 * pad, fieldH}, pf{P.x + pad, y + fieldH + 8, AW - 2 * pad, fieldH};
-    r.rect(uf, 8, Color::white(0.06f));
-    ts_.drawIn(r, Regular, 13, uf.inset(10, 0), auth_.user, Color::white(0.55f), 0);
-    r.rect(pf, 8, Color::white(0.10f));
+    r.rect(uf, 8, fg(0.06f));
+    ts_.drawIn(r, Regular, 13, uf.inset(10, 0), auth_.user, fg(0.55f), 0);
+    r.rect(pf, 8, fg(0.10f));
     r.rect(pf.inset(-2), 10, Color{0.04f, 0.52f, 1.f, 0.55f * (auth_.busy ? 0.4f : 1.f)});   // focus ring
-    r.rect(pf, 8, Color{0.17f, 0.17f, 0.18f, 1});
+    r.rect(pf, 8, isDark() ? Color{0.17f, 0.17f, 0.18f, 1} : Color::white());
     Rect text = pf.inset(10, 0);
     if (auth_.password.empty()) {
-        ts_.drawIn(r, Regular, 13, text, "Password", Color::white(0.35f), 0);
+        ts_.drawIn(r, Regular, 13, text, "Password", fg(0.35f), 0);
     } else {   // one dot per character
         size_t n = 0;
         for (unsigned char c : auth_.password) n += (c & 0xC0) != 0x80;
         float x = text.x + 4;
-        for (size_t i = 0; i < n && x < text.right() - 6; i++, x += 10) r.rect({x - 3.5f, text.cy() - 3.5f, 7, 7}, 3.5f, Color::white(0.9f));
+        for (size_t i = 0; i < n && x < text.right() - 6; i++, x += 10) r.rect({x - 3.5f, text.cy() - 3.5f, 7, 7}, 3.5f, fg(0.9f));
         text.x = x - 6;
     }
     if (!auth_.busy && std::fmod(now(), 1.0f) < 0.55f)   // caret
-        r.rect({auth_.password.empty() ? text.x : text.x + 2, pf.cy() - 8, 1.5f, 16}, 0, Color::white(0.9f));
+        r.rect({auth_.password.empty() ? text.x : text.x + 2, pf.cy() - 8, 1.5f, 16}, 0, fg(0.9f));
     animating_ = animating_ || auth_.open;   // caret blink
     y = pf.bottom() + 8;
     if (!err.empty()) {
@@ -631,12 +632,12 @@ void Shell::drawAuth() {
     y += 16;
     float bw = (AW - 2 * pad - 10) / 2;
     Rect cancel{P.x + pad, y, bw, 30}, ok{P.x + pad + bw + 10, y, bw, 30};
-    r.rect(cancel, 15, Color::white(hover_ == "auth:cancel" ? 0.22f : 0.14f));
-    ts_.drawIn(r, Medium, 13, cancel, "Cancel", kInk, 1);
+    r.rect(cancel, 15, fg(hover_ == "auth:cancel" ? 0.22f : 0.14f));
+    ts_.drawIn(r, Medium, 13, cancel, "Cancel", panelInk(), 1);
     bool canOk = !auth_.password.empty() && !auth_.busy;
-    r.rect(ok, 15, canOk ? kMenuAccent : Color::white(0.10f));
+    r.rect(ok, 15, canOk ? kMenuAccent : fg(0.10f));
     if (canOk && hover_ == "auth:ok") r.rect(ok, 15, Color::white(0.10f));
-    ts_.drawIn(r, Semibold, 13, ok, auth_.busy ? "Checking…" : "OK", canOk ? Color::white() : Color::white(0.40f), 1);
+    ts_.drawIn(r, Semibold, 13, ok, auth_.busy ? "Checking…" : "OK", canOk ? Color::white() : fg(0.40f), 1);
     hits.push_back({"auth:cancel", cancel});
     hits.push_back({"auth:ok", ok});
     r.setOpacity(1);

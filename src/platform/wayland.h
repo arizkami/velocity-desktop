@@ -208,6 +208,8 @@ public:
     void toplevelSetMinimized(uint32_t id, bool on);
     void toplevelSetMaximized(uint32_t id, bool on);
     void toplevelSetFullscreen(uint32_t id, bool on);
+    // Where the window's taskbar / Dock icon is on `on` (surface-local), for minimise animations.
+    void toplevelSetRectangle(uint32_t id, Surface* on, const Rect& r);
     // protocol callbacks (toplevels.cpp)
     void ftNew(zwlr_foreign_toplevel_handle_v1* h);
     void ftTitle(zwlr_foreign_toplevel_handle_v1* h, const char* t);

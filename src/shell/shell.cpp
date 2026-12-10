@@ -1,4 +1,5 @@
 #include "shell/shell.h"
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include "sphere/sysinfo.h"
 #include "sphere/system.h"
 #include "sphere/wallpaper.h"
@@ -26,7 +27,8 @@ using namespace text;
 using namespace sphere;
 
 namespace {
-constexpr Color kMenuInk = Color::white(0.92f);
+// menu / Control Center text: follows the appearance (sphere::setDark)
+Color menuInk() { return isDark() ? Color::white(0.92f) : Color::black(0.85f); }
 
 } // namespace
 
@@ -47,7 +49,8 @@ static void usage() {
            "  --frames N           minimum frames before the screenshot (default 3)\n"
            "  --wallpaper-only     draw only the wallpaper\n"
            "  --send CMD           tell the running shell: mission-control | launchpad |\n"
-           "                       volume-up | volume-down | volume-mute | brightness-up | brightness-down\n"
+           "                       volume-up | volume-down | volume-mute | brightness-up | brightness-down |\n"
+           "                       menu-item MENU ITEM (the active app's menu bar)\n"
            "  --askpass [PROMPT]   ask for a password in the running shell, print it (SUDO_ASKPASS)\n"
            "  --script \"CMDS\"      scripted input, ';'-separated:\n"
            "                       move X Y | click X Y | dblclick X Y | rclick X Y | wait N |\n"
@@ -71,7 +74,9 @@ int Shell::run(int argc, char** argv) {
                 fprintf(stderr, "[shell] no running sphere-shell at %s\n", sphere::ipcPath().c_str());
                 return 1;
             }
-            c.send({cmd});
+            std::vector<std::string> msg{cmd};
+            while (i + 1 < argc) msg.push_back(argv[++i]);   // menu-item MENU ITEM
+            c.send(msg);
             return 0;
         }
         else if (!strcmp(argv[i], "--askpass")) {   // SUDO_ASKPASS / SSH_ASKPASS: prompt in the running shell
@@ -110,7 +115,9 @@ int Shell::run(int argc, char** argv) {
     };
 
     wallpaperFixed_ = !wallpaper_.empty();
+    if (wallpaperFixed_) measureBarBackdrop();
     if (!wallpaperFixed_) refreshWallpaper(true);
+    setDark(wantDark());
     single_ = forceSingle || !dpy_.hasLayerShell();
     if (!(single_ ? setupSingle(fw, fh) : setupLayers())) return 1;
     fprintf(stderr, "[shell] %.0fx%.0f @%dx, %s, on %s\n", W_, H_, scale_,
@@ -131,6 +138,7 @@ int Shell::run(int argc, char** argv) {
     // (not in scripted tests, which must not take the session's name, unless asked: SPHERE_NOTIFY_SERVER=1)
     if (script.empty() || getenv("SPHERE_NOTIFY_SERVER")) {
         startNotificationServer();
+        appMenus_.startRegistrar();   // Qt / KDE / Electron menus (com.canonical.dbusmenu)
         startPolkitAgent();   // only where no other agent serves this session (not under GNOME)
     }
     if (const char* t = getenv("SPHERE_TEST_AUTH"))   // tests: show the password prompt
@@ -222,6 +230,10 @@ void Shell::attach(Part p, platform::Surface* s) {
         return;
     }
     v.r->setBlurScale(blur_);
+    // the compositor blurs live windows behind the dock and panels (sphere-compositor,
+    // KWin...): draw only tint over it instead of a blur of the wallpaper
+    const char* see = getenv("SPHERE_SEE_THROUGH");
+    v.r->setSeeThrough((p == PDock || p == POverlay) && dpy_.canBlur() && !(see && !strcmp(see, "0")));
     if (!wallpaper_.empty()) v.r->setWallpaperImage(wallpaper_);
     scale_ = s->scale();
     ts_.setScale((float)scale_);   // no-op when unchanged
@@ -371,17 +383,21 @@ void Shell::renderPart(Part p) {
             // glass needs what is behind: the wallpaper (windows never sit
             // under the dock), blurred, then the surface is cleared again
             r.beginFrame(true);
-            r.drawWallpaper();
-            r.captureBackdrop();
-            r.clear();
+            if (!r.seeThrough()) {
+                r.drawWallpaper();
+                r.captureBackdrop();
+                r.clear();
+            }
             drawDock();
             drawTooltip();
             break;
         case POverlay:
             r.beginFrame(true);
-            r.drawWallpaper();
-            r.captureBackdrop();
-            r.clear();
+            if (!r.seeThrough()) {
+                r.drawWallpaper();
+                r.captureBackdrop();
+                r.clear();
+            }
             drawMissionControl();
             drawNotification();
             drawNotificationCenter();
@@ -395,6 +411,19 @@ void Shell::renderPart(Part p) {
         }
     }
     r.endFrame();
+    if (p == PDock && !single_) sendDockIconRects();
+    if (r.seeThrough()) {
+        // blur region = this frame's glass panels (sent with this commit)
+        const auto& g = r.glassRects();
+        bool same = v.glassSent && g.size() == v.glass.size();
+        for (size_t i = 0; same && i < g.size(); i++)
+            same = g[i].x == v.glass[i].x && g[i].y == v.glass[i].y && g[i].w == v.glass[i].w && g[i].h == v.glass[i].h;
+        if (!same) {
+            v.glass = g;
+            v.glassSent = true;
+            v.surf->setBlurRegion(g);
+        }
+    }
 
     // input regions (surface-local)
     if (!single_) {
@@ -462,6 +491,28 @@ std::vector<Menu> Shell::menus() {
     return desktopMenus();
 }
 
+// The compositor minimises a window into its Dock icon (genie): tell it where the icons are.
+void Shell::sendDockIconRects() {
+    platform::Surface* dock = views_[PDock].surf;
+    if (!dock) return;
+    for (auto it = iconRectsSent_.begin(); it != iconRectsSent_.end();) {   // windows that are gone
+        bool alive = std::any_of(dpy_.toplevels().begin(), dpy_.toplevels().end(), [&](auto& t) { return t.id == it->first; });
+        it = alive ? std::next(it) : iconRectsSent_.erase(it);
+    }
+    for (auto& t : dpy_.toplevels()) {
+        auto it = dockIcons_.find(t.appId);
+        if (it == dockIcons_.end() && t.appId.rfind("org.sphere.", 0) == 0) it = dockIcons_.find(t.appId.substr(11));
+        if (it == dockIcons_.end()) continue;
+        Rect r = it->second;
+        auto sent = iconRectsSent_.find(t.id);
+        if (sent != iconRectsSent_.end() && std::fabs(sent->second.x - r.x) < 0.5f && std::fabs(sent->second.y - r.y) < 0.5f &&
+            std::fabs(sent->second.w - r.w) < 0.5f)
+            continue;
+        iconRectsSent_[t.id] = r;
+        dpy_.toplevelSetRectangle(t.id, dock, r);
+    }
+}
+
 // ------------------------------------------------ other apps' windows
 static bool isSphereToplevel(const platform::ForeignToplevel& t) { return t.appId.rfind("org.sphere.", 0) == 0; }
 
@@ -514,24 +565,56 @@ void Shell::activateForeignApp(const std::string& appId) {
     }
 }
 
-// Soft drop shadow for menu-bar text and symbols (no bar background behind
-// them): a few faint, slightly spread copies instead of one hard offset copy.
-template <class F> static void softShadow(F&& draw) {
-    static const float k[][3] = {{0, 1.f, 0.16f}, {0.7f, 1.3f, 0.09f}, {-0.7f, 1.3f, 0.09f}, {0, 2.f, 0.08f}};
-    for (auto& o : k) draw(o[0], o[1], Color::black(o[2]));
+// macOS 26 menu bar: no background. Over a dark wallpaper the text is white with a soft, diffuse
+// halo (a blurred shadow, not an offset copy); over a bright one it turns dark and needs none.
+// The halo is drawn as faint copies on two rings around a point 0.5 px down: about a Gaussian blur
+// of 1.3 px at ~30 % black where they all overlap.
+template <class F> static void softShadow(bool dark, F&& draw) {
+    if (dark) return;
+    draw(0.f, 0.5f, Color::black(0.10f));
+    for (int i = 0; i < 8; i++) {
+        float a = i * 0.785398f;
+        draw(std::cos(a) * 1.0f, 0.5f + std::sin(a) * 1.0f, Color::black(0.05f));
+        draw(std::cos(a + 0.39f) * 2.0f, 0.6f + std::sin(a + 0.39f) * 2.0f, Color::black(0.018f));
+    }
+}
+
+// How bright the wallpaper is where the menu bar sits (its top ~3 %), decoded small once per change.
+void Shell::measureBarBackdrop() {
+    barDark_ = false;
+    if (wallpaper_.empty()) return;   // the Golden Gate scene: a deep sky up there
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(wallpaper_.c_str(), 192, -1, TRUE, nullptr);
+    if (!pb) return;
+    int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), n = gdk_pixbuf_get_n_channels(pb);
+    int stride = gdk_pixbuf_get_rowstride(pb);
+    const guchar* px = gdk_pixbuf_read_pixels(pb);
+    int rows = std::max(1, (int)std::lround(h * 0.035));
+    double sum = 0;
+    for (int y = 0; y < rows; y++)
+        for (int x = 0; x < w; x++) {
+            const guchar* p = px + (size_t)y * stride + (size_t)x * n;
+            sum += (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / 255.0;
+        }
+    g_object_unref(pb);
+    double mean = sum / (rows * (double)w);
+    barDark_ = mean > 0.62;
+    fprintf(stderr, "[shell] menu bar over %s wallpaper (%.2f): %s text\n", barDark_ ? "a bright" : "a dark", mean,
+            barDark_ ? "dark" : "white");
 }
 
 void Shell::drawMenuBar() {
     // No bar background (macOS 26 dropped it): text and symbols carry their
     // own soft shadow, which keeps them legible over the sky.
 
-    const Color ink = Color::white(0.97f);
+    const bool dark = barDark_;
+    const Color ink = dark ? Color::black(0.86f) : Color::white(0.97f);
+    const Color openBg = dark ? Color::black(0.13f) : openBg;
     auto& L = *layout_;
     auto label = [&](const std::string& t, Font f, float size, Color c) -> ui::Node& {
         float w = ts_.measure(f, size, t), h = ts_.lineHeight(f, size);
         ui::Node& n = L.box().size(std::ceil(w) + 1, h);
-        n.onPaint([this, t, f, size, c](const Rect& rc) {
-            softShadow([&](float dx, float dy, Color sc) { ts_.drawIn(R(), f, size, rc.offset(dx, dy), t, sc, 0); });
+        n.onPaint([this, t, f, size, c, dark](const Rect& rc) {
+            softShadow(dark, [&](float dx, float dy, Color sc) { ts_.drawIn(R(), f, size, rc.offset(dx, dy), t, sc, 0); });
             ts_.drawIn(R(), f, size, rc, t, c, 0);
         });
         return n;
@@ -545,14 +628,14 @@ void Shell::drawMenuBar() {
         ui::Node& item = L.box().row().h(20).pad(i == 0 ? 10 : 8, 0).center();
         item.hit("menubar:" + std::to_string(i));
         int idx = (int)i;
-        item.onPaint([this, idx](const Rect& f) {
+        item.onPaint([this, idx, openBg](const Rect& f) {
             menuBarRects_[idx] = f;
-            if (menuOpen_ == idx) R().rect(f, 4, Color::white(0.22f));
+            if (menuOpen_ == idx) R().rect(f, 4, openBg);
         });
         if (i == 0) {
             ui::Node& logo = L.box().size(14, 14);
-            logo.onPaint([this, ink](const Rect& f) {
-                softShadow([&](float dx, float dy, Color sc) { R().icon(f.offset(dx, dy), 100, sc); });
+            logo.onPaint([this, ink, dark](const Rect& f) {
+                softShadow(dark, [&](float dx, float dy, Color sc) { R().icon(f.offset(dx, dy), 100, sc); });
                 R().icon(f, 100, ink);
             });
             item.add(logo);
@@ -567,10 +650,10 @@ void Shell::drawMenuBar() {
     auto glyph = [&](const std::string& sym, int fallback, float w, float h, const std::string& id) {
         ui::Node& b = L.box().row().h(20).pad(8, 0).center().hit(id);
         bool open = (id == "status:control" && ccOpen_) || id == dockMenuFor_;
-        b.onPaint([this, open](const Rect& f) { if (open) R().rect(f, 4, Color::white(0.22f)); });
+        b.onPaint([this, open, openBg](const Rect& f) { if (open) R().rect(f, 4, openBg); });
         ui::Node& ic = L.box().size(w, h);
-        ic.onPaint([this, sym, fallback, ink](const Rect& f) {
-            softShadow([&](float dx, float dy, Color sc) { symbol(f.offset(dx, dy), sym, sc, fallback); });
+        ic.onPaint([this, sym, fallback, ink, dark](const Rect& f) {
+            softShadow(dark, [&](float dx, float dy, Color sc) { symbol(f.offset(dx, dy), sym, sc, fallback); });
             symbol(f, sym, ink, fallback);
         });
         b.add(ic);
@@ -585,12 +668,12 @@ void Shell::drawMenuBar() {
         std::string sym = chg ? "battery.100percent.bolt" : std::string("battery.") + lv + "percent";
         ui::Node& b = L.box().row().h(20).pad(8, 0).center().gap(5).hit("status:battery");
         bool bopen = dockMenuFor_ == "status:battery";
-        b.onPaint([this, bopen](const Rect& f) { if (bopen) R().rect(f, 4, Color::white(0.22f)); });
+        b.onPaint([this, bopen, openBg](const Rect& f) { if (bopen) R().rect(f, 4, openBg); });
         if (sys::gsBool("org.gnome.desktop.interface", "show-battery-percentage", true))
             b.add(label(std::to_string(bat) + "%", Regular, 12, ink));
         ui::Node& ic = L.box().size(27, 13);
-        ic.onPaint([this, sym, ink](const Rect& f) {
-            softShadow([&](float dx, float dy, Color sc) { symbol(f.offset(dx, dy), sym, sc, 102); });
+        ic.onPaint([this, sym, ink, dark](const Rect& f) {
+            softShadow(dark, [&](float dx, float dy, Color sc) { symbol(f.offset(dx, dy), sym, sc, 102); });
             symbol(f, sym, ink, 102);
         });
         b.add(ic);
@@ -602,7 +685,7 @@ void Shell::drawMenuBar() {
     if (settings_.flag("menubar.spotlight")) glyph("magnifyingglass", 103, 15, 15, "status:search");
     glyph("switch.2", 104, 18, 14, "status:control");
     ui::Node& clock = L.box().row().h(20).pad(7, 0).center().hit("status:clock");
-    clock.onPaint([this](const Rect& f) { if (ncOpen_) R().rect(f, 4, Color::white(0.22f)); });
+    clock.onPaint([this, openBg](const Rect& f) { if (ncOpen_) R().rect(f, 4, openBg); });
     clock.add(label(clockText_, Regular, 13, ink));
     root.add(clock);
 
@@ -634,20 +717,20 @@ void Shell::drawPopupMenu(const std::vector<MenuEntry>& entries, float x, float 
         const MenuEntry& e = entries[i];
         if (e.separator) {
             ui::Node& s = L.box().h(11);
-            s.onPaint([this](const Rect& f) { R().rect({f.x + 10, f.cy() - 0.5f, f.w - 20, 1}, 0, Color::white(0.12f)); });
+            s.onPaint([this](const Rect& f) { R().rect({f.x + 10, f.cy() - 0.5f, f.w - 20, 1}, 0, fg(0.12f)); });
             root.add(s);
             continue;
         }
         if (e.header) {
             ui::Node& row = L.box().row().h(22).pad(10.5f, 0).align(YGAlignCenter);
-            row.add(L.label(e.label, Semibold, 11.5f, Color::white(0.50f)).grow().shrink(1));
-            if (!e.shortcut.empty()) row.add(L.label(e.shortcut, Regular, 11.5f, Color::white(0.50f)));
+            row.add(L.label(e.label, Semibold, 11.5f, fg(0.50f)).grow().shrink(1));
+            if (!e.shortcut.empty()) row.add(L.label(e.shortcut, Regular, 11.5f, fg(0.50f)));
             root.add(row);
             continue;
         }
         std::string id = prefix + std::to_string(i);
         bool hot = !e.disabled && hover_ == id;
-        Color ink = e.disabled ? Color::white(0.30f) : hot ? Color::white() : kMenuInk;
+        Color ink = e.disabled ? fg(0.30f) : hot ? Color::white() : menuInk();
         ui::Node& row = L.box().row().h(24).pad(gutter ? 4.f : 10.5f, 0).padEdge(YGEdgeRight, 10.5f).align(YGAlignCenter);
         if (!e.disabled) row.hit(id);
         row.onPaint([this, hot](const Rect& f) { if (hot) R().rect(f, kMenuHiR, kMenuAccent); });
@@ -656,13 +739,14 @@ void Shell::drawPopupMenu(const std::vector<MenuEntry>& entries, float x, float 
             ui::Node& badge = L.box().size(26, 26).margin(YGEdgeRight, 8);
             badge.onPaint([this, e, hot](const Rect& f) {
                 gfx::Renderer& r = R();
-                r.rect(f, f.w / 2, e.iconOn ? (hot ? Color::white(0.28f) : kMenuAccent) : Color::white(hot ? 0.28f : 0.16f));
+                r.rect(f, f.w / 2, e.iconOn ? (hot ? Color::white(0.28f) : kMenuAccent) : hot ? Color::white(0.28f) : fg(0.16f));
                 Rect g{f.x + 6, f.y + 7, 14, 12};
-                symbol(g, e.icon, Color::white(0.32f), 101);           // whole symbol, dim
+                bool onColour = e.iconOn || hot || isDark();
+                symbol(g, e.icon, onColour ? Color::white(0.32f) : fg(0.32f), 101);           // whole symbol, dim
                 float lit = std::clamp(e.iconLevel, 0.f, 1.f);
                 if (lit > 0) {
                     r.pushClip({g.x - 1, g.bottom() - g.h * lit, g.w + 2, g.h * lit + 1});
-                    symbol(g, e.icon, Color::white(), 101);             // the lit bars
+                    symbol(g, e.icon, onColour ? Color::white() : menuInk(), 101);             // the lit bars
                     r.popClip();
                 }
             });
@@ -676,10 +760,10 @@ void Shell::drawPopupMenu(const std::vector<MenuEntry>& entries, float x, float 
         }
         row.add(L.label(e.label, Regular, 13, ink).grow().shrink(1));
         if (!e.shortcut.empty())
-            row.add(L.label(e.shortcut, Regular, 13, e.disabled || hot ? ink : Color::white(0.45f)));
+            row.add(L.label(e.shortcut, Regular, 13, e.disabled || hot ? ink : fg(0.45f)));
         if (!e.trailing.empty()) {
             ui::Node& tr = L.box().size(12, 14).margin(YGEdgeLeft, 8);
-            Color tc = hot ? Color::white() : Color::white(0.50f);
+            Color tc = hot ? Color::white() : fg(0.50f);
             std::string sym = e.trailing;
             tr.onPaint([this, sym, tc](const Rect& f) { symbol(f.inset(1), sym, tc, 0); });
             row.add(tr);
@@ -687,7 +771,7 @@ void Shell::drawPopupMenu(const std::vector<MenuEntry>& entries, float x, float 
         root.add(row);
     }
     root.onPaint([this](const Rect& f) {
-        R().shadow(f.offset(0, 10), kMenuR, 30, Color::black(0.40f));
+        R().shadow(f.offset(0, 10), kMenuR, 30, Color::black(isDark() ? 0.40f : 0.2f));
         R().glass(f, kMenuR, menuGlass());
         popoverBorder(R(), f, kMenuR);
     });
@@ -808,10 +892,15 @@ void Shell::drawDock() {
                         .padEdge(YGEdgeLeft, padX).padEdge(YGEdgeRight, padX).align(YGAlignFlexEnd);
     bar.onPaint([this, radius](const Rect& f) {
         dockRect_ = f;
-        R().shadow(f.offset(0, 10), radius, 30, Color::black(0.30f));
+        R().shadow(f.offset(0, 10), radius, 30, Color::black(isDark() ? 0.30f : 0.18f));
         GlassStyle g = liquidGlass();
-        g.tint = Color{0.11f, 0.11f, 0.12f, 1};   // dark-mode dock glass
-        g.tintAmount = 0.30f;
+        if (isDark()) {
+            g.tint = Color{0.11f, 0.11f, 0.12f, 1};   // dark-mode dock glass
+            g.tintAmount = 0.30f;
+        } else {
+            g.tint = Color::white();                  // light: clear, slightly milky
+            g.tintAmount = 0.28f;
+        }
         R().glass(f, radius, g);
     });
 
@@ -820,7 +909,7 @@ void Shell::drawDock() {
         if (sl.kind == KSep) {
             ui::Node& sep = L.box().size(sepW, tile).alignSelf(YGAlignCenter);
             sep.onPaint([this, tile](const Rect& f) {
-                R().rect({f.cx() - 0.5f, f.cy() - tile * 0.40f, 1, tile * 0.80f}, 0, Color::white(0.28f));
+                R().rect({f.cx() - 0.5f, f.cy() - tile * 0.40f, 1, tile * 0.80f}, 0, fg(0.28f));
             });
             bar.add(sep);
             continue;
@@ -850,6 +939,10 @@ void Shell::drawDock() {
         icon.onPaint([this, sl, running, padBot, indicators](const Rect& f0) {
             gfx::Renderer& r = R();
             Rect f = f0;
+            {   // genie target for this app's windows (surface-local)
+                std::string app = sl.kind == KPin ? std::string(dock_[sl.pin].appId) : sl.kind == KRun || sl.kind == KForeign ? sl.app : "";
+                if (!app.empty()) dockIcons_[app] = Rect{f0.x - r.originX(), f0.y - r.originY(), f0.w, f0.h};
+            }
             auto an = dockAnim_.find(sl.id);
             if (an != dockAnim_.end() && an->second.bounce >= 0) {
                 float t = an->second.bounce;
@@ -907,7 +1000,7 @@ void Shell::drawDock() {
             }
             if (pressed) r.rect(f.inset(f.w * 0.06f), f.w * 0.2f, Color::black(0.35f));
             if (running && indicators)
-                r.rect({f0.cx() - 2, dockRect_.bottom() - padBot * 0.5f - 2, 4, 4}, 2, Color::white(0.85f));
+                r.rect({f0.cx() - 2, dockRect_.bottom() - padBot * 0.5f - 2, 4, 4}, 2, fg(0.85f));
         });
         cell.add(icon);
         bar.add(cell);
@@ -927,10 +1020,10 @@ void Shell::drawTooltip() {
     float tw = ts_.measure(Medium, 13, name);
     Rect tip{icon.cx() - tw / 2 - 12, icon.y - 40, tw + 24, 26};
     // Tahoe dock tooltip: a capsule
-    R().shadow(tip.offset(0, 4), tip.h / 2, 12, Color::black(0.35f));
+    R().shadow(tip.offset(0, 4), tip.h / 2, 12, Color::black(isDark() ? 0.35f : 0.18f));
     R().glass(tip, tip.h / 2, menuGlass());
     popoverBorder(R(), tip, tip.h / 2);
-    ts_.drawIn(R(), Medium, 13, tip, name, kMenuInk, 1);
+    ts_.drawIn(R(), Medium, 13, tip, name, menuInk(), 1);
 }
 
 // ------------------------------------------------------------ dock: apps
@@ -1076,22 +1169,26 @@ void Shell::drawControlCenter() {
 
     ui::Node& root = L.box().column().w(CW).pad(pad).gap(gap).hit("cc");
     root.onPaint([this](const Rect& f) {
-        R().shadow(f.offset(0, 12), 22, 32, Color::black(0.40f));
-        R().glass(f, 22, menuGlass());
-        popoverBorder(R(), f, 22);
+        R().shadow(f.offset(0, 12), 28, 32, Color::black(isDark() ? 0.40f : 0.2f));
+        R().glass(f, 28, menuGlass());
+        popoverBorder(R(), f, 28);
     });
     auto card = [this](ui::Node& n) -> ui::Node& {
+        // Tahoe modules: glass pills, concentric with the panel (28 - 12 = 16 + rim),
+        // a specular rim brightest at the top-left
         n.onPaint([this](const Rect& f) {
-            R().rect(f, 16, Color::white(0.075f));
-            R().rectBorder(f, 16, Color::black(0), 0.6f, Color::white(0.10f));
+            R().rect(f, 18, Color::white(isDark() ? 0.075f : 0.42f));
+            const float inner[4] = {0.30f, 0.07f, 0.05f, 0.20f};
+            const float innerLight[4] = {0.95f, 0.5f, 0.35f, 0.8f};
+            R().rimGradient(f, 18, 1, Color::white(), isDark() ? inner : innerLight, 0.25f, 0.75f, true);
         });
         return n;
     };
     auto toggle = [&](int icon, const std::string& sym, bool on, const std::string& id, float d) -> ui::Node& {
         ui::Node& b = L.box().size(d, d).hit(id);
         b.onPaint([this, icon, sym, on, d](const Rect& f) {
-            R().rect(f, d / 2, on ? kMenuAccent : Color::white(0.14f));
-            symbol(f.inset(d * 0.275f), sym, Color::white(on ? 1.f : 0.85f), icon);
+            R().rect(f, d / 2, on ? kMenuAccent : fg(0.14f));
+            symbol(f.inset(d * 0.275f), sym, on ? Color::white() : fg(0.85f), icon);
         });
         return b;
     };
@@ -1099,7 +1196,7 @@ void Shell::drawControlCenter() {
         ui::Node& row = L.box().row().align(YGAlignCenter).gap(9);
         row.add(toggle(icon, sym, on, id, 30));
         ui::Node& col = L.box().column().shrink(1);
-        col.add(L.label(title, Semibold, 12.5f, kMenuInk));
+        col.add(L.label(title, Semibold, 12.5f, menuInk()));
         col.add(L.label(sub, Regular, 11.5f, kInk2));
         row.add(col);
         return row;
@@ -1119,7 +1216,7 @@ void Shell::drawControlCenter() {
     ui::Node& right = L.box().column().grow(1).gap(gap);
     ui::Node& fc = card(L.box().row().grow(1).pad(11, 0).align(YGAlignCenter).gap(9));
     fc.add(toggle(123, "moon.fill", focus, "cc:focus", 30));
-    fc.add(L.label("Focus", Semibold, 12.5f, kMenuInk));
+    fc.add(L.label("Focus", Semibold, 12.5f, menuInk()));
     right.add(fc);
     ui::Node& small = L.box().row().grow(1).gap(gap);
     for (int k = 0; k < 2; k++) {
@@ -1128,9 +1225,9 @@ void Shell::drawControlCenter() {
         ui::Node& ic = L.box().size(20, 16);
         int icon = k == 0 ? 112 : 134;
         std::string sym = k == 0 ? "rectangle.on.rectangle" : "circle.lefthalf.filled";
-        ic.onPaint([this, icon, sym](const Rect& f) { symbol(f, sym, kMenuInk, icon); });
+        ic.onPaint([this, icon, sym](const Rect& f) { symbol(f, sym, menuInk(), icon); });
         t.add(ic);
-        t.add(L.label(k == 0 ? "Mirroring" : "Dark Mode", Medium, 10.5f, kMenuInk));
+        t.add(L.label(k == 0 ? "Mirroring" : "Dark Mode", Medium, 10.5f, menuInk()));
         small.add(t);
     }
     right.add(small);
@@ -1139,13 +1236,14 @@ void Shell::drawControlCenter() {
 
     auto slider = [&](int idx, const std::string& title, int iconL, float value) {
         ui::Node& c = card(L.box().column().pad(11).gap(8));
-        c.add(L.label(title, Semibold, 12.5f, kMenuInk));
+        c.add(L.label(title, Semibold, 12.5f, menuInk()));
         ui::Node& track = L.box().h(24).hit("cc:slider:" + std::to_string(idx));
         track.onPaint([this, idx, iconL, value](const Rect& f) {
             ccSlider_[idx] = f;
-            R().rect(f, 12, Color::white(0.12f));
+            R().rect(f, 12, fg(0.12f));
             float fw = std::max(f.h, f.w * value);
             R().rect({f.x, f.y, fw, f.h}, 12, Color::white(0.92f));
+            if (!isDark()) R().rectBorder({f.x, f.y, fw, f.h}, 12, Color::black(0), 0.75f, Color::black(0.10f));   // white on a light card
             std::string sym = iconL == 124 ? "sun.max.fill"
                             : value <= 0.01f ? "speaker.slash.fill" : value < 0.34f ? "speaker.wave.1.fill"
                             : value < 0.67f ? "speaker.wave.2.fill" : "speaker.wave.3.fill";
@@ -1162,11 +1260,11 @@ void Shell::drawControlCenter() {
     art.onPaint([this](const Rect& f) { appIcon(f, 3, "Music"); });
     np.add(art);
     ui::Node& npc = L.box().column().grow(1);
-    npc.add(L.label("Not Playing", Semibold, 12.5f, kMenuInk));
+    npc.add(L.label("Not Playing", Semibold, 12.5f, menuInk()));
     npc.add(L.label("Music", Regular, 11.5f, kInk2));
     np.add(npc);
     ui::Node& play = L.box().size(14, 16).hit("cc:play");
-    play.onPaint([this](const Rect& f) { symbol(f, "play.fill", kMenuInk, 126); });
+    play.onPaint([this](const Rect& f) { symbol(f, "play.fill", menuInk(), 126); });
     np.add(play);
     root.add(np);
 
@@ -1209,15 +1307,15 @@ void Shell::drawNotification() {
     float e = t < 0.4f ? easeOut(t / 0.4f) : t > life - 0.4f ? easeOut((life - t) / 0.4f) : 1.f;
     Rect f{W_ - 356 - 12 + (1 - e) * 380, kMenuBarH + 8 + (ccOpen_ ? 420 : 0), 356, 68};
     noteRect_ = f;
-    R().shadow(f.offset(0, 10), 18, 28, Color::black(0.35f));
+    R().shadow(f.offset(0, 10), 18, 28, Color::black(isDark() ? 0.35f : 0.18f));
     R().glass(f, 18, menuGlass());
     popoverBorder(R(), f, 18);
     if (noteIcon_ == 106 || noteIcon_ == 105)
         symbol({f.x + 14, f.y + 16, 36, 36}, noteIcon_ == 105 ? "folder.fill" : "text.document",
-               noteIcon_ == 105 ? Color::rgb(100, 178, 255) : kMenuInk, noteIcon_);
+               noteIcon_ == 105 ? Color::rgb(100, 178, 255) : menuInk(), noteIcon_);
     else appIcon({f.x + 12, f.y + 14, 40, 40}, noteIcon_, noteFile_);
-    ts_.draw(R(), Semibold, 13.5f, f.x + 62, f.y + 15, noteTitle_, kMenuInk);
-    ts_.draw(R(), Regular, 12.5f, f.x + 62, f.y + 35, ts_.ellipsize(Regular, 12.5f, noteBody_, f.w - 74), Color::white(0.62f));
+    ts_.draw(R(), Semibold, 13.5f, f.x + 62, f.y + 15, noteTitle_, menuInk());
+    ts_.draw(R(), Regular, 12.5f, f.x + 62, f.y + 35, ts_.ellipsize(Regular, 12.5f, noteBody_, f.w - 74), fg(0.62f));
     cur_->hits.push_back({"note", f});
 }
 
@@ -1296,6 +1394,17 @@ void Shell::clientMessage(Client& c, const Msg& m) {
     } else if (v == "launchpad") {
         if (lpOpen_) closeLaunchpad();
         else openLaunchpad();
+    } else if (v == "menu-item" && m.size() >= 3) {   // tests / scripting: sphere-shell --send menu-item View "Always on top"
+        if (const platform::ForeignToplevel* t = activeForeign()) {
+            std::vector<std::function<void()>> fns;
+            for (auto& menu : appMenus_.build(dpy_, *t, fns))
+                if (menu.title == m[1])
+                    for (auto& e : menu.items)
+                        if (e.label == m[2] && e.action > 0 && e.action <= (int)fns.size()) {
+                            fprintf(stderr, "[shell] menu-item: %s > %s\n", m[1].c_str(), m[2].c_str());
+                            fns[e.action - 1]();
+                        }
+        }
     } else if (v == "volume-up" || v == "volume-down" || v == "volume-mute") {   // media keys (labwc keybinds)
         sys::refreshStatus();
         if (v == "volume-mute") sys::setMuted(!sys::audio().muted);
@@ -1536,6 +1645,7 @@ void Shell::refreshWallpaper(bool startup) {
     wallpaper_ = w.path;
     fprintf(stderr, "[shell] wallpaper (%s): %s\n", w.source.c_str(),
             w.path.empty() ? "procedural Golden Gate" : w.path.c_str());
+    measureBarBackdrop();
     if (startup) return;
     for (auto& v : views_)
         if (v.r) v.r->setWallpaperImage(wallpaper_);
@@ -1579,7 +1689,7 @@ void Shell::tick() {
         for (auto& m : menus()) {
             all += "  [" + m.title + "]";
             for (auto& e : m.items)
-                all += e.separator ? std::string(" |") : " " + std::string(e.header ? "#" : "") + e.label + (e.disabled ? "(-)" : "") + (e.checked ? "(v)" : "");
+                all += e.separator ? std::string(" |") : " " + std::string(e.header ? "#" : "") + e.label + (e.disabled ? "(-)" : "") + (e.checked ? "(v)" : "") + (e.shortcut.empty() ? "" : "[" + e.shortcut + "]");
             all += "\n";
         }
         static std::string last;
@@ -1599,6 +1709,10 @@ void Shell::tick() {
     if (!wallpaperFixed_ && now() - wallpaperChecked_ > 2) {
         wallpaperChecked_ = now();
         refreshWallpaper(false);
+        if (wantDark() != isDark()) {   // Dark Mode switched (Control Center, Settings)
+            setDark(!isDark());
+            redrawAll();
+        }
     }
     char buf[64];
     time_t t = time(nullptr);

@@ -71,9 +71,15 @@ private:
     bool place(int w, int h, int& x, int& y);
     void resetAtlas();
     void loadTrak(FaceInfo& fi);
+    bool openFace(FaceInfo& fi, const std::string& path, int index);
+    // a face that has `cp` (fontconfig's choice for that character: the user's fonts.conf decides,
+    // e.g. SF Thonburi for Thai), near `weight`; -1 if no font has it
+    int fallbackFace(uint32_t cp, int weight);
 
     FT_Library lib_ = nullptr;
-    FaceInfo faces_[kSlots];
+    std::vector<FaceInfo> faces_ = std::vector<FaceInfo>(kSlots);   // the slots, then fallbacks found on demand
+    std::unordered_map<uint64_t, int> fallbackFor_;                  // (codepoint, weight) -> face
+    std::unordered_map<std::string, int> faceByFile_;                // "path#index" -> face
     hb_buffer_t* buf_ = nullptr;
     std::unordered_map<uint64_t, Glyph> cache_;
     std::unordered_map<std::string, Shaped> shaped_;

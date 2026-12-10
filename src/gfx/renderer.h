@@ -1,6 +1,7 @@
 #pragma once
 #include "gfx/gl_util.h"
 #include "gfx/types.h"
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,6 +28,9 @@ struct GlassStyle {
     float veil = 0.05f;      // white veil over the glass
     bool dark = true;        // dark appearance (edge light / hairline strengths)
     bool edgeLight = true;   // false: no built-in rim (the caller draws its own)
+    // With compositor blur (setSeeThrough): tint opacity over the real backdrop
+    // (< 0: tintAmount). Frost, lens and saturation are then the compositor's.
+    float seeAmount = -1;
 };
 
 // Immediate-mode 2D renderer. All coordinates are logical pixels with a
@@ -60,6 +64,12 @@ public:
     void captureBackdrop();
     // Scales the frosted blur radius (1 = WacOS's sigma 16 px).
     void setBlurScale(float k) { blurScale_ = k; }
+    // The compositor blurs what is behind the surface (ext-background-effect):
+    // glass() then replaces what was drawn under it with its translucent tint
+    // and rim only, and records its rect (surface coordinates) for the region.
+    void setSeeThrough(bool on) { seeThrough_ = on; }
+    bool seeThrough() const { return seeThrough_; }
+    const std::vector<Rect>& glassRects() const { return glassRects_; }
 
     void rect(const Rect& r, float radius, Color c) { rectGradient(r, radius, c, c); }
     void rectGradient(const Rect& r, float radius, Color top, Color bottom);
@@ -73,6 +83,14 @@ public:
                      const float stops[4], float p1, float p2, bool diagonal);
     void shadow(const Rect& r, float radius, float blur, Color c);
     void glass(const Rect& r, float radius, const GlassStyle& g);
+    // Liquid glass: the smooth union of up to 6 rounded rects, which pull
+    // together and merge like drops of water within `k` px of each other
+    // (sphere's Spotlight). The first shape sets the lens thickness.
+    struct Blob { Rect r; float radius; };
+    void glassBlobs(const std::vector<Blob>& blobs, float k, const GlassStyle& g);
+    // Scales what is already drawn inside the rounded rect by (1 - coverage):
+    // a hole down to whatever the compositor shows behind the surface.
+    void erase(const Rect& r, float radius);
     void icon(const Rect& r, int id, Color mono = Color::white());
     // macOS 26/27 window button: kind 0 close, 1 minimise, 2 zoom,
     // 3 inactive (light mode), 4 inactive (dark mode); glyph = hover symbol.
@@ -83,6 +101,12 @@ public:
     // the image is decoded already scaled to cover that size (keeps aspect).
     // Returns an empty Texture if the file can't be read; failures are cached.
     Texture loadImage(const std::string& path, int fitW = 0, int fitH = 0, bool contain = false);
+    // The same, decoded on a background thread (through the shared freedesktop thumbnail cache,
+    // ~/.cache/thumbnails, when the size is thumbnail-sized): an empty Texture until it is ready.
+    // Call takeDecoded() every tick and redraw when it returns true.
+    Texture loadImageAsync(const std::string& path, int fitW, int fitH, bool contain = false);
+    bool takeDecoded();
+    bool decoding() const;   // images still queued
     // SF Symbol SVG (one path of M/L/Q/Z, y flipped, exported from the font, so
     // the canvas is the glyph's advance box and badges even stick out of it):
     // rasterises just the outline's tight bounds, scaled to fit boxW x boxH
@@ -130,10 +154,16 @@ private:
     float w_ = 0, h_ = 0, scale_ = 1, opacity_ = 1;
     float ox_ = 0, oy_ = 0, sw_ = 0, sh_ = 0;   // origin on the screen, screen size (0 = own size)
     bool wallDirty_ = true;
+    bool seeThrough_ = false;
+    std::vector<Rect> glassRects_;
+    void glassUniforms(const Rect& r, float radius, const GlassStyle& g);
     std::vector<Rect> clips_;
     struct TV { float x, y, u, v, r, g, b, a; };
     std::vector<TV> text_verts_;
     std::unordered_map<std::string, Texture> images_;
+    struct ImageJobs;
+    std::shared_ptr<ImageJobs> jobs_;
+    Texture upload(int w, int h, const unsigned char* rgbaBottomUp);
     std::string wallPath_;
 };
 

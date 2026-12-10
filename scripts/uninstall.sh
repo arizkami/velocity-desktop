@@ -14,5 +14,9 @@ if [ "$(id -u)" != 0 ] && [ ! -w "$(dirname "$PREFIX")" ]; then
 fi
 entry=/usr/share/wayland-sessions/sphereos.desktop
 if [ -f "$entry" ] && grep -q "^Exec=$PREFIX/bin/sphereos-session" "$entry"; then rm -f "$entry"; fi
+service=/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.sphere.service
+if [ -f "$service" ] && grep -q "^Exec=$PREFIX/bin/sphere-files" "$service"; then
+  rm -f "$service" /usr/share/xdg-desktop-portal/portals/sphere.portal
+fi
 rm -rf "$PREFIX"
 echo "[sphereos] removed $PREFIX"

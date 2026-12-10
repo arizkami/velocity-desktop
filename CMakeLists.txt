@@ -53,6 +53,8 @@ wl_protocol(wlr-layer-shell-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-
 wl_protocol(wlr-screencopy-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-screencopy-unstable-v1.xml)
 wl_protocol(wlr-output-management-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-output-management-unstable-v1.xml)
 wl_protocol(wlr-foreign-toplevel-management-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-foreign-toplevel-management-unstable-v1.xml)
+wl_protocol(virtual-keyboard-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/virtual-keyboard-unstable-v1.xml)
+wl_protocol(wlr-virtual-pointer-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml)
 # vendored (Weston, MIT): lets sphere-shell be Weston's desktop-shell client
 wl_protocol(weston-desktop-shell ${CMAKE_SOURCE_DIR}/protocols/weston-desktop-shell.xml)
 
@@ -97,11 +99,52 @@ function(sphere_program name)
   target_compile_options(${name} PRIVATE ${SPHERE_WARNINGS})
 endfunction()
 sphere_program(sphere-shell src/shell/main.cpp src/shell/shell.cpp src/shell/launchpad.cpp src/shell/topbar.cpp src/shell/missioncontrol.cpp src/shell/notifyd.cpp src/shell/appmenus.cpp src/shell/auth.cpp)
-sphere_program(sphere-files src/apps/files/main.cpp)
+sphere_program(sphere-files src/apps/files/main.cpp src/apps/files/ops.cpp src/apps/files/common.cpp
+               src/apps/files/quicklook.cpp src/apps/files/info.cpp src/apps/files/portal.cpp)
 sphere_program(sphere-terminal src/apps/terminal/main.cpp)
 sphere_program(sphere-settings src/apps/settings/main.cpp)
 sphere_program(sphere-displays src/tools/displays.cpp)
 sphere_program(sphere-screenshot src/tools/screenshot.cpp)
+sphere_program(sphere-vinput tools/headless/vinput.cpp)   # tests only: pointer / keyboard input for a headless compositor
+
+# ---- sphere-compositor (wlroots 0.19; optional until it replaces labwc: docs/compositor-plan.md) ----
+pkg_check_modules(WLROOTS IMPORTED_TARGET wlroots-0.19 wayland-server libinput xcb pangocairo cairo pixman-1 libdrm xkbcommon egl glesv2)
+if(WLROOTS_FOUND)
+  set(SPROTO_DIR ${CMAKE_BINARY_DIR}/protocols-server)
+  file(MAKE_DIRECTORY ${SPROTO_DIR})
+  set(SPROTO_HDRS)
+  # the server headers wlroots' own headers include
+  foreach(p "xdg-shell|stable/xdg-shell/xdg-shell.xml" "cursor-shape-v1|staging/cursor-shape/cursor-shape-v1.xml"
+            "tablet-v2|stable/tablet/tablet-v2.xml" "pointer-constraints-unstable-v1|unstable/pointer-constraints/pointer-constraints-unstable-v1.xml"
+            "wlr-layer-shell-unstable-v1|@/protocols/wlr-layer-shell-unstable-v1.xml")
+    string(REPLACE "|" ";" pp "${p}")
+    list(GET pp 0 name)
+    list(GET pp 1 xml)
+    if(xml MATCHES "^@")
+      string(REPLACE "@" "${CMAKE_SOURCE_DIR}" xml "${xml}")
+    else()
+      set(xml ${WAYLAND_PROTOCOLS_DIR}/${xml})
+    endif()
+    add_custom_command(OUTPUT ${SPROTO_DIR}/${name}-protocol.h
+      COMMAND ${WAYLAND_SCANNER} server-header ${xml} ${SPROTO_DIR}/${name}-protocol.h DEPENDS ${xml} VERBATIM)
+    list(APPEND SPROTO_HDRS ${SPROTO_DIR}/${name}-protocol.h)
+  endforeach()
+  # protocols sphere-compositor implements itself (wlroots 0.19 has no helper for them)
+  set(EBE_XML ${WAYLAND_PROTOCOLS_DIR}/staging/ext-background-effect/ext-background-effect-v1.xml)
+  add_custom_command(OUTPUT ${SPROTO_DIR}/ext-background-effect-v1-protocol.h ${SPROTO_DIR}/ext-background-effect-v1-protocol.c
+    COMMAND ${WAYLAND_SCANNER} server-header ${EBE_XML} ${SPROTO_DIR}/ext-background-effect-v1-protocol.h
+    COMMAND ${WAYLAND_SCANNER} private-code ${EBE_XML} ${SPROTO_DIR}/ext-background-effect-v1-protocol.c
+    DEPENDS ${EBE_XML} VERBATIM)
+  list(APPEND SPROTO_HDRS ${SPROTO_DIR}/ext-background-effect-v1-protocol.h ${SPROTO_DIR}/ext-background-effect-v1-protocol.c)
+  add_executable(sphere-compositor src/compositor/main.cpp src/compositor/output.cpp src/compositor/view.cpp
+                 src/compositor/input.cpp src/compositor/deco.cpp src/compositor/blur.cpp src/compositor/anim.cpp ${SPROTO_HDRS})
+  target_include_directories(sphere-compositor PRIVATE ${SPROTO_DIR})
+  target_link_libraries(sphere-compositor PRIVATE PkgConfig::WLROOTS m)
+  target_compile_options(sphere-compositor PRIVATE ${SPHERE_WARNINGS})
+  install(TARGETS sphere-compositor RUNTIME DESTINATION bin)
+else()
+  message(STATUS "wlroots-0.19 development files not found: sphere-compositor is not built")
+endif()
 
 # ---- install (scripts/install.sh; default prefix /opt/sphereos) ----
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -113,4 +156,5 @@ install(PROGRAMS session/sphereos-session session/sphereos-shell-start session/s
         DESTINATION bin)
 install(FILES session/sphereos-portals.conf DESTINATION share/xdg-desktop-portal)
 install(DIRECTORY themes/SphereOS DESTINATION share/themes)   # window style for other apps (labwc, GTK 3/4)
+install(FILES session/window-rules DESTINATION share/sphereos)  # sphere-compositor: lights over Electron apps' buttons
 install(FILES README.md DESTINATION .)

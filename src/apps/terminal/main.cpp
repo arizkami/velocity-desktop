@@ -162,12 +162,24 @@ void Terminal::build(ui::Node& root, bool focused) {
     const float cw = ts().measure(Mono, size, "M");
     int cols = std::max(10, (int)((W.w - 28) / cw));
     int rowsN = std::max(1, (int)((W.h - kTermBar - 16) / lh));
-    root.column().onPaint([&R](const Rect& f) {
-        R.rect(f, kWinR, Color::rgb(30, 30, 30));
+    bool see = seeThrough();
+    root.column().onPaint([&R, see](const Rect& f) {
+        if (see) {
+            // macOS 26 "Clear Dark": the window is glass (the compositor blurs
+            // the desktop behind it) with a dark tint the text reads on; the
+            // title bar is the same glass, a hairline under it
+            R.erase(f, kWinR);
+            // ("Clear Light" in the light appearance: a white tint, dark text)
+            R.rect(f, kWinR, isDark() ? Color{0.075f, 0.075f, 0.085f, 0.74f} : Color{0.98f, 0.98f, 0.985f, 0.72f});
+            R.rect({f.x, f.y + kTermBar, f.w, 1}, 0, fg(0.07f));
+            return;
+        }
+        bool d = isDark();   // light: macOS's "Basic", black on white
+        R.rect(f, kWinR, d ? Color::rgb(30, 30, 30) : Color::white());
         R.pushClip({f.x, f.y, f.w, kTermBar});
-        R.rect(f, kWinR, Color::rgb(43, 42, 42));
+        R.rect(f, kWinR, d ? Color::rgb(43, 42, 42) : Color::rgb(236, 236, 236));
         R.popClip();
-        R.rect({f.x, f.y + kTermBar, f.w, 1}, 0, Color::black(0.6f));
+        R.rect({f.x, f.y + kTermBar, f.w, 1}, 0, Color::black(d ? 0.6f : 0.12f));
     });
     std::string base = cwd_ == sysinfo::homeDir() ? sysinfo::username() : fs::path(cwd_).filename().string();
     if (base.empty()) base = "/";
@@ -179,7 +191,7 @@ void Terminal::build(ui::Node& root, bool focused) {
     });
     bar.add(fold);
     bar.add(L.label(base + " — sh — " + std::to_string(cols) + "×" + std::to_string(rowsN), Semibold, 13,
-                    Color::white(focused ? 0.78f : 0.45f)));
+                    fg(focused ? 0.78f : 0.45f)));
     root.add(bar);
 
     ui::Node& body = L.box().grow().clip().hit("text");
@@ -215,14 +227,14 @@ void Terminal::build(ui::Node& root, bool focused) {
         int rows = std::max(1, (int)(f.h / lh));
         size_t start = dl.size() > (size_t)rows ? dl.size() - rows : 0;
         float y = f.y;
-        const Color textCol = Color::rgb(242, 242, 242);
+        const Color textCol = isDark() ? Color::rgb(242, 242, 242) : Color::rgb(28, 28, 30);
         for (size_t i = start; i < dl.size(); i++) {
             float x = f.x;
             if (!dl[i].prompt.empty()) x += ts().draw(R, Mono, size, x, y, dl[i].prompt, textCol);
             x += ts().draw(R, Mono, size, x, y, dl[i].text, textCol);
             if (i + 1 == dl.size()) {
-                if (caret) R.rect({x, y, cw, lh}, 0, Color::white(0.55f));
-                else if (!focused) R.rectBorder({x, y, cw, lh}, 0, Color::black(0), 1, Color::white(0.45f));
+                if (caret) R.rect({x, y, cw, lh}, 0, fg(0.55f));
+                else if (!focused) R.rectBorder({x, y, cw, lh}, 0, Color::black(0), 1, fg(0.45f));
             }
             y += lh;
         }

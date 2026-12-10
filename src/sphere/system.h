@@ -194,7 +194,15 @@ std::vector<std::pair<std::string, std::string>> inputSources();
 // ------------------------------------------------------------ wallpaper
 // the desktop-wide picture (org.gnome.desktop.background, light and dark)
 void setWallpaper(const std::string& path);
-std::vector<std::string> wallpaperChoices();   // /usr/share/backgrounds, ~/Pictures/Wallpapers, ./wallpapers
+// pictures to offer: ~/Pictures/Wallpapers (all), ~/Pictures (top level), SphereOS's wallpapers/,
+// /usr/share/backgrounds; the user's own first
+std::vector<std::string> wallpaperChoices();
+bool isPicture(const std::string& path);   // by extension: jpg jpeg png webp bmp gif tif tiff avif heic
+
+// The desktop's file chooser (xdg-desktop-portal FileChooser.OpenFile). `done` runs from pump() with the
+// chosen local paths (empty when cancelled); false if there is no portal. mimeTypes: e.g. {"image/*"}.
+bool pickFiles(const std::string& title, const std::vector<std::string>& mimeTypes, const std::string& folder,
+               bool multiple, std::function<void(std::vector<std::string>)> done);
 
 // ------------------------------------------------------------ GSettings
 // Missing schemas/keys read as `def` and ignore writes (not every desktop

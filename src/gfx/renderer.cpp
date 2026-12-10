@@ -4,7 +4,15 @@
 #include <png.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <cmath>
+#include <algorithm>
+#include <condition_variable>
 #include <cstdio>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
 
 namespace gfx {
 
@@ -81,40 +89,18 @@ void Renderer::resize(int physW, int physH, float scale) {
     wallDirty_ = true;   // baked lazily, on the first drawWallpaper()
 }
 
-Texture Renderer::loadImage(const std::string& path, int fitW, int fitH, bool contain) {
-    std::string key = path + "@" + std::to_string(fitW) + "x" + std::to_string(fitH) + (contain ? "c" : "");
-    if (auto it = images_.find(key); it != images_.end()) return it->second;
-    Texture t;
-    GError* err = nullptr;
-    GdkPixbuf* pb = nullptr;
-    int iw = 0, ih = 0;
-    if (contain && fitW > 0 && fitH > 0) {
-        // fit inside (vector files are rasterised at exactly this size)
-        pb = gdk_pixbuf_new_from_file_at_size(path.c_str(), fitW, fitH, &err);
-    } else if (fitW > 0 && fitH > 0 && gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) && iw > 0 && ih > 0) {
-        // decode straight at "cover" size: a 6K photo never sits in RAM at full size
-        double s = std::min(1.0, std::max((double)fitW / iw, (double)fitH / ih));
-        pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), (int)std::ceil(iw * s), (int)std::ceil(ih * s), TRUE, &err);
-    } else {
-        pb = gdk_pixbuf_new_from_file(path.c_str(), &err);
-    }
-    if (!pb) {
-        fprintf(stderr, "[gfx] can't load %s: %s\n", path.c_str(), err ? err->message : "?");
-        if (err) g_error_free(err);
-        images_[key] = t;
-        return t;
-    }
-    t.w = gdk_pixbuf_get_width(pb);
-    t.h = gdk_pixbuf_get_height(pb);
+// premultiplied RGBA, rows bottom-up (the image shader samples with a flipped v)
+static void toRgba(GdkPixbuf* pb, int& w, int& h, std::vector<unsigned char>& buf) {
+    w = gdk_pixbuf_get_width(pb);
+    h = gdk_pixbuf_get_height(pb);
     int n = gdk_pixbuf_get_n_channels(pb), stride = gdk_pixbuf_get_rowstride(pb);
     bool alpha = gdk_pixbuf_get_has_alpha(pb);
     const guchar* px = gdk_pixbuf_read_pixels(pb);
-    // premultiplied RGBA, rows bottom-up (the image shader samples with a flipped v)
-    std::vector<unsigned char> buf((size_t)t.w * t.h * 4);
-    for (int y = 0; y < t.h; y++) {
+    buf.resize((size_t)w * h * 4);
+    for (int y = 0; y < h; y++) {
         const guchar* src = px + (size_t)y * stride;
-        unsigned char* dst = buf.data() + (size_t)(t.h - 1 - y) * t.w * 4;
-        for (int x = 0; x < t.w; x++, src += n, dst += 4) {
+        unsigned char* dst = buf.data() + (size_t)(h - 1 - y) * w * 4;
+        for (int x = 0; x < w; x++, src += n, dst += 4) {
             unsigned a = alpha ? src[3] : 255;
             dst[0] = (unsigned char)((src[0] * a + 127) / 255);
             dst[1] = (unsigned char)((src[1] * a + 127) / 255);
@@ -122,18 +108,200 @@ Texture Renderer::loadImage(const std::string& path, int fitW, int fitH, bool co
             dst[3] = (unsigned char)a;
         }
     }
-    g_object_unref(pb);
+}
+
+// decoded at "cover" (or "contain") size: a 6K photo never sits in RAM at full size
+static GdkPixbuf* decodeScaled(const std::string& path, int fitW, int fitH, bool contain, GError** err) {
+    int iw = 0, ih = 0;
+    if (contain && fitW > 0 && fitH > 0) return gdk_pixbuf_new_from_file_at_size(path.c_str(), fitW, fitH, err);
+    if (fitW > 0 && fitH > 0 && gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) && iw > 0 && ih > 0) {
+        double s = std::min(1.0, std::max((double)fitW / iw, (double)fitH / ih));
+        return gdk_pixbuf_new_from_file_at_scale(path.c_str(), (int)std::ceil(iw * s), (int)std::ceil(ih * s), TRUE, err);
+    }
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file(path.c_str(), err);
+    if (pb) {   // EXIF orientation (camera photos)
+        GdkPixbuf* o = gdk_pixbuf_apply_embedded_orientation(pb);
+        g_object_unref(pb);
+        pb = o;
+    }
+    return pb;
+}
+
+Texture Renderer::upload(int w, int h, const unsigned char* px) {
+    Texture t;
+    t.w = w;
+    t.h = h;
     glGenTextures(1, &t.id);
     glBindTexture(GL_TEXTURE_2D, t.id);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, t.w, t.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return t;
+}
+
+static std::string imageKey(const std::string& path, int fitW, int fitH, bool contain) {
+    return path + "@" + std::to_string(fitW) + "x" + std::to_string(fitH) + (contain ? "c" : "");
+}
+
+Texture Renderer::loadImage(const std::string& path, int fitW, int fitH, bool contain) {
+    std::string key = imageKey(path, fitW, fitH, contain);
+    if (auto it = images_.find(key); it != images_.end()) return it->second;
+    Texture t;
+    GError* err = nullptr;
+    GdkPixbuf* pb = decodeScaled(path, fitW, fitH, contain, &err);
+    if (!pb) {
+        fprintf(stderr, "[gfx] can't load %s: %s\n", path.c_str(), err ? err->message : "?");
+        if (err) g_error_free(err);
+        images_[key] = t;
+        return t;
+    }
+    std::vector<unsigned char> buf;
+    int w, h;
+    toRgba(pb, w, h, buf);
+    g_object_unref(pb);
+    t = upload(w, h, buf.data());
     images_[key] = t;
     return t;
+}
+
+// ------------------------------------------------------------ background decoding
+// freedesktop thumbnail spec: ~/.cache/thumbnails/{normal 128, large 256, x-large 512}/md5(uri).png,
+// valid while its Thumb::MTime matches the file. Shared with Nautilus, Dolphin, GNOME...
+static GdkPixbuf* cachedThumbnail(const std::string& path, int want) {
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return nullptr;
+    const char* dir = want <= 128 ? "normal" : want <= 256 ? "large" : want <= 512 ? "x-large" : nullptr;
+    if (!dir) return nullptr;
+    int size = want <= 128 ? 128 : want <= 256 ? 256 : 512;
+    gchar* uri = g_filename_to_uri(path.c_str(), nullptr, nullptr);
+    if (!uri) return nullptr;
+    gchar* md5 = g_compute_checksum_for_string(G_CHECKSUM_MD5, uri, -1);
+    std::string base = std::string(g_get_user_cache_dir()) + "/thumbnails/" + dir;
+    std::string file = base + "/" + md5 + ".png";
+    std::string mtime = std::to_string((long long)st.st_mtime);
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file(file.c_str(), nullptr);
+    if (pb) {
+        const char* m = gdk_pixbuf_get_option(pb, "tEXt::Thumb::MTime");
+        if (!m || mtime != m) {
+            g_object_unref(pb);
+            pb = nullptr;
+        }
+    }
+    if (!pb) {   // make one: decoded at the thumbnail size, saved for next time (and for other apps)
+        pb = gdk_pixbuf_new_from_file_at_size(path.c_str(), size, size, nullptr);
+        if (pb) {
+            GdkPixbuf* o = gdk_pixbuf_apply_embedded_orientation(pb);
+            g_object_unref(pb);
+            pb = o;
+            int iw = 0, ih = 0;
+            gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih);
+            // a picture smaller than the thumbnail isn't worth caching
+            if (iw > size || ih > size) {
+                g_mkdir_with_parents(base.c_str(), 0700);
+                std::string tmp = file + "." + std::to_string(getpid()) + ".part";
+                std::string w = std::to_string(iw), h = std::to_string(ih);
+                if (gdk_pixbuf_save(pb, tmp.c_str(), "png", nullptr, "tEXt::Thumb::URI", uri, "tEXt::Thumb::MTime", mtime.c_str(),
+                                    "tEXt::Thumb::Image::Width", w.c_str(), "tEXt::Thumb::Image::Height", h.c_str(),
+                                    "tEXt::Software", "SphereOS", nullptr))
+                    rename(tmp.c_str(), file.c_str());
+                else unlink(tmp.c_str());
+            }
+        }
+    }
+    g_free(md5);
+    g_free(uri);
+    return pb;
+}
+
+struct Renderer::ImageJobs {
+    struct Job { std::string key, path; int w, h; bool contain; };
+    struct Done { std::string key; int w = 0, h = 0; std::vector<unsigned char> px; };
+    std::mutex m;
+    std::condition_variable cv;
+    std::deque<Job> queue;
+    std::vector<Done> done;
+    std::set<std::string> busy;   // queued or decoding
+    bool stop = false;
+
+    static void work(std::shared_ptr<ImageJobs> self) {
+        for (;;) {
+            Job j;
+            {
+                std::unique_lock<std::mutex> l(self->m);
+                self->cv.wait(l, [&] { return self->stop || !self->queue.empty(); });
+                if (self->stop) return;
+                // newest first: what was just scrolled into view
+                j = std::move(self->queue.back());
+                self->queue.pop_back();
+            }
+            Done d;
+            d.key = j.key;
+            int want = std::max(j.w, j.h);
+            GdkPixbuf* pb = j.w > 0 && want <= 512 ? cachedThumbnail(j.path, want) : nullptr;
+            if (pb && !j.contain) {   // cover-crop size from the thumbnail
+                int iw = gdk_pixbuf_get_width(pb), ih = gdk_pixbuf_get_height(pb);
+                double s = std::max((double)j.w / iw, (double)j.h / ih);
+                if (s < 1) {
+                    GdkPixbuf* sc = gdk_pixbuf_scale_simple(pb, std::max(1, (int)std::ceil(iw * s)), std::max(1, (int)std::ceil(ih * s)),
+                                                            GDK_INTERP_BILINEAR);
+                    g_object_unref(pb);
+                    pb = sc;
+                }
+            }
+            if (!pb) pb = decodeScaled(j.path, j.w, j.h, j.contain, nullptr);
+            if (pb) {
+                toRgba(pb, d.w, d.h, d.px);
+                g_object_unref(pb);
+            }
+            std::lock_guard<std::mutex> l(self->m);
+            self->done.push_back(std::move(d));
+        }
+    }
+};
+
+Texture Renderer::loadImageAsync(const std::string& path, int fitW, int fitH, bool contain) {
+    std::string key = imageKey(path, fitW, fitH, contain);
+    if (auto it = images_.find(key); it != images_.end()) return it->second;
+    if (!jobs_) {
+        jobs_ = std::make_shared<ImageJobs>();
+        unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 3u);
+        for (unsigned i = 0; i < n; i++) std::thread(ImageJobs::work, jobs_).detach();
+    }
+    std::lock_guard<std::mutex> l(jobs_->m);
+    if (jobs_->busy.insert(key).second) {
+        jobs_->queue.push_back({key, path, fitW, fitH, contain});
+        jobs_->cv.notify_one();
+    }
+    return {};
+}
+
+bool Renderer::takeDecoded() {
+    if (!jobs_) return false;
+    std::vector<ImageJobs::Done> done;
+    {
+        std::lock_guard<std::mutex> l(jobs_->m);
+        done.swap(jobs_->done);
+        for (auto& d : done) jobs_->busy.erase(d.key);
+    }
+    for (auto& d : done) {
+        if (d.w <= 0) {
+            fprintf(stderr, "[gfx] can't load %s\n", d.key.c_str());
+            images_[d.key] = {};
+        } else {
+            images_[d.key] = upload(d.w, d.h, d.px.data());
+        }
+    }
+    return !done.empty();
+}
+
+bool Renderer::decoding() const {
+    if (!jobs_) return false;
+    std::lock_guard<std::mutex> l(jobs_->m);
+    return !jobs_->busy.empty();
 }
 
 // Tight bounds of an SF Symbol path (M/L/Q/Z in SVG user units, before the
@@ -281,6 +449,7 @@ void Renderer::bindScene() {
 
 void Renderer::beginFrame(bool transparent) {
     clips_.clear();
+    glassRects_.clear();
     opacity_ = 1;
     bindScene();
     glClearColor(0, 0, 0, transparent ? 0.f : 1.f);
@@ -433,9 +602,52 @@ void Renderer::shadow(const Rect& r, float radius, float blur, Color c) {
     quad(shadow_, r.inset(-blur * 1.6f));
 }
 
+void Renderer::erase(const Rect& r, float radius) {
+    flush();
+    glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+    rect(r, radius, Color::black(1));
+    flush();
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void Renderer::glass(const Rect& r, float radius, const GlassStyle& g) {
     flush();
+    if (seeThrough_) {
+        // what this surface drew under the panel (its own shadow...) must not
+        // show through: scale it by (1 - coverage) first
+        erase(r, radius);
+        // region = the rounded panel as whole-pixel rows, inside the curve
+        // (outside it the surface may hold its own shadow, which is no glass)
+        Rect l{r.x - ox_, r.y - oy_, r.w, r.h};
+        float rad = std::min(radius, std::min(l.w, l.h) / 2);
+        float top = std::ceil(l.y), bot = std::floor(l.y + l.h);
+        int rows = (int)std::ceil(rad);
+        auto inset = [&](float d) {   // curve inset at distance d from the edge
+            float k = rad - d;
+            return d >= rad ? 0.f : rad - std::sqrt(std::max(0.f, rad * rad - k * k));
+        };
+        auto row = [&](float y0, float y1, float dx) {
+            float x0 = std::ceil(l.x + dx), x1 = std::floor(l.x + l.w - dx);
+            if (y1 > y0 && x1 > x0) {
+                if (!glassRects_.empty() && glassRects_.back().x == x0 && glassRects_.back().w == x1 - x0 &&
+                    glassRects_.back().y + glassRects_.back().h == y0)
+                    glassRects_.back().h += y1 - y0;
+                else
+                    glassRects_.push_back(Rect{x0, y0, x1 - x0, y1 - y0});
+            }
+        };
+        for (int i = 0; i < rows; i++) row(top + i, std::min(top + i + 1, bot), inset(top + i - l.y));
+        row(top + rows, bot - rows, 0);
+        for (int i = rows - 1; i >= 0; i--) row(std::max(bot - i - 1, top + rows), bot - i, inset(l.y + l.h - (bot - i)));
+    }
     glass_.use();
+    glass_.set("uBlobN", 0);
+    glassUniforms(r, radius, g);
+    quad(glass_, r.inset(-1));
+}
+
+void Renderer::glassUniforms(const Rect& r, float radius, const GlassStyle& g) {
+    glass_.set("uSee", seeThrough_ ? 1.f : 0.f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, sharp_.tex);
     glass_.set("uScene", 0);
@@ -457,11 +669,88 @@ void Renderer::glass(const Rect& r, float radius, const GlassStyle& g) {
     glass_.set("uFbSize", (float)pw_, (float)ph_);
     glass_.set("uBox", r.x, r.y, r.w, r.h);
     glass_.set("uRadius", radius);
-    glass_.set("uTint", g.tint.r, g.tint.g, g.tint.b, g.tintAmount);
+    glass_.set("uTint", g.tint.r, g.tint.g, g.tint.b, seeThrough_ && g.seeAmount >= 0 ? g.seeAmount : g.tintAmount);
     glass_.set("uSaturation", g.saturation);
     glass_.set("uBrightness", g.brightness);
     glass_.set("uRimCol", g.rim.r, g.rim.g, g.rim.b, g.rim.a);
-    quad(glass_, r.inset(-1));
+}
+
+
+namespace {
+float sdRound(float px, float py, const Renderer::Blob& b) {
+    float rad = std::min(b.radius, std::min(b.r.w, b.r.h) / 2);
+    float qx = std::fabs(px - (b.r.x + b.r.w / 2)) - b.r.w / 2 + rad;
+    float qy = std::fabs(py - (b.r.y + b.r.h / 2)) - b.r.h / 2 + rad;
+    float ox = std::max(qx, 0.f), oy = std::max(qy, 0.f);
+    return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.f) - rad;
+}
+float sminf(float a, float b, float k) {
+    if (k <= 0) return std::min(a, b);
+    float h = std::max(k - std::fabs(a - b), 0.f) / k;
+    return std::min(a, b) - h * h * k * 0.25f;
+}
+} // namespace
+
+void Renderer::glassBlobs(const std::vector<Blob>& in, float k, const GlassStyle& g) {
+    if (in.empty()) return;
+    std::vector<Blob> blobs(in.begin(), in.begin() + std::min<size_t>(in.size(), 6));
+    // bounds, grown by the neck the union can add between shapes
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (auto& b : blobs) {
+        x0 = std::min(x0, b.r.x); y0 = std::min(y0, b.r.y);
+        x1 = std::max(x1, b.r.right()); y1 = std::max(y1, b.r.bottom());
+    }
+    Rect box{x0, y0, x1 - x0, y1 - y0};
+    flush();
+    if (seeThrough_) {
+        for (auto& b : blobs) erase(b.r, b.radius);
+        // blur region: the union, sampled at pixel centres row by row (surface-local)
+        auto D = [&](float px, float py) {
+            float d = sdRound(px, py, blobs[0]);
+            for (size_t i = 1; i < blobs.size(); i++) d = sminf(d, sdRound(px, py, blobs[i]), k);
+            return d;
+        };
+        int ya = (int)std::floor(y0), yb = (int)std::ceil(y1), xa = (int)std::floor(x0), xb = (int)std::ceil(x1);
+        std::vector<std::pair<int, int>> prev;
+        std::vector<size_t> prevIdx;
+        for (int y = ya; y < yb; y++) {
+            std::vector<std::pair<int, int>> spans;
+            int run = -1;
+            for (int x = xa; x <= xb; x++) {
+                bool in = x < xb && D(x + 0.5f, y + 0.5f) < 0;
+                if (in && run < 0) run = x;
+                else if (!in && run >= 0) { spans.push_back({run, x}); run = -1; }
+            }
+            std::vector<size_t> idx;
+            for (auto& sp : spans) {
+                // extend the rect above when the same span continues
+                size_t hit = SIZE_MAX;
+                for (size_t j = 0; j < prev.size(); j++)
+                    if (prev[j] == sp) hit = prevIdx[j];
+                if (hit != SIZE_MAX) { glassRects_[hit].h += 1; idx.push_back(hit); }
+                else {
+                    glassRects_.push_back(Rect{sp.first - ox_, y - oy_, (float)(sp.second - sp.first), 1});
+                    idx.push_back(glassRects_.size() - 1);
+                }
+            }
+            prev = spans;
+            prevIdx = idx;
+        }
+    }
+    glass_.use();
+    int n = (int)blobs.size();
+    glass_.set("uBlobN", n);
+    float thick = 1e9f;
+    for (int i = 0; i < n; i++) {
+        std::string a = "uBlob[" + std::to_string(i) + "]", rr = "uBlobR[" + std::to_string(i) + "]";
+        glass_.set(a.c_str(), blobs[i].r.x, blobs[i].r.y, blobs[i].r.w, blobs[i].r.h);
+        glass_.set(rr.c_str(), blobs[i].radius);
+        if (i == 0) thick = std::min(blobs[i].r.w, blobs[i].r.h);
+    }
+    glass_.set("uBlobK", k);
+    glass_.set("uThick", thick);
+    glassUniforms(box, 0, g);
+    quad(glass_, box.inset(-1));
 }
 
 void Renderer::trafficLight(const Rect& r, int kind, bool glyph) {

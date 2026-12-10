@@ -6,14 +6,31 @@
 
 namespace sphere {
 
-// ---- palette (dark appearance)
+// ---- palette
+// Light or dark appearance: org.gnome.desktop.interface color-scheme
+// ("prefer-dark" = dark, anything else light, as Control Center's Dark Mode
+// switch writes it); SPHERE_APPEARANCE=light|dark overrides it. The colours
+// below are set by setDark() (App does it at start and when the setting changes).
 constexpr Color kAccent = Color{0.04f, 0.42f, 0.92f, 1};    // controls, selection
 constexpr Color kMenuAccent = Color::rgb(0, 100, 224);       // menu highlight
-constexpr Color kInk = Color{0.96f, 0.96f, 0.97f, 1};
-constexpr Color kInk2 = Color::white(0.50f);
-constexpr Color kLine = Color::white(0.10f);
-constexpr Color kHover = Color::white(0.08f);
-constexpr Color kContent = Color{0.118f, 0.118f, 0.125f, 1};
+inline Color kInk = Color{0.96f, 0.96f, 0.97f, 1};            // text
+inline Color kInk2 = Color::white(0.50f);                     // secondary text
+inline Color kLine = Color::white(0.10f);                     // separators
+inline Color kHover = Color::white(0.08f);                    // hover / selection fill
+inline Color kContent = Color{0.118f, 0.118f, 0.125f, 1};     // window content
+inline Color kGrouped = Color{0.118f, 0.118f, 0.125f, 1};     // Settings page behind the grouped boxes
+inline Color kCard = Color::white(0.045f);                    // a grouped box
+inline Color kField = Color::rgb(28, 28, 30);                 // text field
+inline Color kRaised = Color::rgb(46, 46, 50);                // opaque sheet / panel fallback
+
+bool isDark();
+void setDark(bool dark);
+// the appearance the settings ask for (gsettings / SPHERE_APPEARANCE)
+bool wantDark();
+// foreground at an opacity: white over dark, black (a little lighter) over light.
+// For neutral fills, lines and text; content on the accent or on coloured tiles
+// stays Color::white().
+Color fg(float a);
 
 // ---- metrics
 // Window corner: 24 px continuous (squircle) curve, about macOS 26's
@@ -28,12 +45,24 @@ constexpr float kMenuBarH = 24;
 // ---- materials
 gfx::GlassStyle menuGlass();     // dark frosted popover
 gfx::GlassStyle liquidGlass();   // Liquid Glass lens (dock, capsules)
+// Liquid Glass for controls over app content (toolbar capsules, buttons, pop-ups)
+gfx::GlassStyle controlGlass(bool hot = false);
 
 // ---- painters
 // thin dark outline + inner light hairline used by popovers
 void popoverBorder(gfx::Renderer& r, const Rect& f, float rad);
-// Liquid Glass toolbar capsule
-void capsule(gfx::Renderer& r, const Rect& f);
+// Liquid Glass toolbar capsule: a lens over what was drawn before the last
+// r.captureBackdrop() (call it once before the toolbar), with a floating shadow.
+void capsule(gfx::Renderer& r, const Rect& f, bool hot = false);
+// Menu, pop-up, alert or sheet inside a window: frosted Liquid Glass over the
+// window's own content (captures the backdrop itself), shadow and border.
+void popoverGlass(gfx::Renderer& r, const Rect& f, float rad);
+// Liquid Glass rounded control (buttons, pop-ups, fields) of any radius
+void glassControl(gfx::Renderer& r, const Rect& f, float radius, bool hot = false);
+// Tahoe scroll edge: content scrolling under a floating toolbar fades into
+// the window's colour. f is the toolbar band (top of the window: its top-right
+// corner is the window's); `floor` is how much of `bg` stays at the bottom.
+void scrollEdge(gfx::Renderer& r, const Rect& f, Color bg, float floor = 0);
 // iOS-style switch
 void toggleSwitch(gfx::Renderer& r, const Rect& f, bool on);
 // Tahoe sidebar panel. With compositor blur (`see-through`) only a light

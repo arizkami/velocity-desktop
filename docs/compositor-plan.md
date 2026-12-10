@@ -5,6 +5,38 @@ What a client can't do is the job of this compositor: manage every window (ours 
 Linux apps), and draw what needs to see *behind* surfaces — real backdrop blur and Liquid Glass,
 window shadows/corners for non-SphereOS apps, open/minimise animations.
 
+## Status (December 2026)
+
+Milestones 1 and 2 work, plus part of 3: `src/compositor/` builds `sphere-compositor`, which runs the
+whole session (`SPHEREOS_COMPOSITOR=sphere`), tested headless with `tools/headless/comp-shot.sh`.
+It uses **wlr_scene** for now rather than the custom `gfx::Renderer` path below: everything that is not
+rendering (windows, layer-shell, input, protocols, frames) stays when the renderer changes for blur,
+Liquid Glass and squircle corners. Frames are cairo/pango buffers in the scene; shadows are a 9-slice of
+one blurred image; traffic lights over Electron apps' own buttons come from `session/window-rules`.
+
+**Backdrop blur** (`blur.cpp`) works inside wlr_scene: for each surface with an ext-background-effect
+blur region, at the output's frame, the nodes below it are drawn into a half-size buffer with a
+wlr_render_pass, down-sampled (dual Kawase) and Gaussian-blurred with our own GLES programs in
+wlroots' EGL context (`wlr_gles2_renderer_get_buffer_fbo`), saturated, masked by the client's alpha and
+the region, and shown in a scene buffer placed right under the surface. It is rebuilt only when a
+signature of the nodes below (positions, buffers, surface commit seq) changes, so idle costs nothing.
+Clients draw tint + rim only (`gfx::Renderer::setSeeThrough`), and send their glass panels as the region,
+rounded corners as whole-pixel rows. Lens refraction (Liquid Glass rim) still needs the sharp backdrop,
+i.e. the custom renderer below.
+
+**Window animations** (`anim.cpp`, curves from `src/sphere/motion.h`): wlr_scene cannot transform a live
+tree, so the window's tree is drawn once into a snapshot buffer (the same scene walk as the blur), the
+real tree is hidden, and scene buffers showing the snapshot are moved / scaled / faded per frame in
+`lAnim` (above windows, below the Dock). Open (.94→1, 150 ms), close (→.95 + fade, 150 ms), zoom /
+full screen / snap (glide 210 ms, the live window cross-fades in for the last 30 %), genie (440 ms
+`ease`: the snapshot is cut into up to 120 strips, each a scene buffer with its own source box, laid
+along a funnel to the Dock icon from foreign-toplevel `set_rectangle`). Snapshots are taken before
+wlroots hides the surface (the unmap listener runs first). Content is frozen during an animation.
+Motion blur: under the snapshot, more scene buffers on the same buffer posed at the frame time ± up to
+11 ms (eight thin samples; four for the genie, whose layers have a node per strip), each as opaque as
+the window is fast there, so a moving or growing window smears along its path and a still one shows
+none. `SPHERE_MOTION_BLUR=0` turns it off.
+
 ## Dependencies
 
 ```bash

@@ -393,6 +393,12 @@ void Display::pointerButton(uint32_t serial, uint32_t button, bool pressed) {
     InputEvent e{EventType::Button, px_, py_};
     e.button = button;
     e.pressed = pressed;
+    if (xkbState_) {   // shift-click, ⌘-click
+        e.ctrl = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+        e.alt = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE) > 0;
+        e.shift = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+        e.super = xkb_state_mod_name_is_active(xkbState_, XKB_MOD_NAME_LOGO, XKB_STATE_MODS_EFFECTIVE) > 0;
+    }
     pointerFocus_->onInput(e);
 }
 

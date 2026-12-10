@@ -2,16 +2,18 @@
 # SphereOS session: what the display manager (GDM, SDDM...) starts when you pick
 # "SphereOS" on the login screen (via /usr/share/wayland-sessions/sphereos.desktop).
 #
-# Until sphere-compositor exists (docs/compositor-plan.md) the compositor is
-# labwc (wlroots) when installed: sphere-shell runs as layer-shell panels, sees
-# every app's windows (wlr-foreign-toplevel: dock, menu bar with the app's own
-# menus), takes the keyboard for its prompts, and sphere-displays sets up the
-# screens (fractional scales, live changes). Without labwc it is Weston, with
-# sphere-shell as its desktop-shell client. The compositor's configuration is
+# The compositor is SphereOS's own, sphere-compositor (wlroots; window animations, blur behind
+# glass, Golden Gate frames; docs/compositor-plan.md) when it was built and installed, else labwc,
+# else Weston. If sphere-compositor fails at start, the session carries on with labwc. With either
+# wlroots compositor sphere-shell runs as layer-shell panels, sees every app's windows
+# (wlr-foreign-toplevel: dock, menu bar with the app's own menus), takes the keyboard for its
+# prompts, and sphere-displays sets up the screens (fractional scales, live changes). With Weston,
+# sphere-shell is its desktop-shell client. The compositor's configuration is
 # written at every login from your settings (keyboard layouts, touchpad, cursor).
 #
 # Logs: ~/.local/state/sphereos/session.log (the previous one: session.log.old)
-# Overrides: SPHEREOS_COMPOSITOR=labwc|weston (also in ~/.config/sphereos/session.conf);
+# Overrides: SPHEREOS_COMPOSITOR=labwc|weston|sphere in ~/.config/sphereos/session.conf
+# (SPHEREOS_FORCE_COMPOSITOR=... in the environment, for tests);
 # tests: SPHEREOS_WESTON_ARGS="--backend=headless ...", SPHEREOS_SHELL_ARGS="--screenshot ...".
 set -u
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -40,6 +42,9 @@ case ":${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:" in
   *) export XDG_DATA_DIRS="$PREFIX/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" ;;
 esac
 
+# SPHEREOS_COMPOSITOR in the environment is the last session's (it is handed to systemd's activation
+# environment, which outlives the session), not a choice: only session.conf picks the compositor
+unset SPHEREOS_COMPOSITOR
 # your overrides, e.g. SPHEREOS_SCALE=1 (Weston scales by whole numbers: 1 = 2880x1800, 2 = 1440x900)
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/sphereos/session.conf"
 # shellcheck disable=SC1090
@@ -82,11 +87,18 @@ case "$csize$delay$interval" in *[!0-9]*) csize=24; delay=500; interval=30 ;; es
 rate=$(( 1000 / (interval > 0 ? interval : 30) ))
 export XCURSOR_THEME="$cursor" XCURSOR_SIZE="$csize"
 
-COMP="${SPHEREOS_COMPOSITOR:-}"
+COMP="${SPHEREOS_FORCE_COMPOSITOR:-${SPHEREOS_COMPOSITOR:-}}"
 if [ -z "$COMP" ]; then
-  if command -v labwc >/dev/null; then COMP=labwc; else COMP=weston; fi
+  if [ -x "$HERE/sphere-compositor" ]; then COMP=sphere
+  elif command -v labwc >/dev/null; then COMP=labwc
+  else COMP=weston; fi
 fi
 export SPHEREOS_COMPOSITOR="$COMP"
+# Electron apps (VS Code, Discord, Obsidian...) and Chromium export their menus for the menu bar only
+# on X11: SPHEREOS_ELECTRON_MENUS=1 in session.conf runs Electron apps under XWayland (menus in the
+# menu bar, but blurry at fractional scales); by default they run on Wayland (sharp, menus in the window)
+if [ "${SPHEREOS_ELECTRON_MENUS:-0}" = 1 ]; then export ELECTRON_OZONE_PLATFORM_HINT=x11; fi
+
 # sudo -A and other askpass users get SphereOS's password prompt
 export SUDO_ASKPASS="$HERE/sphereos-askpass"
 
@@ -114,6 +126,65 @@ else
 fi
 echo "[sphereos-session] window style: GTK_THEME=${GTK_THEME:-} DCONF_PROFILE=${DCONF_PROFILE:-}"
 echo "[sphereos-session] compositor: $COMP"
+
+# ================================================================ sphere-compositor
+# SphereOS's own compositor (wlroots): window open / close / minimize (genie) / zoom animations, real
+# blur behind the shell's glass, Golden Gate frames with traffic lights for apps that let the
+# compositor draw them, and over the buttons of apps listed in window-rules (Electron apps that draw
+# their own titlebar). SPHEREOS_COMPOSITOR=labwc in session.conf goes back to labwc.
+if [ "$COMP" = sphere ] && [ -x "$HERE/sphere-compositor" ]; then
+  SC="$RUN/compositor"
+  mkdir -p "$SC"
+  send="$HERE/sphere-shell --send"
+  cat > "$SC/keys" <<KEYS
+A-Tab next-window
+A-S-Tab prev-window
+A-F4 close
+W-w close
+W-q close
+W-m minimize
+W-h minimize
+W-Up maximize
+W-Down unmaximize
+W-Left snap-left
+W-Right snap-right
+W-f fullscreen
+C-W-f fullscreen
+Super_L release exec $send launchpad
+F4 exec $send launchpad
+F3 exec $send mission-control
+C-Up exec $send mission-control
+W-t exec $HERE/sphere-terminal
+W-e exec $HERE/sphere-files
+Print exec $HERE/sphere-screenshot
+W-S-3 exec $HERE/sphere-screenshot
+XF86AudioRaiseVolume exec $send volume-up
+XF86AudioLowerVolume exec $send volume-down
+XF86AudioMute exec $send volume-mute
+XF86MonBrightnessUp exec $send brightness-up
+XF86MonBrightnessDown exec $send brightness-down
+KEYS
+  export XKB_DEFAULT_LAYOUT="$layouts"
+  [ -n "${variants//,/}" ] && export XKB_DEFAULT_VARIANT="$variants"
+  [ -n "$options" ] && export XKB_DEFAULT_OPTIONS="$options"
+  export SPHERE_KEY_RATE="$rate" SPHERE_KEY_DELAY="$delay" SPHERE_TAP="$tap" SPHERE_NATURAL_SCROLL="$natural"
+  echo "[sphereos-session] sphere-compositor, keys in $SC/keys"
+  # not exec: if it can't start (no GPU / DRM access, a crash at start), labwc takes over below
+  # instead of the login screen coming back
+  started=$SECONDS
+  # shellcheck disable=SC2086
+  "$HERE/sphere-compositor" --keys "$SC/keys" ${SPHEREOS_COMPOSITOR_ARGS:-} \
+    -s "\"$HERE/sphere-displays\" apply; exec \"$HERE/sphereos-shell-loop\""
+  status=$?
+  if [ "$status" = 0 ] || [ $((SECONDS - started)) -ge 15 ] || ! command -v labwc >/dev/null; then
+    echo "[sphereos-session] sphere-compositor ended (status $status)"
+    exit "$status"
+  fi
+  echo "[sphereos-session] sphere-compositor failed at start (status $status); using labwc"
+  COMP=labwc
+  export SPHEREOS_COMPOSITOR=labwc
+fi
+[ "$COMP" = sphere ] && COMP=labwc   # not installed: the usual session
 
 # ================================================================ labwc
 if [ "$COMP" = labwc ]; then

@@ -72,6 +72,85 @@ void TextSystem::loadTrak(FaceInfo& fi) {
     }
 }
 
+bool TextSystem::openFace(FaceInfo& fi, const std::string& path, int idx) {
+    if (path.empty() || FT_New_Face(lib_, path.c_str(), idx, &fi.face)) {
+        fi.face = nullptr;
+        return false;
+    }
+    fi.path = path;
+    fi.upm = fi.face->units_per_EM ? fi.face->units_per_EM : 1000;
+    if (hb_blob_t* blob = hb_blob_create_from_file_or_fail(path.c_str())) {
+        hb_face_t* hf = hb_face_create(blob, idx);
+        fi.hb = hb_font_create(hf);
+        hb_face_destroy(hf);
+        hb_blob_destroy(blob);
+    }
+    if (!fi.hb) {
+        fprintf(stderr, "[text] harfbuzz can't open %s\n", path.c_str());
+        FT_Done_Face(fi.face);
+        fi.face = nullptr;
+        return false;
+    }
+    loadTrak(fi);
+    return true;
+}
+
+// Like CoreText's cascade list: ask fontconfig for the fonts it would use for this character (the
+// user's fonts.conf rules apply: lang=th -> SF Thonburi) and take the first that really has it.
+int TextSystem::fallbackFace(uint32_t cp, int weight) {
+    uint64_t key = (uint64_t)cp << 16 | (uint32_t)weight;
+    if (auto it = fallbackFor_.find(key); it != fallbackFor_.end()) return it->second;
+    int found = -1;
+    FcPattern* pat = FcNameParse((const FcChar8*)"sans-serif");
+    FcPatternAddInteger(pat, FC_WEIGHT, weight);
+    FcCharSet* cs = FcCharSetCreate();
+    FcCharSetAddChar(cs, cp);
+    FcPatternAddCharSet(pat, FC_CHARSET, cs);
+    // the script's language, so per-language rules (and the right Han variant...) apply
+    const char* lang = cp >= 0x0E00 && cp < 0x0E80 ? "th" : cp >= 0x0E80 && cp < 0x0F00 ? "lo"
+                     : cp >= 0x1780 && cp < 0x1800 ? "km" : cp >= 0x1000 && cp < 0x10A0 ? "my"
+                     : cp >= 0x3040 && cp < 0x3100 ? "ja" : cp >= 0xAC00 && cp < 0xD7B0 ? "ko"
+                     : cp >= 0x4E00 && cp < 0xA000 ? "zh-cn" : nullptr;
+    if (lang) {
+        FcLangSet* ls = FcLangSetCreate();
+        FcLangSetAdd(ls, (const FcChar8*)lang);
+        FcPatternAddLangSet(pat, FC_LANG, ls);
+        FcLangSetDestroy(ls);
+    }
+    FcConfigSubstitute(nullptr, pat, FcMatchPattern);
+    FcDefaultSubstitute(pat);
+    FcResult res;
+    FcFontSet* fonts = FcFontSort(nullptr, pat, FcFalse, nullptr, &res);
+    for (int i = 0; fonts && i < fonts->nfont && found < 0; i++) {
+        FcPattern* f = fonts->fonts[i];
+        FcCharSet* has = nullptr;
+        if (FcPatternGetCharSet(f, FC_CHARSET, 0, &has) != FcResultMatch || !FcCharSetHasChar(has, cp)) continue;
+        FcChar8* file = nullptr;
+        int idx = 0;
+        if (FcPatternGetString(f, FC_FILE, 0, &file) != FcResultMatch) continue;
+        FcPatternGetInteger(f, FC_INDEX, 0, &idx);
+        std::string id = std::string((const char*)file) + "#" + std::to_string(idx);
+        if (auto it = faceByFile_.find(id); it != faceByFile_.end()) {
+            found = it->second;
+            break;
+        }
+        if (faces_.size() >= 250) break;   // face ids are 8 bits in the glyph cache
+        FaceInfo fi;
+        if (!openFace(fi, (const char*)file, idx)) continue;
+        faces_.push_back(fi);
+        found = (int)faces_.size() - 1;
+        faceByFile_[id] = found;
+        FcChar8* fam = nullptr;
+        FcPatternGetString(f, FC_FAMILY, 0, &fam);
+        fprintf(stderr, "[text] fallback for U+%04X: %s (%s)\n", cp, fam ? (const char*)fam : "?", (const char*)file);
+    }
+    if (fonts) FcFontSetDestroy(fonts);
+    FcCharSetDestroy(cs);
+    FcPatternDestroy(pat);
+    fallbackFor_[key] = found;
+    return found;
+}
+
 bool TextSystem::init(float scale) {
     scale_ = scale;
     if (FT_Init_FreeType(&lib_)) return false;
@@ -91,31 +170,15 @@ bool TextSystem::init(float scale) {
         {display, FC_WEIGHT_REGULAR}, {display, FC_WEIGHT_MEDIUM}, {display, FC_WEIGHT_DEMIBOLD},
         {display, FC_WEIGHT_BOLD}};
     for (int i = 0; i < kSlots; i++) {
-        FaceInfo& fi = faces_[i];
         int idx = 0;
-        fi.path = findFont(spec[i].fam, spec[i].weight, idx);
-        if (fi.path.empty() || FT_New_Face(lib_, fi.path.c_str(), idx, &fi.face)) {
-            fprintf(stderr, "[text] failed to load font for slot %d (%s)\n", i, fi.path.c_str());
+        std::string path = findFont(spec[i].fam, spec[i].weight, idx);
+        if (!openFace(faces_[i], path, idx)) {
+            fprintf(stderr, "[text] failed to load font for slot %d (%s)\n", i, path.c_str());
             if (i == 0) return false;
-            fi = FaceInfo{};
+            faces_[i] = FaceInfo{};
             continue;
         }
-        fi.upm = fi.face->units_per_EM ? fi.face->units_per_EM : 1000;
-        hb_blob_t* blob = hb_blob_create_from_file_or_fail(fi.path.c_str());
-        if (blob) {
-            hb_face_t* hf = hb_face_create(blob, idx);
-            fi.hb = hb_font_create(hf);
-            hb_face_destroy(hf);
-            hb_blob_destroy(blob);
-        }
-        if (!fi.hb) {
-            fprintf(stderr, "[text] harfbuzz can't open %s\n", fi.path.c_str());
-            FT_Done_Face(fi.face);
-            if (i == 0) return false;
-            fi = FaceInfo{};
-            continue;
-        }
-        loadTrak(fi);
+        faceByFile_[path + "#" + std::to_string(idx)] = i;
     }
     // the Display cut is only used when it really is a separate optical size
     for (int w = 0; w < 4; w++) {
@@ -214,6 +277,8 @@ const TextSystem::Shaped& TextSystem::shape(Font f, float size, std::string_view
 
     Shaped out;
     const int primary = faceFor(f, size);
+    const int weight = f == Medium ? FC_WEIGHT_MEDIUM : f == Semibold || f == Display ? FC_WEIGHT_DEMIBOLD
+                     : f == Bold ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR;
     const int sizeQ = (int)std::lround(size * scale_ * 64);
     float pen = 0;
     // split into runs by the face that covers each character
@@ -225,11 +290,13 @@ const TextSystem::Shaped& TextSystem::shape(Font f, float size, std::string_view
             size_t at = i;
             uint32_t cp = nextCodepoint(s, i);
             int fc = primary;
-            if (cp >= 0x80 && !FT_Get_Char_Index(faces_[primary].face, cp) && faces_[kFallback].face &&
-                FT_Get_Char_Index(faces_[kFallback].face, cp))
-                fc = kFallback;
+            if (cp >= 0x80 && !FT_Get_Char_Index(faces_[primary].face, cp)) {
+                if (int fb = fallbackFace(cp, weight); fb >= 0) fc = fb;
+                else if (faces_[kFallback].face && FT_Get_Char_Index(faces_[kFallback].face, cp)) fc = kFallback;
+            }
             // combining marks stay with the run they belong to
-            bool mark = (cp >= 0x300 && cp < 0x370) || (cp >= 0xE31 && cp <= 0xE4E);
+            // (Thai: only the vowels / tone marks above and below; เ แ โ ใ ไ are letters of their own)
+            bool mark = (cp >= 0x300 && cp < 0x370) || cp == 0xE31 || (cp >= 0xE34 && cp <= 0xE3A) || (cp >= 0xE47 && cp <= 0xE4E);
             if (runFace < 0) runFace = fc;
             else if (fc != runFace && !mark) { i = at; break; }
         }

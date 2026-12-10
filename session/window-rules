@@ -1,0 +1,7 @@
+# sphere-compositor: traffic lights over the buttons of apps that draw their own titlebar.
+# One app per line (its Wayland app id or X11 class); measured in logical pixels from the window's top-left:
+#   cover=x,y,w,h   the app's own buttons, painted over in its titlebar colour (x < 0: from the right edge)
+#   lights=x,y      centre of the first traffic light (they are 22 px apart)
+#   sample=x,y      where the titlebar colour is read from the app's pixels; bg=#rrggbb when it cannot be
+# Your own: ~/.config/sphereos/window-rules (read first).
+com.anthropic.Claude  cover=8,8,103,27  lights=21.5,21.5  sample=116,6  bg=#191919

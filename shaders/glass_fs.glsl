@@ -33,9 +33,49 @@ uniform float uChroma;         // chromatic aberration 0..1
 uniform float uVeil;           // white veil (0.05)
 uniform float uDark;           // dark appearance
 uniform float uEdge;           // 0: skip the built-in edge light
+uniform float uSee;            // 1: the compositor blurs the backdrop; draw tint + rim only
+// Liquid shapes: with uBlobN > 0 the glass is the smooth union of uBlobN
+// rounded rects (x, y, w, h + radius) instead of uBox / uRadius, so drops of
+// glass pull together and merge like water as they come close (uBlobK = how
+// far the attraction reaches, px). uBox is then their bounds; uThick the
+// thickness the lens bevel follows.
+uniform int   uBlobN;
+uniform vec4  uBlob[6];
+uniform float uBlobR[6];
+uniform float uBlobK;
+uniform float uThick;
 out vec4 frag;
 
 //@lib_shape
+
+// polynomial smooth minimum (Inigo Quilez): a neck of width ~k between shapes
+float smin(float a, float b, float k) {
+    if (k <= 0.0) return min(a, b);
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+float shapeD(vec2 p) {
+    if (uBlobN <= 0) {
+        vec2 c = uBox.xy + uBox.zw * 0.5;
+        return sdRRect(p - c, uBox.zw * 0.5, uRadius);
+    }
+    float d = 1e5;
+    for (int i = 0; i < 6; i++) {
+        if (i >= uBlobN) break;
+        vec4 B = uBlob[i];
+        float di = sdRRect(p - (B.xy + B.zw * 0.5), B.zw * 0.5, uBlobR[i]);
+        d = i == 0 ? di : smin(d, di, uBlobK);
+    }
+    return d;
+}
+
+vec2 shapeN(vec2 p) {
+    const float e = 0.35;
+    vec2 n = vec2(shapeD(p + vec2(e, 0.0)) - shapeD(p - vec2(e, 0.0)),
+                  shapeD(p + vec2(0.0, e)) - shapeD(p - vec2(0.0, e)));
+    return n / max(length(n), 1e-5);
+}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
@@ -60,15 +100,31 @@ vec3 backdrop(vec2 fragPx, vec2 offLogical) {
 }
 
 void main() {
-    vec2 c = uBox.xy + uBox.zw * 0.5;
-    vec2 hb = uBox.zw * 0.5;
-    vec2 lp = vPos - c;
-    float d = sdRRect(lp, hb, uRadius);
+    float d = shapeD(vPos);
     float cover = clamp(0.5 - d * uScale, 0.0, 1.0);
     if (cover <= 0.0) discard;
-    vec2 n = rrNormal(lp, hb, uRadius);
+    vec2 n = shapeN(vPos);
     float inside = max(-d, 0.0);
-    float hh = min(uBox.z, uBox.w);
+    float hh = uBlobN > 0 ? uThick : min(uBox.z, uBox.w);
+
+    if (uSee > 0.5) {
+        // premultiplied, over the compositor's blurred (and saturated) backdrop
+        vec4 P = vec4(uTint.rgb * uTint.a, uTint.a);
+        P = P * (1.0 - uVeil) + vec4(uVeil);
+        float px1 = 1.0 / uScale;
+        float hair1 = clamp(1.0 - abs(inside / px1 - 0.5), 0.0, 1.0);
+        float t1 = clamp((vPos.y - uBox.y) / max(uBox.w, 1.0), 0.0, 1.0);
+        if (uEdge > 0.5) {
+            float hd = hair1 * (uDark > 0.5 ? 0.38 : 0.10);
+            P = P * (1.0 - hd) + vec4(0.0, 0.0, 0.0, hd);
+            float hi = (uDark > 0.5 ? 0.30 : 0.45), lo = (uDark > 0.5 ? 0.08 : 0.14);
+            float a = t1 < 0.35 ? mix(hi, lo, t1 / 0.35) : t1 > 0.65 ? mix(lo, hi * 0.75, (t1 - 0.65) / 0.35) : lo;
+            float al = hair1 * a * uRimCol.a;
+            P = P * (1.0 - al) + vec4(uRimCol.rgb * al, al);
+        }
+        frag = P * cover * uOpacity;
+        return;
+    }
 
     // ---- lens: near the rim each point reads the screen further inside
     vec2 off = vec2(0.0);
