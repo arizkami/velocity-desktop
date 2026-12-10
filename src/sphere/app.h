@@ -5,6 +5,7 @@
 // menu bar, focus, notifications and settings.
 #include "gfx/renderer.h"
 #include "platform/wayland.h"
+#include "sphere/i18n.h"
 #include "sphere/ipc.h"
 #include "sphere/settings.h"
 #include "sphere/theme.h"
@@ -84,6 +85,9 @@ protected:
     virtual std::vector<Menu> menus() { return {}; }
     virtual void action(int id) {}
     virtual void settingsChanged() {}
+    // the user-interface language changed (sphere/i18n.h); settingsChanged() and a redraw follow.
+    // Text built with tr() at draw time needs nothing here; text kept from before does.
+    virtual void languageChanged() {}
     // Ctrl+letter goes to key() as it is (a terminal's ^W, ^H, ^Q...), not as ⌘ shortcuts:
     // only Super is ⌘ then
     virtual bool wantsCtrlKeys() const { return false; }
@@ -165,6 +169,7 @@ private:
     Settings settings_;
     IpcConn shell_;
     std::string sentMenus_, title_;
+    bool titleIsName_ = true;   // the title is the app's name (so it follows the language)
     bool sentFocus_ = false, helloSent_ = false;
     float lastAppearance_ = 0, lastConnectTry_ = -10;
 

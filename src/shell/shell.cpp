@@ -2040,6 +2040,7 @@ void Shell::clientMessage(Client& c, const Msg& m) {
 void Shell::settingsChanged(Client* from) {
     float oldTile = settings_.num("dock.size");
     settings_.load();
+    i18n::reload();
     for (auto& c : clients_)
         if (&c != from) c.conn->send({"settings"});
     if (settings_.num("dock.size") != oldTile && !single_ && views_[PDock].surf) {

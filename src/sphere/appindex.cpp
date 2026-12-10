@@ -1,4 +1,5 @@
 #include "sphere/appindex.h"
+#include "sphere/i18n.h"
 #include "sphere/sysinfo.h"
 
 #include <gio/gdesktopappinfo.h>
@@ -18,8 +19,9 @@ namespace fs = std::filesystem;
 namespace sphere::apps {
 
 const char* categoryName(int c) {
-    static const char* names[] = {"All", "Productivity", "Creativity", "Utilities", "Developer",
-                                  "Entertainment", "Social", "Games", "Other"};
+    // English: shown through tr()
+    static const char* names[] = {N_("All"), N_("Productivity"), N_("Creativity"), N_("Utilities"), N_("Developer"),
+                                  N_("Entertainment"), N_("Social"), N_("Games"), N_("Other")};
     return c >= 0 && c < CategoryCount ? names[c] : "Other";
 }
 
@@ -28,6 +30,13 @@ static std::string lower(std::string s) {
     return s;
 }
 static bool exists(const std::string& p) { return access(p.c_str(), R_OK) == 0; }
+
+const std::string& App::displayName() const {
+    if (i18n::thai() && !nameTh.empty()) return nameTh;
+    return sphere ? tr(name) : name;
+}
+const std::string& App::displayGeneric() const { return i18n::thai() && !genericTh.empty() ? genericTh : generic; }
+const std::string& App::displayComment() const { return i18n::thai() && !commentTh.empty() ? commentTh : comment; }
 
 // ------------------------------------------------------------------ icons
 static std::vector<std::string> dataDirs() {
@@ -263,17 +272,22 @@ void rescan() {
     std::vector<App> out;
 
     // SphereOS's own apps first (they are separate processes started by the shell)
-    struct Own { const char* appId; const char* name; const char* theme; const char* search; };
-    for (const Own& o : {Own{"files", "Files", "Finder", "files finder file manager folders"},
-                         Own{"terminal", "Terminal", "Terminal", "terminal shell console command line"},
-                         Own{"settings", "System Settings", "Settings", "system settings preferences control"},
-                         Own{"activity", "Activity Monitor", "Activity Monitor", "activity monitor task manager processes cpu memory system monitor top kill"},
-                         Own{"mission-control", "Mission Control", "", "mission control windows expose overview spaces"}}) {
+    // (the Thai names are po/th/common.po's, here too so Spotlight finds them in either language)
+    struct Own { const char* appId; const char* name; const char* theme; const char* search; const char* thaiName; };
+    for (const Own& o : {Own{"files", "Files", "Finder", "files finder file manager folders", "ไฟล์ ไฟล์ โฟลเดอร์"},
+                         Own{"terminal", "Terminal", "Terminal", "terminal shell console command line", "เทอร์มินัล"},
+                         Own{"settings", "System Settings", "Settings", "system settings preferences control", "การตั้งค่าระบบ"},
+                         Own{"activity", "Activity Monitor", "Activity Monitor", "activity monitor task manager processes cpu memory system monitor top kill", "ตัวตรวจสอบกิจกรรม"},
+                         Own{"mission-control", "Mission Control", "", "mission control windows expose overview spaces", nullptr}}) {
         App a;
         a.id = std::string("sphere:") + o.appId;
         a.name = o.name;
         a.themeFile = o.theme;
         a.search = lower(std::string(o.name) + " " + o.search + " sphere");
+        if (o.thaiName) {
+            a.nameTh = o.thaiName;
+            a.search += " " + a.nameTh;
+        }
         a.category = Utilities;
         a.sphere = true;
         a.sphereAppId = o.appId;
@@ -303,6 +317,28 @@ void rescan() {
             if (const char* c = g_desktop_app_info_get_categories(di)) cats = c;
             if (const char* const* kw = g_desktop_app_info_get_keywords(di))
                 for (int i = 0; kw[i]; i++) a.search += std::string(" ") + kw[i];
+            // both languages' names, whatever this process's locale (GLib picks one by $LANG):
+            // the untranslated Name= for English, Name[th] for Thai
+            auto key = [di](const char* k) {
+                char* v = g_desktop_app_info_get_string(di, k);
+                std::string s = v ? v : "";
+                g_free(v);
+                return s;
+            };
+            if (std::string n = key("Name"); !n.empty()) a.name = n;
+            if (std::string g = key("GenericName"); !g.empty()) a.generic = g;
+            if (std::string c = key("Comment"); !c.empty()) a.comment = c;
+            for (const char* loc : {"th_TH", "th"}) {
+                std::string sfx = std::string("[") + loc + "]";
+                if (a.nameTh.empty()) a.nameTh = key(("Name" + sfx).c_str());
+                if (a.genericTh.empty()) a.genericTh = key(("GenericName" + sfx).c_str());
+                if (a.commentTh.empty()) a.commentTh = key(("Comment" + sfx).c_str());
+                if (char* kw = g_desktop_app_info_get_string(di, ("Keywords" + sfx).c_str())) {
+                    a.search += std::string(" ") + kw;
+                    g_free(kw);
+                }
+            }
+            a.search += " " + a.nameTh + " " + a.genericTh;
         }
         const char* exe = g_app_info_get_executable(info);
         if (exe) a.exec = fs::path(exe).filename().string();

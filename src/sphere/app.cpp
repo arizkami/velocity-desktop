@@ -17,10 +17,11 @@ namespace sphere {
 // ================================================================ registry
 const std::vector<AppDesc>& knownApps() {
     static const std::vector<AppDesc> apps = {
-        {"files", "Files", 0, "Finder"},
-        {"terminal", "Terminal", 5, "Terminal"},
-        {"settings", "System Settings", 8, "Settings"},
-        {"activity", "Activity Monitor", 12, "Activity Monitor"},
+        // names in English (shown through tr())
+        {"files", N_("Files"), 0, "Finder"},
+        {"terminal", N_("Terminal"), 5, "Terminal"},
+        {"settings", N_("System Settings"), 8, "Settings"},
+        {"activity", N_("Activity Monitor"), 12, "Activity Monitor"},
     };
     return apps;
 }
@@ -133,6 +134,7 @@ void App::redraw() { if (surf_) surf_->requestRedraw(); }
 void App::quit() { dpy_.quit(); }
 
 void App::setTitle(const std::string& t) {
+    titleIsName_ = t == tr(desc_.name);
     if (t == title_) return;
     title_ = t;
     if (surf_) surf_->setTitle(t);
@@ -201,7 +203,7 @@ int App::run(int argc, char** argv) {
 
     platform::SurfaceConfig cfg;
     cfg.role = platform::Role::Toplevel;
-    cfg.title = title_ = desc_.name;
+    cfg.title = title_ = tr(desc_.name);
     cfg.appId = std::string("org.sphere.") + desc_.id;
     cfg.width = initW_;
     cfg.height = initH_;
@@ -324,6 +326,10 @@ void App::shellMessage(const Msg& m) {
         quit();
     } else if (v == "settings") {
         settings_.load();
+        if (i18n::reload()) {
+            if (titleIsName_) setTitle(tr(desc_.name));
+            languageChanged();
+        }
         settingsChanged();
     }
     redraw();
@@ -342,14 +348,14 @@ void App::syncShell() {
         shell_.send({"focus", f ? "1" : "0"});
         sentFocus_ = f;
     }
-    std::string name = desc_.name;
+    std::string name = tr(desc_.name);
     std::vector<Menu> all;
-    all.push_back({name, {{"About " + name, "", ActAbout}, separator(), {"Settings…", "⌘,", ActSettings}, separator(),
-                          {"Hide " + name, "⌘H", ActHide}, {"Quit " + name, "⌘Q", ActQuit}}});
+    all.push_back({name, {{trf("About %1", name), "", ActAbout}, separator(), {tr("Settings…"), "⌘,", ActSettings}, separator(),
+                          {trf("Hide %1", name), "⌘H", ActHide}, {trf("Quit %1", name), "⌘Q", ActQuit}}});
     for (auto& m : menus()) all.push_back(m);
-    all.push_back({"Window", {{"Minimize", "⌘M", ActMinimize}, {"Zoom", "", ActZoom}, separator(),
-                              {"Close Window", "⌘W", ActClose}}});
-    all.push_back({"Help", {{name + " Help", "", 0, false, true}}});
+    all.push_back({tr("Window"), {{tr("Minimize"), "⌘M", ActMinimize}, {tr("Zoom"), "", ActZoom}, separator(),
+                                  {tr("Close Window"), "⌘W", ActClose}}});
+    all.push_back({tr("Help"), {{trf("%1 Help", name), "", 0, false, true}}});
     Msg msg = encodeMenus(all);
     std::string enc = ipcEncode(msg);
     if (enc != sentMenus_) {

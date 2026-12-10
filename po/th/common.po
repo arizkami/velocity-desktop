@@ -1,0 +1,246 @@
+# SphereOS: Thai (common: libsphere's base menus, app names, words every part uses).
+# Glossary and style: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Files"
+msgstr "ไฟล์"
+
+msgid "Finder"
+msgstr "Finder"
+
+msgid "Terminal"
+msgstr "เทอร์มินัล"
+
+msgid "System Settings"
+msgstr "การตั้งค่าระบบ"
+
+msgid "Activity Monitor"
+msgstr "ตัวตรวจสอบกิจกรรม"
+
+msgid "About %1"
+msgstr "เกี่ยวกับ %1"
+
+msgid "Settings…"
+msgstr "การตั้งค่า…"
+
+msgid "Hide %1"
+msgstr "ซ่อน %1"
+
+msgid "Hide Others"
+msgstr "ซ่อนรายการอื่น"
+
+msgid "Show All"
+msgstr "แสดงทั้งหมด"
+
+msgid "Quit %1"
+msgstr "ออกจาก %1"
+
+msgid "Window"
+msgstr "หน้าต่าง"
+
+msgid "Minimize"
+msgstr "ย่อ"
+
+msgid "Zoom"
+msgstr "ซูม"
+
+msgid "Close Window"
+msgstr "ปิดหน้าต่าง"
+
+msgid "Help"
+msgstr "วิธีใช้"
+
+msgid "%1 Help"
+msgstr "วิธีใช้ %1"
+
+msgid "File"
+msgstr "ไฟล์"
+
+msgid "Edit"
+msgstr "แก้ไข"
+
+msgctxt "menu"
+msgid "View"
+msgstr "มุมมอง"
+
+msgid "Go"
+msgstr "ไป"
+
+msgid "Undo"
+msgstr "เลิกทำ"
+
+msgid "Redo"
+msgstr "ทำซ้ำ"
+
+msgid "Cut"
+msgstr "ตัด"
+
+msgid "Copy"
+msgstr "คัดลอก"
+
+msgid "Paste"
+msgstr "วาง"
+
+msgid "Select All"
+msgstr "เลือกทั้งหมด"
+
+msgid "Find"
+msgstr "ค้นหา"
+
+msgid "Search"
+msgstr "ค้นหา"
+
+msgid "Cancel"
+msgstr "ยกเลิก"
+
+msgid "OK"
+msgstr "ตกลง"
+
+msgid "Done"
+msgstr "เสร็จสิ้น"
+
+msgid "Close"
+msgstr "ปิด"
+
+msgid "Open"
+msgstr "เปิด"
+
+msgid "Save"
+msgstr "บันทึก"
+
+msgid "Delete"
+msgstr "ลบ"
+
+msgid "Remove"
+msgstr "เอาออก"
+
+msgid "Add"
+msgstr "เพิ่ม"
+
+msgid "Rename"
+msgstr "เปลี่ยนชื่อ"
+
+msgid "Replace"
+msgstr "แทนที่"
+
+msgid "Allow"
+msgstr "อนุญาต"
+
+msgid "Don't Allow"
+msgstr "ไม่อนุญาต"
+
+msgid "Quit"
+msgstr "ออก"
+
+msgid "Force Quit"
+msgstr "บังคับออก"
+
+msgid "New Window"
+msgstr "หน้าต่างใหม่"
+
+msgid "Enter Full Screen"
+msgstr "เข้าสู่โหมดเต็มหน้าจอ"
+
+msgid "Exit Full Screen"
+msgstr "ออกจากโหมดเต็มหน้าจอ"
+
+msgid "Trash"
+msgstr "ถังขยะ"
+
+msgid "Desktop"
+msgstr "เดสก์ท็อป"
+
+msgid "Documents"
+msgstr "เอกสาร"
+
+msgid "Downloads"
+msgstr "ดาวน์โหลด"
+
+msgid "Applications"
+msgstr "แอปพลิเคชัน"
+
+msgid "Home"
+msgstr "โฮม"
+
+msgid "Music"
+msgstr "เพลง"
+
+msgid "Pictures"
+msgstr "รูปภาพ"
+
+msgid "Movies"
+msgstr "ภาพยนตร์"
+
+msgid "Videos"
+msgstr "วิดีโอ"
+
+msgid "Name"
+msgstr "ชื่อ"
+
+msgid "Size"
+msgstr "ขนาด"
+
+msgid "Kind"
+msgstr "ประเภท"
+
+msgid "Date Modified"
+msgstr "วันที่แก้ไข"
+
+msgid "Today"
+msgstr "วันนี้"
+
+msgid "Yesterday"
+msgstr "เมื่อวาน"
+
+msgid "On"
+msgstr "เปิด"
+
+msgid "Off"
+msgstr "ปิด"
+
+msgid "Unknown"
+msgstr "ไม่ทราบ"
+
+msgid "None"
+msgstr "ไม่มี"
+
+msgid "Default"
+msgstr "ค่าเริ่มต้น"
+
+msgid "Automatic"
+msgstr "อัตโนมัติ"
+
+msgid "Untitled"
+msgstr "ไม่มีชื่อ"
+
+msgid "Error"
+msgstr "ข้อผิดพลาด"
+
+msgid "%1 item"
+msgstr "%1 รายการ"
+
+msgid "%1 items"
+msgstr "%1 รายการ"
+
+msgid "%1 of %2"
+msgstr "%1 จาก %2"
+
+msgid "Today at %1"
+msgstr "วันนี้ เวลา %1"
+
+msgid "Yesterday at %1"
+msgstr "เมื่อวาน เวลา %1"
+
+msgid "%b %-d, %Y at %H:%M"
+msgstr "%-d %b %Y เวลา %H:%M"
+
+msgid "%A, %B %-d, %Y at %H:%M"
+msgstr "%Aที่ %-d %B %Y เวลา %H:%M"
+
+msgid "English"
+msgstr "English"
+
+msgid "Thai"
+msgstr "ไทย"

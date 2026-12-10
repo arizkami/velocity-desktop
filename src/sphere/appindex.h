@@ -9,11 +9,16 @@
 namespace sphere::apps {
 
 enum Category { Productivity = 1, Creativity, Utilities, Developer, Entertainment, Social, Games, Other, CategoryCount };
-const char* categoryName(int c);
+const char* categoryName(int c);   // English: show it with tr()
 
 struct App {
     std::string id;          // desktop id ("org.gnome.Nautilus.desktop") or "sphere:<appId>"
-    std::string name, generic, comment;
+    std::string name, generic, comment;            // English (the entry's untranslated keys)
+    std::string nameTh, genericTh, commentTh;      // Name[th] & co., "" if the entry has none
+    // what to show, in the user-interface language (sphere/i18n.h); sort and match on `name`
+    const std::string& displayName() const;
+    const std::string& displayGeneric() const;
+    const std::string& displayComment() const;
     std::string iconPath;    // resolved file ("" = none found)
     std::string themeFile;   // SphereOS icon theme file ("Firefox"), "" = use iconPath
     std::string search;      // lower-case name, generic name, keywords, executable

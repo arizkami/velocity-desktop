@@ -68,6 +68,16 @@ add_custom_command(
   DEPENDS ${SHADER_FILES} ${CMAKE_SOURCE_DIR}/cmake/EmbedShaders.cmake
   VERBATIM)
 
+# ---- translations (po/<lang>/*.po) built into the programs: src/sphere/i18n.h ----
+file(GLOB_RECURSE PO_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/po/*.po)
+set(CATALOG_HDR ${CMAKE_BINARY_DIR}/generated/i18n_catalogs.h)
+add_custom_command(
+  OUTPUT ${CATALOG_HDR}
+  COMMAND ${CMAKE_COMMAND} -DOUT=${CATALOG_HDR} -DSRC_DIR=${CMAKE_SOURCE_DIR}/po
+          -P ${CMAKE_SOURCE_DIR}/cmake/EmbedCatalogs.cmake
+  DEPENDS ${PO_FILES} ${CMAKE_SOURCE_DIR}/cmake/EmbedCatalogs.cmake
+  VERBATIM)
+
 # ---- libsphere: rendering, text, layout, Wayland client, app toolkit, IPC ----
 add_library(sphere STATIC
   src/platform/wayland.cpp src/platform/toplevels.cpp src/platform/clipboard.cpp
@@ -84,8 +94,9 @@ add_library(sphere STATIC
   src/sphere/system.cpp
   src/sphere/appindex.cpp
   src/sphere/permissions.cpp
+  src/sphere/i18n.cpp
   ${PROTO_SRCS}
-  ${SHADER_HDR})
+  ${SHADER_HDR} ${CATALOG_HDR})
 target_include_directories(sphere PUBLIC
   ${CMAKE_SOURCE_DIR}/src ${PROTO_DIR} ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(sphere PUBLIC PkgConfig::DEPS ${YOGA_TARGET} m)
@@ -152,8 +163,9 @@ if(WLROOTS_FOUND)
     DEPENDS ${KAM_XML} VERBATIM)
   list(APPEND SPROTO_HDRS ${SPROTO_DIR}/kde-appmenu-protocol.h ${SPROTO_DIR}/kde-appmenu-protocol.c)
   add_executable(sphere-compositor src/compositor/main.cpp src/compositor/output.cpp src/compositor/view.cpp
-                 src/compositor/input.cpp src/compositor/deco.cpp src/compositor/blur.cpp src/compositor/anim.cpp src/compositor/appmenu.cpp src/compositor/overview.cpp src/compositor/screenshot.cpp ${SPROTO_HDRS})
-  target_include_directories(sphere-compositor PRIVATE ${SPROTO_DIR})
+                 src/compositor/input.cpp src/compositor/deco.cpp src/compositor/blur.cpp src/compositor/anim.cpp src/compositor/appmenu.cpp src/compositor/overview.cpp src/compositor/screenshot.cpp
+                 src/sphere/i18n.cpp ${CATALOG_HDR} ${SPROTO_HDRS})
+  target_include_directories(sphere-compositor PRIVATE ${SPROTO_DIR} ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated)
   target_link_libraries(sphere-compositor PRIVATE PkgConfig::WLROOTS m)
   target_compile_options(sphere-compositor PRIVATE ${SPHERE_WARNINGS})
   install(TARGETS sphere-compositor RUNTIME DESTINATION bin)
