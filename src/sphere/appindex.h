@@ -17,6 +17,7 @@ struct App {
     std::string iconPath;    // resolved file ("" = none found)
     std::string themeFile;   // SphereOS icon theme file ("Firefox"), "" = use iconPath
     std::string search;      // lower-case name, generic name, keywords, executable
+    std::string exec;        // the executable's file name ("firefox", "sphere-files"), "" if unknown
     int category = Other;
     bool sphere = false;     // one of our own processes (sphereAppId)
     std::string sphereAppId;

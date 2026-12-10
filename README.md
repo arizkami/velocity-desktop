@@ -38,8 +38,9 @@ sphere-shell        wallpaper (background layer), menu bar (top layer, reserves 
                     layer, created while a menu / Control Center / banner is up). Without layer-shell
                     (GNOME, Weston) all of it is one fullscreen window instead.
 sphere-files        \
-sphere-terminal      > one window per process, drawn by libsphere's App class (sphere/app.h)
-sphere-settings     /
+sphere-terminal      \ one window per process, drawn by libsphere's App class (sphere/app.h)
+sphere-settings      /
+sphere-activity     /
 libsphere           gfx · text · ui · platform (Wayland) · sphere (App, IPC, theme, settings, sysinfo)
 ```
 
@@ -218,6 +219,31 @@ Launchpad, alerts, the password prompt and Spotlight (`Renderer::blurShape` / `b
 
 The apps: **Files** (browses your real filesystem; list view with Date Modified/Size/Kind or icon
 view, floating glass toolbar, history), **Terminal** (below), and **System Settings** (below).
+
+### Activity Monitor
+
+`sphere-activity` (`src/apps/activity/`), in Launchpad and Spotlight, and in the menu bar's Force Quit
+menu ("Open Activity Monitor…"). Every process, read from `/proc`, in four tabs as on macOS:
+
+- **CPU**: % CPU (of one core, so a busy multi-threaded program goes past 100 %), CPU Time, Threads,
+  PID, User; below, System / User / Idle and the CPU load graph (system red, user blue), threads,
+  processes and cores.
+- **Memory**: Memory (resident), Private Memory (anonymous + shared memory), Swap; below, physical
+  memory, used, cached files, swap, app / wired / compressed (zswap) memory and the memory pressure graph,
+  green / yellow / red from the kernel's pressure stall information (`/proc/pressure/memory`).
+- **Disk**: bytes each process read and wrote (your own processes: the kernel shows other users' only to
+  root); below, reads / writes and data in and out, with a read (up) / write (down) graph.
+- **Network**: open sockets per process (your own); below, packets and data received and sent, with a graph.
+
+Apps' processes show their app's icon, and an app's main process its name ("Firefox", "Files"); the
+kernel's own threads are one row, `kernel_task`. Click a column to sort by it (again: the other way),
+type to search (name, PID or user), and pick a view from the ⋯ button or the View menu: All Processes,
+All Processes Hierarchically (a tree under `kernel_task` → init), My, System, Other User or Active
+Processes. Updates every 1, 2 or 5 seconds (View menu). Inspect a process (double-click, ↩ or ⌘I) for
+its parent, user, state, start time, CPU, memory, executable and command line. Quit Process (the ✕
+button, ⌥⌘Q or the right-click menu) asks first and sends SIGTERM, or SIGKILL with Force Quit; another
+user's process is quit through polkit (`pkexec kill`, the password asked by sphere-shell's agent).
+⌘1–⌘4 switch tabs. Not yet: per-process network traffic (needs eBPF), energy use, GPU.
 
 ### Terminal
 
@@ -576,7 +602,7 @@ tools/headless/     headless tests: lab-shot.sh (private labwc + shell + an app)
                     sphere-compositor; ACTIONS with sphere-vinput for pointer / keys, SIZE=1440x900),
                     readme-shots.sh (the README's screenshots), lights.py
 themes/SphereOS/    window style for other apps: labwc theme (traffic-light SVGs), GTK 3 / GTK 4 CSS
-src/apps/           sphere-files, sphere-terminal, sphere-settings
+src/apps/           sphere-files, sphere-terminal, sphere-settings, sphere-activity (Activity Monitor)
 scripts/            headless / nested / fullscreen runners, install.sh / uninstall.sh
 session/            login-session launcher (sphereos-session), Weston shell wrapper, session entry
 docs/               design notes (compositor plan)

@@ -20,6 +20,7 @@ const std::vector<AppDesc>& knownApps() {
         {"files", "Files", 0, "Finder"},
         {"terminal", "Terminal", 5, "Terminal"},
         {"settings", "System Settings", 8, "Settings"},
+        {"activity", "Activity Monitor", 12, "Activity Monitor"},
     };
     return apps;
 }
@@ -581,7 +582,10 @@ void App::input(const platform::InputEvent& e) {
         if (cmd && !e.shift) {
             if (wantsCtrlKeys() && key(e)) break;   // its own ⌘ shortcuts first (a terminal's ⌘W closes a tab)
             switch (e.keysym) {
-            case XKB_KEY_q: case XKB_KEY_Q: baseAction(ActQuit); return;
+            case XKB_KEY_q: case XKB_KEY_Q:
+                if (e.alt && key(e)) break;   // ⌥⌘Q is the app's own when it wants it (Activity Monitor: Quit Process)
+                baseAction(ActQuit);
+                return;
             case XKB_KEY_w: case XKB_KEY_W: baseAction(ActClose); return;
             case XKB_KEY_m: case XKB_KEY_M: baseAction(ActMinimize); break;
             case XKB_KEY_h: case XKB_KEY_H: baseAction(ActHide); break;

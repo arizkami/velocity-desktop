@@ -132,6 +132,11 @@ void Shell::drawPadIcon(const Rect& f, const apps::App& a) {
             R().image(f.inset(-f.w * 0.06f), t.id, 0);   // macOS grid: squircle ~88 % of the cell
             return;
         }
+    if (a.sphere)   // our own apps: their drawn tile
+        if (const AppDesc* d = findApp(a.sphereAppId)) {
+            appIcon(f, d->procIcon, "");   // the tile is 88 % of the box, as the theme icons
+            return;
+        }
     // macOS 26: an icon that isn't a squircle sits on a plain tile of the
     // same shape (here the dark tile of the dark appearance)
     Rect tile = f.inset(f.w * 0.06f);

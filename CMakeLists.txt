@@ -105,6 +105,7 @@ sphere_program(sphere-files src/apps/files/main.cpp src/apps/files/ops.cpp src/a
 sphere_program(sphere-terminal src/apps/terminal/main.cpp src/apps/terminal/vt.cpp src/apps/terminal/pty.cpp)
 target_link_libraries(sphere-terminal PRIVATE util)   # forkpty
 sphere_program(sphere-settings src/apps/settings/main.cpp src/apps/settings/updates.cpp src/apps/settings/mirrors.cpp src/apps/settings/appaccess.cpp)
+sphere_program(sphere-activity src/apps/activity/main.cpp src/apps/activity/procs.cpp)
 sphere_program(sphere-displays src/tools/displays.cpp)
 sphere_program(sphere-screenshot src/tools/screenshot.cpp)
 sphere_program(sphere-vinput tools/headless/vinput.cpp)
@@ -164,7 +165,7 @@ endif()
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
   set(CMAKE_INSTALL_PREFIX /opt/sphereos CACHE PATH "install prefix" FORCE)
 endif()
-install(TARGETS sphere-shell sphere-files sphere-terminal sphere-settings sphere-displays sphere-screenshot RUNTIME DESTINATION bin)
+install(TARGETS sphere-shell sphere-files sphere-terminal sphere-settings sphere-activity sphere-displays sphere-screenshot RUNTIME DESTINATION bin)
 install(PROGRAMS session/sphereos-session session/sphereos-shell-start session/sphereos-shell-loop
                  session/sphereos-askpass scripts/uninstall.sh
         DESTINATION bin)

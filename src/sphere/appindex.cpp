@@ -267,6 +267,7 @@ void rescan() {
     for (const Own& o : {Own{"files", "Files", "Finder", "files finder file manager folders"},
                          Own{"terminal", "Terminal", "Terminal", "terminal shell console command line"},
                          Own{"settings", "System Settings", "Settings", "system settings preferences control"},
+                         Own{"activity", "Activity Monitor", "Activity Monitor", "activity monitor task manager processes cpu memory system monitor top kill"},
                          Own{"mission-control", "Mission Control", "", "mission control windows expose overview spaces"}}) {
         App a;
         a.id = std::string("sphere:") + o.appId;
@@ -276,6 +277,7 @@ void rescan() {
         a.category = Utilities;
         a.sphere = true;
         a.sphereAppId = o.appId;
+        if (std::string(o.appId) != "mission-control") a.exec = std::string("sphere-") + o.appId;
         out.push_back(std::move(a));
     }
 
@@ -303,6 +305,7 @@ void rescan() {
                 for (int i = 0; kw[i]; i++) a.search += std::string(" ") + kw[i];
         }
         const char* exe = g_app_info_get_executable(info);
+        if (exe) a.exec = fs::path(exe).filename().string();
         a.search = lower(a.name + " " + a.generic + " " + a.search + " " + (exe ? fs::path(exe).filename().string() : "") +
                          " " + sid);
         a.category = categoryFrom(cats, a.name);

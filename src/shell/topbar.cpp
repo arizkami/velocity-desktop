@@ -32,7 +32,7 @@ const apps::App* findApp(std::initializer_list<const char*> ids) {
     return nullptr;
 }
 const apps::App* activityMonitor() {
-    return findApp({"net.nokyan.Resources.desktop", "org.gnome.SystemMonitor.desktop", "gnome-system-monitor.desktop",
+    return findApp({"sphere:activity", "net.nokyan.Resources.desktop", "org.gnome.SystemMonitor.desktop", "gnome-system-monitor.desktop",
                     "org.kde.plasma-systemmonitor.desktop"});
 }
 

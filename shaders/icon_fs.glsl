@@ -141,6 +141,17 @@ void main() {
             vec2 g = vec2(float(i % 3) - 1.0, float(i / 3) - 1.0) * 0.42;
             put(hsv(float(i) / 9.0, 0.65, 0.98), cov(sdRBox(q - g, vec2(0.15), 0.06)));
         }
+    } else if (id == 12) {               // Activity Monitor: a green load line on a dark screen
+        tile(q, vec3(0.29, 0.29, 0.32), vec3(0.09, 0.09, 0.10));
+        float scr = sdRBox(q - vec2(0.0, 0.02), vec2(0.60, 0.50), 0.10);
+        put(vec3(0.03, 0.03, 0.04), cov(scr));
+        for (int i = 0; i < 3; i++)
+            put(vec3(0.20), cov(sdBox(q - vec2(0.0, -0.28 + float(i) * 0.30), vec2(0.56, 0.008))) * 0.8);
+        vec2 p0 = vec2(-0.50, -0.02), p1 = vec2(-0.26, -0.02), p2 = vec2(-0.14, 0.30), p3 = vec2(0.02, -0.34);
+        vec2 p4 = vec2(0.16, 0.16), p5 = vec2(0.26, -0.02), p6 = vec2(0.50, -0.02);
+        float g = min(min(min(sdSeg(q, p0, p1), sdSeg(q, p1, p2)), min(sdSeg(q, p2, p3), sdSeg(q, p3, p4))),
+                      min(sdSeg(q, p4, p5), sdSeg(q, p5, p6)));
+        put(vec3(0.19, 0.82, 0.35), cov(g - 0.045));
     } else if (id == 100) {              // logo: sphere with highlight
         float d = max(sdCircle(q, 0.82), -sdCircle(q - vec2(-0.28, 0.30), 0.22));
         float ring = abs(length((q - vec2(0.0, 0.0)) * vec2(1.0, 2.6)) - 0.80) - 0.06;
