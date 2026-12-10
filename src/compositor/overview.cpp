@@ -179,14 +179,15 @@ static void destroyOverview(Server* s) {
 // ================================================================== Mission Control
 static Output* outputOf(Server* s, View* v) {
     for (Output* o : s->outputs)
-        if (o == v->lastOutput) return o;
-    return s->outputs.empty() ? nullptr : s->outputs.front();
+        if (o == v->lastOutput && o->active()) return o;
+    return s->mainOutput();
 }
 
 // the windows of each screen laid out without overlap, as large as they fit (WacOS's search:
 // the row count that shows them largest), never larger than they are
 static void layoutMission(Server* s, Overview* o) {
     for (Output* out : s->outputs) {
+        if (!out->active()) continue;
         std::vector<Thumb*> mine;
         for (Thumb& t : o->items)
             if (outputOf(s, t.v) == out) mine.push_back(&t);
@@ -732,6 +733,9 @@ void Server::tickOverview() {
     for (Thumb& t : o->items) setOpacity(t.node, e);
     if (p < 1) scheduleAll(this);
 }
+
+// the screens changed: the grid (or the switcher's panel) was laid out for the old ones
+void Server::overviewScreensChanged() { destroyOverview(this); }
 
 void Server::overviewForget(View* v) {
     Overview* o = ov;

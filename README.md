@@ -422,7 +422,9 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
 - Displays (labwc): `sphere-displays` sets up the screens through wlr-output-management at login and
   whenever System Settings > Displays changes something (applied right away, fractional scales such as
   150 %); screens never changed there keep GNOME's scale from `~/.config/monitors.xml`. Settings are in
-  `~/.config/sphereos/displays.conf` (delete it to go back to the defaults). On Weston the same file is
+  `~/.config/sphereos/displays.conf` (delete it to go back to the defaults). The file also keeps the main
+  display (`main=yes`), positions (`pos=X,Y`; screens without one go side by side, the main display
+  first) and screens turned off (`enabled=no`, never the last one). On Weston the same file is
   used at the next login, with whole-number scales. Built-in panels also get the common smaller sizes
   (scaled up by the GPU), as on GNOME.
 - Other apps' windows look like SphereOS's: titlebars labwc draws (Qt, X11 apps) use the SphereOS
@@ -455,7 +457,25 @@ Log out, pick **SphereOS** with the gear button on the login screen, log in.
   anti-aliased sides instead of stepped strips (`SPHERE_GENIE_MESH=0` brings the strips back). `SPHERE_REDUCE_MOTION=1` turns them off;
   `SPHERE_ANIM_SLOW=10` plays them ten times slower.
   Opening windows come into focus as they grow in, and closing ones go out of focus as they shrink.
-  Not yet: Night Shift (gamma works), a lock screen, rounded bottom corners.
+  **Several screens**: each screen is set up from `~/.config/sphereos/displays.conf` the moment it is
+  plugged in (mode, scale, rotation; `pos=X,Y` places it, `enabled=no` turns it off; without a saved
+  scale it follows the screen's density: 2x from ~190 dpi). The menu bar, Dock and popups sit on the
+  **main display** (System Settings > Displays > Use as: Main display, saved as `main=yes`; otherwise
+  the built-in panel, else the first screen) and move with it; every other screen gets its own
+  wallpaper. New windows open on the screen under the pointer. When a screen is unplugged or turned off,
+  its windows move to the main display at the same place in the work area (zoomed and full-screen
+  ones stay so), and windows follow a screen that is moved. Super+Shift+Left / Right / Up / Down moves the
+  active window to the screen on that side, Ctrl+Super+Shift+Right to the next one. Mission Control
+  lays out each screen's windows on that screen.
+  **Lite graphics** (GPUs that can't keep up): wlroots' GLES2 renderer on EGL, with no backdrop blur and no
+  motion blur in the compositor, and no Gaussian passes in the shell and apps, whose glass becomes flat
+  frosted panels. The compositor picks it at start for software rendering (llvmpipe...), GPUs without
+  OpenGL ES 3 or tiny texture limits, and at run time when the blur costs more than
+  `SPHERE_BLUR_BUDGET_MS` (default 8 ms) in most measured frames; it then tells running apps (blur
+  capabilities go to none) and remembers the GPU in `~/.cache/sphereos/graphics-lite` for the next login
+  (delete it to measure again). `SPHERE_GRAPHICS=lite` in `~/.config/sphereos/session.conf` forces it,
+  `SPHERE_GRAPHICS=full` keeps blur on whatever it costs.
+  Not yet: Night Shift (gamma works), a lock screen, rounded bottom corners, mirroring, an arrangement view in Settings.
   Try it in a window first: `/opt/sphereos/bin/sphere-compositor -s /opt/sphereos/bin/sphere-terminal`.
 - `sphere-screenshot [FILE]` saves the screen (wlr-screencopy) to `~/Pictures/Screenshots`.
 - Keys (labwc): Super = Launchpad, Alt+Space = Spotlight (Super+Space stays the keyboard layout switch), F3 / Ctrl+Up = Mission Control, Alt+Tab, Super+W close,

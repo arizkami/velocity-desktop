@@ -250,6 +250,15 @@ int App::run(int argc, char** argv) {
     surf_->onInput = [this](const platform::InputEvent& e) { input(e); };
     surf_->onClose = [this] { quit(); };
     surf_->onActivated = [this](bool) { syncShell(); redraw(); };
+    r_.setLite(dpy_.lite());
+    // sphere-compositor found this GPU too slow for blur: flat panels from now on
+    dpy_.onGraphicsChanged = [this] {
+        seeThrough_ = dpy_.canBlur();
+        r_.setLite(dpy_.lite());
+        if (seeThrough_) surf_->setBlurRegion(roundedRegion(surf_->content(), kWinR));
+        else surf_->setBlurRegion({});
+        redraw();
+    };
 
     connectShell();
     if (!script.empty()) loadScript(script);

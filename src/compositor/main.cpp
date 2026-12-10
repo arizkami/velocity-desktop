@@ -57,7 +57,15 @@ int main(int argc, char** argv) {
         fprintf(stderr, "[compositor] no backend (run it on a TTY, inside a Wayland/X11 desktop, or WLR_BACKENDS=headless)\n");
         return 1;
     }
-    s->renderer = wlr_renderer_autocreate(s->backend);
+    // lite graphics asked for: wlroots' GLES2 renderer on EGL, which every GPU with a driver has
+    // (not Vulkan, which some can't run well, nor pixman on the CPU unless EGL is missing)
+    if (const char* g = getenv("SPHERE_GRAPHICS"); g && !strcmp(g, "lite") && !getenv("WLR_RENDERER")) {
+        setenv("WLR_RENDERER", "gles2", 1);
+        s->renderer = wlr_renderer_autocreate(s->backend);
+        unsetenv("WLR_RENDERER");
+        if (!s->renderer) fprintf(stderr, "[compositor] no EGL renderer, trying the others\n");
+    }
+    if (!s->renderer) s->renderer = wlr_renderer_autocreate(s->backend);
     if (!s->renderer) { fprintf(stderr, "[compositor] no renderer\n"); return 1; }
     wlr_renderer_init_wl_display(s->renderer, s->dpy);
     s->allocator = wlr_allocator_autocreate(s->backend, s->renderer);
@@ -86,6 +94,7 @@ int main(int argc, char** argv) {
     s->setupOutputs();
     s->setupShell();
     s->setupInput();
+    s->chooseGraphics();   // full, or lite (no blur) for GPUs that can't keep up
     s->setupBlur();
     s->loadBindings(keys);
     s->loadRules();
@@ -109,8 +118,8 @@ int main(int argc, char** argv) {
     wl_event_loop_add_signal(s->loop, SIGINT, quit, s->dpy);
     signal(SIGPIPE, SIG_IGN);
 
-    // a pointer from the start, in the middle of the first screen
-    if (Output* o = s->outputs.empty() ? nullptr : s->outputs.front()) {
+    // a pointer from the start, in the middle of the main display
+    if (Output* o = s->mainOutput()) {
         wlr_box b{};
         wlr_output_layout_get_box(s->layout, o->out, &b);
         wlr_cursor_warp(s->cursor, nullptr, b.x + b.width / 2.0, b.y + b.height / 2.0);

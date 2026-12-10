@@ -7,7 +7,10 @@
 //   sphere-displays list     what the compositor reports
 //
 // displays.conf: one line per connector,
-//   eDP-1 mode=1920x1200@60 modeline=... scale=1.5 transform=normal
+//   eDP-1 mode=1920x1200@60 modeline=... scale=1.5 transform=normal main=yes
+//   HDMI-A-1 mode=2560x1440@144 scale=1.25 pos=1280,0 enabled=yes
+// main=yes: the main display (sphere-compositor puts the menu bar and the Dock there); screens without
+// pos= go side by side, the main display first; enabled=no turns a screen off (never the last one).
 #include "wlr-output-management-unstable-v1-client-protocol.h"
 
 #include <wayland-client.h>
@@ -115,7 +118,15 @@ void c_cancelled(void*, zwlr_output_configuration_v1*) { S.result = 2; }
 const zwlr_output_configuration_v1_listener kConf = {c_ok, c_failed, c_cancelled};
 
 // ---- settings
-struct Want { int w = 0, h = 0, hz = 0; double scale = 0; int transform = -1; };
+struct Want {
+    int w = 0, h = 0, hz = 0;
+    double scale = 0;
+    int transform = -1;
+    bool hasPos = false;
+    int x = 0, y = 0;
+    bool enabled = true, main = false;
+};
+bool yes(const std::string& v) { return v == "yes" || v == "1" || v == "true" || v == "on"; }
 const char* kTransforms[] = {"normal", "rotate-90", "rotate-180", "rotate-270"};
 
 std::string configDir() {
@@ -139,9 +150,12 @@ std::map<std::string, Want> readConf() {
             std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
             if (k == "mode") sscanf(v.c_str(), "%dx%d@%d", &w.w, &w.h, &w.hz);
             else if (k == "scale") w.scale = atof(v.c_str());
-            else if (k == "transform")
+            else if (k == "transform") {
                 for (int i = 0; i < 4; i++)
                     if (v == kTransforms[i]) w.transform = i;
+            } else if (k == "pos") w.hasPos = sscanf(v.c_str(), "%d,%d", &w.x, &w.y) == 2;
+            else if (k == "main" || k == "primary") w.main = yes(v);
+            else if (k == "enabled") w.enabled = yes(v);
         }
     }
     return out;
@@ -179,9 +193,29 @@ int apply(wl_display* dpy) {
     zwlr_output_configuration_v1* cfg = zwlr_output_manager_v1_create_configuration(S.mgr, S.serial);
     zwlr_output_configuration_v1_add_listener(cfg, &kConf, nullptr);
     int x = 0;
-    for (auto& h : S.heads) {
+    // screens with a saved position first (the others go right of them), then the main display,
+    // then the others in the compositor's order
+    std::vector<Head*> order;
+    for (auto& h : S.heads)
+        if (conf.count(h->name) && conf[h->name].hasPos) order.push_back(h.get());
+    for (auto& h : S.heads)
+        if (conf.count(h->name) && conf[h->name].main && std::find(order.begin(), order.end(), h.get()) == order.end())
+            order.push_back(h.get());
+    for (auto& h : S.heads)
+        if (std::find(order.begin(), order.end(), h.get()) == order.end()) order.push_back(h.get());
+    // never every screen off
+    int on = 0;
+    for (Head* h : order) on += !h->modes.empty() && (!conf.count(h->name) || conf[h->name].enabled);
+    const char* comp = getenv("SPHEREOS_COMPOSITOR");
+    bool sphere = comp && !strcmp(comp, "sphere");
+    for (Head* h : order) {
         if (h->modes.empty()) continue;
         Want w = conf.count(h->name) ? conf[h->name] : Want{};
+        if (!w.enabled && on > 0) {
+            zwlr_output_configuration_v1_disable_head(cfg, h->obj);
+            fprintf(stderr, "[displays] %s: off\n", h->name.c_str());
+            continue;
+        }
         // the mode: the saved one, else the current, else the preferred
         Mode* mode = nullptr;
         if (w.w)
@@ -195,6 +229,8 @@ int apply(wl_display* dpy) {
         double scale = w.scale;
         int width = mode ? mode->w : w.w, height = mode ? mode->h : w.h;
         if (scale <= 0) scale = gnomeScale(h->name);
+        // sphere-compositor already chose from the screen's density when it came
+        if (scale <= 0 && sphere && h->enabled && h->scale > 0) scale = h->scale;
         if (scale <= 0) scale = width >= 2560 ? 2 : 1;
         int tr = w.transform >= 0 ? w.transform : 0;
 
@@ -203,9 +239,14 @@ int apply(wl_display* dpy) {
         else zwlr_output_configuration_head_v1_set_custom_mode(ch, w.w, w.h, w.hz * 1000);   // scaled by the panel fitter
         zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(scale));
         zwlr_output_configuration_head_v1_set_transform(ch, tr);
-        zwlr_output_configuration_head_v1_set_position(ch, x, 0);
         bool rot = tr % 2 == 1;
-        x += (int)std::lround((rot ? height : width) / scale);
+        if (w.hasPos) {
+            zwlr_output_configuration_head_v1_set_position(ch, w.x, w.y);
+            x = std::max(x, w.x + (int)std::lround((rot ? height : width) / scale));
+        } else {
+            zwlr_output_configuration_head_v1_set_position(ch, x, 0);
+            x += (int)std::lround((rot ? height : width) / scale);
+        }
         fprintf(stderr, "[displays] %s: %dx%d@%d%s scale %.2f %s\n", h->name.c_str(), width, height,
                 mode ? (int)std::lround(mode->refresh / 1000.0) : w.hz, mode ? "" : " (custom)", scale, kTransforms[tr & 3]);
     }

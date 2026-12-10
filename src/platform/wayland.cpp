@@ -54,8 +54,8 @@ static void layer_configure(void* d, zwlr_layer_surface_v1*, uint32_t serial, ui
 static void layer_closed(void* d, zwlr_layer_surface_v1*) { SURF(d)->handleClosed(); }
 static const zwlr_layer_surface_v1_listener kLayer = {layer_configure, layer_closed};
 
-static void surf_enter(void*, wl_surface*, wl_output*) {}
-static void surf_leave(void*, wl_surface*, wl_output*) {}
+static void surf_enter(void* d, wl_surface*, wl_output* o) { SURF(d)->handleEnter(o, true); }
+static void surf_leave(void* d, wl_surface*, wl_output* o) { SURF(d)->handleEnter(o, false); }
 static void surf_scale(void* d, wl_surface*, int32_t s) { SURF(d)->handleScale(s); }
 static void surf_transform(void*, wl_surface*, uint32_t) {}
 static const wl_surface_listener kSurface = {surf_enter, surf_leave, surf_scale, surf_transform};
@@ -110,10 +110,22 @@ static const wl_seat_listener kSeat = {seat_caps, seat_name};
 
 static int gOutputScale = 1;
 static void out_geometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
-static void out_mode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {}
-static void out_done(void*, wl_output*) {}
-static void out_scale(void*, wl_output*, int32_t s) { gOutputScale = std::max(gOutputScale, (int)s); }
-static const wl_output_listener kOutput = {out_geometry, out_mode, out_done, out_scale, nullptr, nullptr};
+static void out_mode(void* d, wl_output* o, uint32_t flags, int32_t w, int32_t h, int32_t) {
+    if (!(flags & WL_OUTPUT_MODE_CURRENT)) return;
+    if (platform::OutputInfo* i = DPY(d)->outputInfo(o)) i->width = w, i->height = h;
+}
+static void out_done(void* d, wl_output* o) { DPY(d)->outputDone(o); }
+static void out_scale(void* d, wl_output* o, int32_t s) {
+    gOutputScale = std::max(gOutputScale, (int)s);
+    if (platform::OutputInfo* i = DPY(d)->outputInfo(o)) i->scale = std::max(1, (int)s);
+}
+static void out_name(void* d, wl_output* o, const char* n) {
+    if (platform::OutputInfo* i = DPY(d)->outputInfo(o)) i->name = n ? n : "";
+}
+static void out_description(void* d, wl_output* o, const char* n) {
+    if (platform::OutputInfo* i = DPY(d)->outputInfo(o)) i->description = n ? n : "";
+}
+static const wl_output_listener kOutput = {out_geometry, out_mode, out_done, out_scale, out_name, out_description};
 
 static void blur_caps(void* d, ext_background_effect_manager_v1*, uint32_t caps) { DPY(d)->blurCapabilities(caps); }
 static const ext_background_effect_manager_v1_listener kBlurMgr = {blur_caps};
@@ -128,7 +140,7 @@ static const weston_desktop_shell_listener kWestonShell = {ws_configure, ws_lock
 static void reg_global(void* d, wl_registry* r, uint32_t name, const char* iface, uint32_t ver) {
     DPY(d)->bindGlobal(r, name, iface, ver);
 }
-static void reg_remove(void*, wl_registry*, uint32_t) {}
+static void reg_remove(void* d, wl_registry*, uint32_t name) { DPY(d)->globalRemove(name); }
 static const wl_registry_listener kRegistry = {reg_global, reg_remove};
 
 // ================================================================== Display
@@ -165,10 +177,56 @@ void Display::bindGlobal(wl_registry* r, uint32_t name, const char* iface, uint3
     } else if (!strcmp(iface, "zwlr_foreign_toplevel_manager_v1")) {
         bindForeignToplevels(r, name, ver);
     } else if (!strcmp(iface, wl_output_interface.name)) {
-        auto* o = (wl_output*)wl_registry_bind(r, name, &wl_output_interface, std::min(ver, 2u));
+        auto* o = (wl_output*)wl_registry_bind(r, name, &wl_output_interface, std::min(ver, 4u));
+        OutputInfo info;
+        info.global = name;
+        info.output = o;
+        outputs_.push_back(info);
         wl_output_add_listener(o, &kOutput, this);
         if (!output_) output_ = o;
     }
+}
+
+OutputInfo* Display::outputInfo(wl_output* o) {
+    for (auto& i : outputs_)
+        if (i.output == o) return &i;
+    return nullptr;
+}
+
+void Display::outputDone(wl_output* o) {
+    if (OutputInfo* i = outputInfo(o)) {
+        if (i->name.empty()) i->name = "output-" + std::to_string(i->global);   // wl_output before version 4
+        i->ready = true;
+        outputsChanged_ = true;
+    }
+}
+
+void Display::globalRemove(uint32_t name) {
+    for (auto it = outputs_.begin(); it != outputs_.end(); ++it) {
+        if (it->global != name) continue;
+        wl_output* o = it->output;
+        outputs_.erase(it);
+        if (output_ == o) output_ = outputs_.empty() ? nullptr : outputs_.front().output;
+        for (auto& sf : surfaces_) sf->on_.erase(std::remove(sf->on_.begin(), sf->on_.end(), o), sf->on_.end());
+        outputsChanged_ = true;   // the shell drops what it had on it (the compositor closes those too)
+        if (wl_output_get_version(o) >= 3) wl_output_release(o);
+        else wl_output_destroy(o);
+        return;
+    }
+}
+
+void Display::blurCapabilities(uint32_t caps) {
+    if (blurCapsKnown_ && caps != blurCaps_) graphicsChanged_ = true;
+    blurCaps_ = caps;
+    blurCapsKnown_ = true;
+}
+
+bool Display::lite() const {
+    static const bool env = [] {
+        const char* g = getenv("SPHERE_GRAPHICS");
+        return g && !strcmp(g, "lite");
+    }();
+    return env || (blurMgr_ && blurCapsKnown_ && blurCaps_ == 0);
 }
 
 void Display::seatCaps(uint32_t caps) {
@@ -285,7 +343,7 @@ Surface* Display::create(const SurfaceConfig& cfg) {
             fprintf(stderr, "[wl] weston shell: create the panel (top bar) before other layer surfaces\n");
         }
     } else if (cfg.role == Role::Layer && layerShell_) {
-        s->layer_ = zwlr_layer_shell_v1_get_layer_surface(layerShell_, s->surface_, nullptr,
+        s->layer_ = zwlr_layer_shell_v1_get_layer_surface(layerShell_, s->surface_, cfg.output,
                                                           (uint32_t)cfg.layer, cfg.ns.c_str());
         zwlr_layer_surface_v1_add_listener(s->layer_, &kLayer, s.get());
         zwlr_layer_surface_v1_set_size(s->layer_, std::max(0, cfg.width), std::max(0, cfg.height));
@@ -587,6 +645,15 @@ void Display::run(const std::function<void()>& tick, int idleMs) {
             emitKey(repeatKey_, true);
             repeatNext_ = nowSec() + 1.0 / repeatRate_;
         }
+        if (outputsChanged_) {
+            outputsChanged_ = false;
+            if (onOutputsChanged) onOutputsChanged();
+        }
+        if (graphicsChanged_) {
+            graphicsChanged_ = false;
+            fprintf(stderr, "[wl] compositor blur %s\n", blurCaps_ ? "is back" : "went away: lite graphics");
+            if (onGraphicsChanged) onGraphicsChanged();
+        }
         if (tick) tick();
         bool busy = false;
         // render() can create/destroy surfaces through callbacks: iterate a snapshot
@@ -708,6 +775,15 @@ void Surface::handleScale(int s) {
     if (configured_ && onResize) onResize(width_, height_);
     dirty_ = true;
 }
+
+void Surface::handleEnter(wl_output* o, bool in) {
+    auto it = std::find(on_.begin(), on_.end(), o);
+    if (in && it == on_.end()) on_.push_back(o);
+    if (!in && it != on_.end()) on_.erase(it);
+    d_->outputsChanged_ = true;   // the shell's wallpapers follow where its main one is
+}
+
+bool Surface::isOn(wl_output* o) const { return std::find(on_.begin(), on_.end(), o) != on_.end(); }
 
 void Surface::handleClosed() {
     if (cfg_.role == Role::Layer) closed_ = true;

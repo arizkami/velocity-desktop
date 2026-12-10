@@ -65,6 +65,19 @@ struct SurfaceConfig {
     int exclusive = 0;           // exclusive zone (-1 = ignore others' zones)
     int keyboard = 0;            // 0 none, 1 exclusive, 2 on demand
     std::string ns = "sphere";
+    // Layer: on this screen (Display::outputs()); null = the compositor's choice (sphere-compositor:
+    // the main display, and it follows the main display when that changes)
+    wl_output* output = nullptr;
+};
+
+// A screen, as wl_output describes it (version 4: its connector name)
+struct OutputInfo {
+    uint32_t global = 0;
+    wl_output* output = nullptr;
+    std::string name, description;   // "HDMI-A-1", "Dell Inc. U2720Q"
+    int width = 0, height = 0;       // current mode, physical px
+    int scale = 1;
+    bool ready = false;              // got its first done
 };
 
 class Display;
@@ -91,6 +104,10 @@ public:
     bool maximized() const { return maximized_; }
     bool fullscreen() const { return fullscreen_ || cfg_.role == Role::Fullscreen; }
     const SurfaceConfig& config() const { return cfg_; }
+    bool closed() const { return closed_; }
+    // the screens it is shown on (wl_surface.enter / leave)
+    bool isOn(wl_output* o) const;
+    bool shownAnywhere() const { return !on_.empty(); }
 
     void requestRedraw() { dirty_ = true; }
     // Input only reaches the given rects (surface coords); no rects = no input.
@@ -127,6 +144,7 @@ public:
     void handleFrameDone() { framePending_ = false; }
     void handleScale(int s);
     void handleClosed();
+    void handleEnter(wl_output* o, bool in);
 
 private:
     friend class Display;
@@ -150,6 +168,7 @@ private:
     bool configured_ = false, dirty_ = true, framePending_ = false, closed_ = false;
     bool activated_ = false, maximized_ = false, fullscreen_ = false;
     bool scaleFromCompositor_ = false;
+    std::vector<wl_output*> on_;
 };
 
 class Display {
@@ -165,6 +184,15 @@ public:
     bool hasLayerShell() const { return layerShell_ != nullptr || westonShell_ != nullptr; }
     bool isWestonShell() const { return westonShell_ != nullptr; }
     bool canBlur() const { return blurCaps_ != 0; }
+    // Lite graphics (weak GPUs): no blur of our own either; glass is drawn as flat frosted panels.
+    // SPHERE_GRAPHICS=lite in the environment (sphere-compositor sets it after probing the GPU), or
+    // the compositor's blur offering nothing (sphere-compositor turned it off: too slow here).
+    bool lite() const;
+    std::function<void()> onGraphicsChanged;        // the blur capabilities changed while running
+
+    // ---- screens (wl_output): what the shell needs for a wallpaper on each
+    const std::vector<OutputInfo>& outputs() const { return outputs_; }
+    std::function<void()> onOutputsChanged;         // a screen came, went or changed (from the main loop)
     int forcedScale() const { return forcedScale_; }
 
     // Main loop: renders dirty surfaces when the compositor is ready, calls
@@ -196,7 +224,10 @@ public:
     void key(uint32_t serial, uint32_t key, bool pressed);
     void modifiers(uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group);
     void repeatInfo(int rate, int delay) { repeatRate_ = rate; repeatDelay_ = delay; }
-    void blurCapabilities(uint32_t caps) { blurCaps_ = caps; }
+    void blurCapabilities(uint32_t caps);
+    OutputInfo* outputInfo(wl_output* o);
+    void outputDone(wl_output* o);
+    void globalRemove(uint32_t name);
     void westonConfigure(wl_surface* s, int w, int h);
     void westonGrabCursor(uint32_t cursor);
     void westonLock();
@@ -265,6 +296,9 @@ private:
     xdg_activation_v1* activation_ = nullptr;
     ext_background_effect_manager_v1* blurMgr_ = nullptr;
     uint32_t blurCaps_ = 0;
+    bool blurCapsKnown_ = false, graphicsChanged_ = false;
+    std::vector<OutputInfo> outputs_;
+    bool outputsChanged_ = false;
     wl_surface* cursorSurface_ = nullptr;
     wl_cursor_theme* cursorTheme_ = nullptr;
     int cursorScale_ = 0;

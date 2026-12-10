@@ -142,9 +142,11 @@ void View::updateForeign() {
 void View::updateOutput() {
     wlr_box f = frameBox();
     Output* o = s->outputAt(f.x + f.width / 2.0, f.y + f.height / 2.0);
+    if (o && o->usable.width > 0) outBox = o->usable;
     if (o == lastOutput) return;
     if (ftl && lastOutput) wlr_foreign_toplevel_handle_v1_output_leave(ftl, lastOutput->out);
     lastOutput = o;
+    deco.update();   // dragged onto a screen of another scale: the frame is drawn for that one
     if (ftl && o) wlr_foreign_toplevel_handle_v1_output_enter(ftl, o->out);
 }
 
@@ -368,14 +370,20 @@ static void newPopup(Server* s, wlr_xdg_popup* popup) {
 LayerSurf::LayerSurf(Server* srv, wlr_layer_surface_v1* l) : s(srv), ls(l) {
     kind = Kind::Layer;
     l->data = this;
-    if (!l->output) {
-        Output* o = s->primaryOutput();
+    if (!l->output) {   // no screen named: the main display (the shell's menu bar, Dock, popups)
+        autoOutput = true;
+        Output* o = s->mainOutput();
         if (!o) {
             wlr_layer_surface_v1_destroy(l);
             delete this;   // (not reached through destroy: the listeners are not set yet)
             return;
         }
         l->output = o->out;
+    } else if (auto* o = static_cast<Output*>(l->output->data); !o || !o->active()) {
+        // a screen that is off (or going): nothing to configure it to
+        wlr_layer_surface_v1_destroy(l);
+        delete this;
+        return;
     }
     wlr_scene_tree* parent = s->lBackground;
     switch (l->pending.layer) {
@@ -435,6 +443,7 @@ LayerSurf::LayerSurf(Server* srv, wlr_layer_surface_v1* l) : s(srv), ls(l) {
 }
 
 LayerSurf::~LayerSurf() {
+    if (!scene) return;   // refused in the constructor: ls is gone already, nothing was set up
     if (s->layerFocus == this) s->layerFocus = nullptr;
     s->layers.remove(this);
     wlr_scene_node_destroy(&popups->node);

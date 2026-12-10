@@ -18,6 +18,8 @@
 // itself, changed (a signature of the nodes below), so an idle desktop stays idle.
 #include "server.h"
 #include "ext-background-effect-v1-protocol.h"
+#include <filesystem>
+#include <fstream>
 
 namespace sc {
 
@@ -303,21 +305,35 @@ static void mgrGet(wl_client* c, wl_resource* r, uint32_t id, wl_resource* surfa
 
 static const struct ext_background_effect_manager_v1_interface kMgrImpl = {mgrDestroy, mgrGet};
 
+static void mgrResourceDestroy(wl_resource* r) {
+    auto* s = static_cast<Server*>(wl_resource_get_user_data(r));
+    s->blurManagers.erase(std::remove(s->blurManagers.begin(), s->blurManagers.end(), r), s->blurManagers.end());
+}
+
 static void mgrBind(wl_client* c, void* data, uint32_t version, uint32_t id) {
     wl_resource* r = wl_resource_create(c, &ext_background_effect_manager_v1_interface, (int)version, id);
     if (!r) {
         wl_client_post_no_memory(c);
         return;
     }
-    wl_resource_set_implementation(r, &kMgrImpl, data, nullptr);
-    ext_background_effect_manager_v1_send_capabilities(r, EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR);
+    auto* s = static_cast<Server*>(data);
+    wl_resource_set_implementation(r, &kMgrImpl, data, mgrResourceDestroy);
+    s->blurManagers.push_back(r);
+    // lite graphics: the global is there, with nothing on offer (clients read that as "draw flat")
+    ext_background_effect_manager_v1_send_capabilities(r, s->lite || !s->blurGL ? 0 : EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR);
 }
 
 void Server::setupBlur() {
     if (const char* e = getenv("SPHERE_BLUR_SIGMA")) blurSigma = std::max(0.f, (float)atof(e));
     if (const char* e = getenv("SPHERE_BLUR_SATURATION")) blurSaturation = (float)atof(e);
-    if (blurSigma <= 0 || !wlr_renderer_is_gles2(renderer)) {
-        fprintf(stderr, "[compositor] backdrop blur: off (%s)\n", blurSigma <= 0 ? "SPHERE_BLUR_SIGMA=0" : "renderer is not GLES2");
+    if (blurSigma <= 0) {   // turned off by hand: no global, clients blur on their own as on labwc
+        fprintf(stderr, "[compositor] backdrop blur: off (SPHERE_BLUR_SIGMA=0)\n");
+        return;
+    }
+    if (lite || !wlr_renderer_is_gles2(renderer)) {
+        // the global stays, advertising nothing: clients draw flat panels instead of their own blur
+        wl_global_create(dpy, &ext_background_effect_manager_v1_interface, 1, this, mgrBind);
+        fprintf(stderr, "[compositor] backdrop blur: off (lite graphics)\n");
         return;
     }
     auto* g = new BlurGL;
@@ -459,15 +475,16 @@ bool intersects(const wlr_box& a, int x, int y, int w, int h) {
 
 } // namespace
 
-static void updateOne(Server* s, BlurSurf* b) {
+// true when it drew a new backdrop (GPU work this frame)
+static bool updateOne(Server* s, BlurSurf* b) {
     BlurGL* g = s->blurGL;
     if (!pixman_region32_not_empty(&b->current) || !b->surf->mapped) {
         if (b->node) wlr_scene_node_set_enabled(&b->node->node, false);
-        return;
+        return false;
     }
     if (!b->surfNode) {
         b->surfNode = findSurfaceNode(&s->scene->tree.node, b->surf);
-        if (!b->surfNode) return;
+        if (!b->surfNode) return false;
         b->surfNodeDestroy.on(&b->surfNode->node.events.destroy, [b](void*) {
             b->surfNodeDestroy.off();
             b->surfNode = nullptr;
@@ -475,7 +492,7 @@ static void updateOne(Server* s, BlurSurf* b) {
         });
     }
     int sx, sy;
-    if (!wlr_scene_node_coords(&b->surfNode->node, &sx, &sy)) return;   // hidden: the node goes with it
+    if (!wlr_scene_node_coords(&b->surfNode->node, &sx, &sy)) return false;   // hidden: the node goes with it
     if (!b->node) {
         b->node = wlr_scene_buffer_create(b->surfNode->node.parent, nullptr);
         b->node->point_accepts_input = noInput;
@@ -495,7 +512,7 @@ static void updateOne(Server* s, BlurSurf* b) {
     E.height = std::min(e->y2, surfH) - E.y;
     if (E.width <= 0 || E.height <= 0) {
         wlr_scene_node_set_enabled(&b->node->node, false);
-        return;
+        return false;
     }
     float scale = b->surfNode->primary_output ? b->surfNode->primary_output->output->scale : 1.f;
     // what the blur reads: the region plus 3 sigma, inside the screens
@@ -505,7 +522,7 @@ static void updateOne(Server* s, BlurSurf* b) {
     wlr_box C{sx + E.x - reach, sy + E.y - reach, E.width + 2 * reach, E.height + 2 * reach};
     if (!wlr_box_intersection(&C, &C, &screen)) {
         wlr_scene_node_set_enabled(&b->node->node, false);
-        return;
+        return false;
     }
 
     std::vector<SceneItem> items;
@@ -538,11 +555,11 @@ static void updateOne(Server* s, BlurSurf* b) {
     }
     if (hs.h == b->sig && b->node->buffer) {
         wlr_scene_node_set_enabled(&b->node->node, true);
-        return;
+        return false;
     }
 
     const wlr_drm_format* fmt = argbFormat(s);
-    if (!fmt) return;
+    if (!fmt) return false;
 
     // 1. capture at half resolution
     int capW = std::max(1, (int)std::ceil(C.width * scale / 2)), capH = std::max(1, (int)std::ceil(C.height * scale / 2));
@@ -551,13 +568,13 @@ static void updateOne(Server* s, BlurSurf* b) {
         if (b->cap) wlr_buffer_drop(b->cap);
         b->capTex = nullptr;
         b->cap = wlr_allocator_create_buffer(s->allocator, capW, capH, fmt);
-        if (!b->cap) return;
+        if (!b->cap) return false;
         b->capW = capW;
         b->capH = capH;
     }
     float kx = (float)capW / C.width, ky = (float)capH / C.height;
     wlr_render_pass* pass = wlr_renderer_begin_buffer_pass(s->renderer, b->cap, nullptr);
-    if (!pass) return;
+    if (!pass) return false;
     wlr_render_rect_options bg{};
     bg.box = {0, 0, capW, capH};
     bg.color = {0, 0, 0, 1};
@@ -567,19 +584,19 @@ static void updateOne(Server* s, BlurSurf* b) {
     wlr_render_pass_submit(pass);
     dropTempTextures(s);
     if (!b->capTex) b->capTex = wlr_texture_from_buffer(s->renderer, b->cap);
-    if (!b->capTex) return;
+    if (!b->capTex) return false;
 
     // the output buffer, the size of the region
     int outW = std::max(1, (int)std::ceil(E.width * scale)), outH = std::max(1, (int)std::ceil(E.height * scale));
     if (!b->chain || b->chainW != outW || b->chainH != outH) {
         if (b->chain) wlr_swapchain_destroy(b->chain);
         b->chain = wlr_swapchain_create(s->allocator, outW, outH, fmt);
-        if (!b->chain) return;
+        if (!b->chain) return false;
         b->chainW = outW;
         b->chainH = outH;
     }
     wlr_buffer* outBuf = wlr_swapchain_acquire(b->chain);
-    if (!outBuf) return;
+    if (!outBuf) return false;
     wlr_texture* maskTex = wlr_surface_get_texture(b->surf);
 
     g->begin();
@@ -703,10 +720,12 @@ static void updateOne(Server* s, BlurSurf* b) {
     wlr_scene_node_set_position(&b->node->node, b->surfNode->node.x + E.x, b->surfNode->node.y + E.y);
     wlr_scene_node_set_enabled(&b->node->node, true);
     b->sig = hs.h;
+    return true;
 }
 
 void Server::updateBlur() {
-    if (!blurGL || blurs.empty()) return;
+    if (!blurGL || blurs.empty() || lite) return;
+    auto t0 = std::chrono::steady_clock::now();
     // lower glass first, so glass over glass sees an up-to-date backdrop
     std::vector<BlurSurf*> order(blurs.begin(), blurs.end());
     std::vector<std::pair<int, BlurSurf*>> ranked;
@@ -719,7 +738,123 @@ void Server::updateBlur() {
         ranked.push_back({rank, b});
     }
     std::stable_sort(ranked.begin(), ranked.end(), [](auto& a, auto& b) { return a.first < b.first; });
-    for (auto& [rank, b] : ranked) updateOne(this, b);
+    int drawn = 0;
+    for (auto& [rank, b] : ranked) drawn += updateOne(this, b);
+    if (!drawn || blurForced) return;
+
+    // Can this GPU keep up? The first 120 frames that blur, then every 30th, wait for the GPU
+    // (glFinish) and time the whole pass. Most of the last 30 measured over budget: lite graphics.
+    blurFrames++;
+    if (blurFrames > 120 && blurFrames % 30) return;
+    blurGL->begin();
+    glFinish();
+    blurGL->end();
+    float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    blurCost.push_back(ms);
+    if (blurCost.size() > 30) blurCost.erase(blurCost.begin());
+    int over = 0;
+    for (float c : blurCost) over += c > blurBudgetMs;
+    if (blurCost.size() >= 20 && over >= 15) {
+        std::vector<float> sorted = blurCost;
+        std::sort(sorted.begin(), sorted.end());
+        char why[160];
+        snprintf(why, sizeof why, "backdrop blur took %.1f ms a frame (median of %zu, budget %.0f ms)", sorted[sorted.size() / 2],
+                 sorted.size(), blurBudgetMs);
+        goLite(why);
+    }
+}
+
+// ---------------------------------------------------------------------------- graphics mode
+
+bool gLiteGraphics = false;
+
+static std::string liteMarker() {
+    const char* c = getenv("XDG_CACHE_HOME");
+    std::string base = c && *c ? c : std::string(getenv("HOME") ? getenv("HOME") : "/tmp") + "/.cache";
+    return base + "/sphereos/graphics-lite";
+}
+
+// What wlroots' renderer runs on, and whether it is up to blur: software rasterisers, GPUs without
+// OpenGL ES 3 (whose EGL offers no ES3 config) and tiny texture limits get lite graphics. A GPU that
+// measured too slow last time (graphics-lite in ~/.cache/sphereos names it) starts lite at once.
+void Server::chooseGraphics() {
+    if (const char* e = getenv("SPHERE_BLUR_BUDGET_MS")) blurBudgetMs = std::max(1.f, (float)atof(e));
+    std::string want = getenv("SPHERE_GRAPHICS") ? getenv("SPHERE_GRAPHICS") : "auto";
+    std::string why;
+    if (!wlr_renderer_is_gles2(renderer)) {
+        gpuName = "not GLES2";
+        why = "wlroots' renderer is not GLES2 (EGL): no backdrop blur here";
+    } else {
+        wlr_egl* egl = wlr_gles2_renderer_get_egl(renderer);
+        EGLDisplay d = wlr_egl_get_display(egl);
+        EGLContext prevCtx = eglGetCurrentContext();
+        EGLDisplay prevDpy = eglGetCurrentDisplay();
+        EGLSurface pr = eglGetCurrentSurface(EGL_READ), pd = eglGetCurrentSurface(EGL_DRAW);
+        eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, wlr_egl_get_context(egl));
+        const char* r = (const char*)glGetString(GL_RENDERER);
+        const char* v = (const char*)glGetString(GL_VERSION);
+        GLint maxTex = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
+        if (prevCtx != EGL_NO_CONTEXT) eglMakeCurrent(prevDpy, pd, pr, prevCtx);
+        else eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        gpuName = r ? r : "unknown";
+        std::string lower = gpuName;
+        for (char& c : lower) c = (char)tolower((unsigned char)c);
+        // GLES 3 configs (EGL_OPENGL_ES3_BIT): what SphereOS's own apps draw with
+        bool es3 = false;
+        EGLint n = 0;
+        eglGetConfigs(d, nullptr, 0, &n);
+        std::vector<EGLConfig> cfgs(std::max(0, n));
+        if (n > 0 && eglGetConfigs(d, cfgs.data(), n, &n))
+            for (int i = 0; i < n && !es3; i++) {
+                EGLint rt = 0;
+                eglGetConfigAttrib(d, cfgs[i], EGL_RENDERABLE_TYPE, &rt);
+                es3 = rt & 0x0040;
+            }
+        for (const char* sw : {"llvmpipe", "softpipe", "swrast", "swiftshader", "software rasterizer", "lavapipe"})
+            if (lower.find(sw) != std::string::npos) why = "software rendering (" + gpuName + ")";
+        if (why.empty() && !es3) why = "no OpenGL ES 3 on " + gpuName;
+        if (why.empty() && maxTex > 0 && maxTex < 4096) why = gpuName + " can't hold a screen-sized texture";
+        if (why.empty()) {
+            std::ifstream f(liteMarker());
+            std::string seen;
+            std::getline(f, seen);
+            if (!seen.empty() && seen == gpuName) why = gpuName + " was too slow for blur before (" + liteMarker() + ")";
+        }
+        fprintf(stderr, "[compositor] GPU: %s, %s, max texture %d\n", gpuName.c_str(), v ? v : "?", maxTex);
+    }
+    if (want == "full") {
+        blurForced = true;
+        lite = false;
+    } else if (want == "lite") {
+        lite = true;
+        liteWhy = "SPHERE_GRAPHICS=lite";
+    } else if (!why.empty()) {
+        lite = true;
+        liteWhy = why;
+    }
+    gLiteGraphics = lite;
+    fprintf(stderr, "[compositor] graphics: %s%s%s\n", lite ? "lite (no blur)" : "full", lite ? ": " : "", lite ? liteWhy.c_str() : "");
+    // what the shell and apps started from here see (they skip their own blur passes too)
+    setenv("SPHERE_GRAPHICS", lite ? "lite" : "full", 1);
+}
+
+void Server::goLite(const std::string& why) {
+    if (lite) return;
+    lite = true;
+    gLiteGraphics = true;
+    liteWhy = why;
+    fprintf(stderr, "[compositor] graphics: lite from now on (no blur): %s\n", why.c_str());
+    setenv("SPHERE_GRAPHICS", "lite", 1);
+    // next login starts lite on this GPU (delete the file to measure again)
+    std::string path = liteMarker();
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    if (std::ofstream f(path); f) f << gpuName << "\n" << why << "\n";
+    for (BlurSurf* b : blurs) b->dropNode();
+    // the protocol's way to say so: no capabilities. Clients drop their see-through glass for flat panels.
+    for (wl_resource* r : blurManagers) ext_background_effect_manager_v1_send_capabilities(r, 0);
+    scheduleAll(this);
 }
 
 } // namespace sc

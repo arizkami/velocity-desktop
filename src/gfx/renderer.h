@@ -69,6 +69,12 @@ public:
     // and rim only, and records its rect (surface coordinates) for the region.
     void setSeeThrough(bool on) { seeThrough_ = on; }
     bool seeThrough() const { return seeThrough_; }
+    // Lite graphics (GPUs that can't keep up, platform::Display::lite()): no Gaussian passes at all.
+    // captureBackdrop() and blurShape() do nothing; glass() is a flat, nearly opaque frosted panel
+    // with the same tint and rim (as over the compositor's blur, but covering). Starts on with
+    // SPHERE_GRAPHICS=lite.
+    void setLite(bool on) { lite_ = on; }
+    bool lite() const { return lite_; }
     const std::vector<Rect>& glassRects() const { return glassRects_; }
 
     void rect(const Rect& r, float radius, Color c) { rectGradient(r, radius, c, c); }
@@ -148,6 +154,7 @@ private:
 
     float heavySigma() const { return 16.0f * blurScale_; }
     static constexpr float kLightSigma = 6.0f;
+    static constexpr float kLiteTint = 0.9f;   // lite glass: how much the tint covers
 
     Program rrect_, shadow_, glass_, icon_, image_, text_, blit_, down_, gauss_, light_, wallpaper_;
     GLuint quadVao_ = 0, quadVbo_ = 0, textVao_ = 0, textVbo_ = 0, atlas_ = 0;
@@ -159,6 +166,7 @@ private:
     float ox_ = 0, oy_ = 0, sw_ = 0, sh_ = 0;   // origin on the screen, screen size (0 = own size)
     bool wallDirty_ = true;
     bool seeThrough_ = false;
+    bool lite_ = false;
     std::vector<Rect> glassRects_;
     bool blurOnly_ = false;
     void glassUniforms(const Rect& r, float radius, const GlassStyle& g);

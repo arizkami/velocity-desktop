@@ -310,7 +310,9 @@ void Server::loadBindings(const std::string& path) {
         for (const char* l : {"A-Tab switcher", "A-S-Tab switcher-back", "W-Tab mission-control", "A-F4 close", "W-w close", "W-m minimize",
                               "W-Up maximize", "W-Down unmaximize", "W-Left snap-left", "W-Right snap-right", "W-f fullscreen",
                               "Print screenshot screen", "W-S-3 screenshot screen", "C-W-S-3 screenshot screen",
-                              "W-S-4 screenshot area", "C-W-S-4 screenshot area", "W-S-5 screenshot"}) {
+                              "W-S-4 screenshot area", "C-W-S-4 screenshot area", "W-S-5 screenshot",
+                              "W-S-Left display-left", "W-S-Right display-right", "W-S-Up display-up",
+                              "W-S-Down display-down", "C-W-S-Right display-next"}) {
             std::istringstream is(l);
             std::string k, a;
             is >> k >> a;
@@ -381,6 +383,22 @@ void Server::runAction(const std::string& a, const std::string& arg) {
         int w = u.width / 2, th = v->titleH();
         v->setContent({a == "snap-left" ? u.x : u.x + u.width - w, u.y + th, w, u.height - th});
         animZoom(v, before, {v->x, v->y, w, u.height});
+    } else if (a.rfind("display-", 0) == 0 && v) {
+        // to the screen on that side (display-left / right / up / down) or the next one (display-next)
+        static const char* dirs[] = {"display-left", "display-right", "display-up", "display-down", "display-next"};
+        for (int d = 0; d < 5; d++)
+            if (a == dirs[d]) {
+                Output* from = v->lastOutput ? v->lastOutput : outputAt(v->x + 10, v->y + 10);
+                if (Output* to = outputNear(from, d)) {
+                    moveToOutput(v, to);
+                    // the pointer goes along, so the window stays under it
+                    if (!wlr_output_layout_contains_point(layout, to->out, cursor->x, cursor->y)) {
+                        wlr_box f = v->frameBox();
+                        wlr_cursor_warp(cursor, nullptr, f.x + f.width / 2.0, f.y + std::min(14, f.height / 2));
+                        pointerRefocus();
+                    }
+                }
+            }
     } else if (a == "exit") wl_display_terminate(dpy);
 }
 

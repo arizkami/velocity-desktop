@@ -269,7 +269,7 @@ static bool motionBlur() {
         const char* e = getenv("SPHERE_MOTION_BLUR");
         return !(e && *e == '0');
     }();
-    return on;
+    return on && !gLiteGraphics;   // lite graphics: one layer per window, no ghosts
 }
 
 static std::vector<wlr_scene_buffer*> makeLayer(wlr_scene_tree* parent, wlr_buffer* buf, int strips) {

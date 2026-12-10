@@ -13,6 +13,7 @@
 #include <chrono>
 #include <functional>
 #include <list>
+#include <map>
 #include <string>
 #include <vector>
 #include <unistd.h>
@@ -64,8 +65,11 @@ struct Output {
     Server* s;
     wlr_output* out;
     wlr_scene_output* so = nullptr;
-    wlr_box full{}, usable{};
-    Hook frame, requestState, destroy;
+    wlr_box full{}, usable{};                // layout coordinates, as of the last arrangeLayers
+    bool builtin = false;                    // a laptop panel (eDP / LVDS / DSI)
+    Hook frame, requestState, destroy, soDestroy;
+    bool active() const;                     // enabled and in the layout
+    void place(bool hasPos, int x, int y);   // into the layout (and a scene output for it)
     Output(Server* s, wlr_output* o);
     ~Output();
 };
@@ -73,12 +77,24 @@ struct Output {
 struct LayerSurf : Tagged {
     Server* s;
     wlr_layer_surface_v1* ls;
-    wlr_scene_layer_surface_v1* scene;
-    wlr_scene_tree* popups;     // its popups, above every layer
+    wlr_scene_layer_surface_v1* scene = nullptr;   // null: refused in the constructor (no screen for it)
+    wlr_scene_tree* popups = nullptr;               // its popups, above every layer
     bool mapped = false;
+    bool autoOutput = false;    // the client named no screen: it lives on the main display (and follows it)
     Hook map, unmap, commit, destroy, newPopup;
     LayerSurf(Server* s, wlr_layer_surface_v1* ls);
     ~LayerSurf();
+};
+
+// ~/.config/sphereos/displays.conf (System Settings > Displays, sphere-displays): one line per connector,
+//   HDMI-A-1 mode=2560x1440@144 scale=1.25 transform=normal pos=1440,0 main=yes enabled=yes
+struct DisplayPrefs {
+    int w = 0, h = 0, hz = 0;
+    double scale = 0;
+    int transform = -1;
+    bool hasPos = false;
+    int x = 0, y = 0;
+    bool enabled = true, main = false;
 };
 
 // ---- window frame (deco.cpp)
@@ -144,6 +160,7 @@ struct View : Tagged {
     double mappedAt = 0;
     wlr_box requested{};                     // last content box asked for (setContent)
     wlr_box icon{};                          // its Dock icon (foreign-toplevel set_rectangle), layout coords
+    wlr_box outBox{};                        // the work area of the screen it was last on (rescue after unplug)
 
     wlr_surface* surface() const;
     std::string title() const;
@@ -197,7 +214,7 @@ struct Server {
     wl_event_loop* loop;
     wlr_backend* backend;
     wlr_session* session = nullptr;
-    wlr_renderer* renderer;
+    wlr_renderer* renderer = nullptr;
     wlr_allocator* allocator;
     wlr_compositor* compositor;
     wlr_scene* scene;
@@ -251,6 +268,12 @@ struct Server {
 
     // blur.cpp: ext-background-effect-v1, a blurred copy of what is behind a surface
     std::list<BlurSurf*> blurs;
+    std::vector<wl_resource*> blurManagers;   // bound managers: told when blur goes away (lite)
+    bool blurForced = false;                  // SPHERE_GRAPHICS=full: never turned off for speed
+    float blurBudgetMs = 8;                   // SPHERE_BLUR_BUDGET_MS: a frame's blur may cost this
+    std::vector<float> blurCost;              // recent measured frames (ms)
+    int blurFrames = 0;
+    std::string gpuName;
     std::vector<wlr_texture*> tempTextures;
     BlurGL* blurGL = nullptr;
     float blurSigma = 14;                     // logical px
@@ -286,6 +309,7 @@ struct Server {
     void tickOverview();
     void overviewForget(View* v);            // v unmapped or went away
     void overviewMapped(View* v);            // a new window: Mission Control steps aside
+    void overviewScreensChanged();           // a screen came, went or moved: leave it
 
     // screenshot.cpp: Super-Shift-3 / 4 / 5 (screen, a portion or a window; the bar)
     Shot* shot = nullptr;
@@ -294,16 +318,34 @@ struct Server {
     bool shotMotion();                       // true: the pointer is the screenshot's
     bool shotButton(bool press);
     void shotForget(View* v);
+    void shotScreensChanged();
 
     // main.cpp
     void spawn(const std::string& cmd);
-    // output.cpp
+    // graphics: "full" (GLES2 + blur) or "lite" (GLES2 over EGL, or whatever wlroots could start,
+    // no backdrop blur, no motion blur), for GPUs that can't keep up. SPHERE_GRAPHICS=auto|full|lite;
+    // auto probes the GPU at start and watches what blur costs (blur.cpp). Clients learn it from
+    // SPHERE_GRAPHICS in their environment (started after the probe) and, when it changes while they run,
+    // from ext-background-effect's capabilities going to none.
+    bool lite = false;
+    std::string liteWhy;
+    void chooseGraphics();
+    void goLite(const std::string& why);     // at run time too: blur off, clients told
+    // output.cpp: several screens. The main display holds the menu bar and the Dock (layer surfaces
+    // that name no screen); windows of a screen that goes away or is turned off move to it.
     void setupOutputs();
     void arrangeLayers(Output* o);
     void arrangeAll();
     void updateOutputConfig();
+    void outputsChanged();                   // after the layout changed: windows follow / are rescued
     Output* outputAt(double lx, double ly);
-    Output* primaryOutput();
+    Output* primaryOutput();                 // the screen under the pointer (new windows open there)
+    Output* mainOutput();                    // the main display (displays.conf main=yes, else built-in, else first)
+    Output* outputNear(Output* from, int dir);   // dir 0 left, 1 right, 2 up, 3 down, 4 next (cycles)
+    void moveToOutput(View* v, Output* to);
+    std::map<std::string, DisplayPrefs> displayPrefs;
+    std::string mainName;                    // connector of the main display ("" = automatic)
+    void loadDisplayPrefs();
     float maxScale();
     // view.cpp
     void setupShell();
@@ -338,6 +380,9 @@ struct Server {
     void setCursor(const char* name);
     void pointerRefocus();
 };
+
+// lite graphics (no motion blur either); set by Server::goLite
+extern bool gLiteGraphics;
 
 // scene helpers
 struct SceneItem {

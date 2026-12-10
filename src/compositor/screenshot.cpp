@@ -997,6 +997,9 @@ bool Server::shotButton(bool press) {
     return true;
 }
 
+// a screen went away or was turned off: the bar (and a portion being chosen) may have been on it
+void Server::shotScreensChanged() { destroyShot(this); }
+
 void Server::shotForget(View* v) {
     if (shot && shot->target == v) {
         shot->target = nullptr;

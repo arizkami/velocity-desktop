@@ -758,7 +758,9 @@ static std::string displaysConfPath() {
     std::string base = x && *x ? x : std::string(getenv("HOME") ? getenv("HOME") : "") + "/.config";
     return base + "/sphereos/displays.conf";
 }
-struct OutputConf { std::string mode, modeline; double scale = 0; int transform = -1; };
+// main: the main display (menu bar and Dock on sphere-compositor); pos "X,Y" and enabled are kept as
+// written by hand (sphere-displays reads them)
+struct OutputConf { std::string mode, modeline; double scale = 0; int transform = -1; bool main = false; std::string pos, enabled; };
 // modes we made up for built-in panels (the GPU's panel fitter scales them), id -> Weston modeline
 static std::map<std::string, std::string> gSynthModes;
 
@@ -804,6 +806,9 @@ static std::map<std::string, OutputConf> readDisplaysConf() {
             else if (k == "modeline") c.modeline = v;
             else if (k == "scale") c.scale = atof(v.c_str());
             else if (k == "transform") c.transform = transformFromName(v);
+            else if (k == "main" || k == "primary") c.main = v == "yes" || v == "1" || v == "true";
+            else if (k == "pos") c.pos = v;
+            else if (k == "enabled") c.enabled = v;
         }
     }
     return out;
@@ -960,6 +965,13 @@ static void refreshSessionMonitors() {
         close(fd);
     }
     std::stable_sort(gMonitors.begin(), gMonitors.end(), [](const Monitor& a, const Monitor& b) { return a.builtin > b.builtin; });
+    // the main display: the one saved as such (Use as: Main display), else the built-in one / the first
+    std::string mainCon;
+    for (auto& [con, c] : saved)
+        if (c.main) mainCon = con;
+    bool found = false;
+    for (auto& mo : gMonitors) found |= mo.connector == mainCon;
+    for (size_t i = 0; i < gMonitors.size(); i++) gMonitors[i].primary = found ? gMonitors[i].connector == mainCon : i == 0;
 }
 
 bool displaysApplyAtLogin() { return !gHaveMutter && gSessionDisplays && !gMonitors.empty() && !liveDisplays(); }
@@ -990,6 +1002,23 @@ static bool saveSessionDisplay(const DisplayChange& c, bool verify, std::string*
             oc.scale = c.scale > 0 ? md.scales.back() : md.scales.front() == 1 && md.scales.size() == 1 ? 1 : md.preferredScale;
     if (verify) return true;
     auto all = readDisplaysConf();
+    if (all.count(c.connector)) {   // what Settings doesn't change stays
+        oc.main = all[c.connector].main;
+        oc.pos = all[c.connector].pos;
+        oc.enabled = all[c.connector].enabled;
+    }
+    if (c.makePrimary) {   // one main display; sphere-compositor moves the menu bar and the Dock there
+        for (auto& [con, o] : all) o.main = false;
+        for (auto& mo : gMonitors)   // screens never changed get a line, so the main one is the only main=yes
+            if (!all.count(mo.connector)) {
+                OutputConf k;
+                k.mode = mo.mode;
+                k.scale = mo.scale;
+                k.transform = (int)mo.transform;
+                all[mo.connector] = k;
+            }
+        oc.main = true;
+    }
     all[c.connector] = oc;
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(displaysConfPath()).parent_path(), ec);
@@ -1002,6 +1031,9 @@ static bool saveSessionDisplay(const DisplayChange& c, bool verify, std::string*
         if (!o.modeline.empty()) f << " modeline=" << o.modeline;
         if (o.scale > 0) { char b[32]; snprintf(b, sizeof b, "%g", o.scale); f << " scale=" << b; }
         if (o.transform >= 0) f << " transform=" << kTransforms[o.transform & 3];
+        if (!o.pos.empty()) f << " pos=" << o.pos;
+        if (!o.enabled.empty()) f << " enabled=" << o.enabled;
+        if (o.main) f << " main=yes";
         f << "\n";
     }
     f.close();

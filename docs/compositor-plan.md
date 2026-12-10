@@ -55,6 +55,19 @@ the scene drawn again into our own buffer up to the screenshot's nodes, so the b
 never in it. A window is drawn alone into a transparent buffer (its shadow, titlebar, surface and subsurfaces, then its rounded corners cut, anti-aliased), whole even when covered; Alt leaves the shadow out. PNGs are written with libpng, premultiplied pixels turned back into straight alpha. Also `screenshot [screen|area|window]`
 on the control FIFO (the shell's Spotlight uses it).
 
+**Several screens** (`output.cpp`): every screen has its own scene output in one layout and is set up
+from `displays.conf` when it appears (hotplug included), not only by `sphere-displays` at login. Layer
+surfaces that name no screen (all of sphere-shell's but the extra wallpapers) live on the main display and
+are moved when it changes; ones made for a screen are closed when it goes. `outputsChanged()` runs after
+every layout change: windows of a moved screen move with it, windows left on no screen (unplugged, turned
+off, or a smaller mode) go to the main display mapped into its work area (`moveToOutput`), the pointer is
+brought back, and Mission Control / the screenshot bar are left (they were laid out for the old screens).
+
+**Graphics modes** (`blur.cpp`): `chooseGraphics()` probes wlroots' GLES2/EGL context (GL_RENDERER, ES3
+configs, max texture size) and picks full or lite; `updateBlur()` times blur frames with `glFinish` (the
+first 120, then every 30th) and `goLite()` turns blur off at run time, sending
+`ext_background_effect_manager_v1.capabilities(0)`, which clients take as "draw flat glass".
+
 ## Dependencies
 
 ```bash

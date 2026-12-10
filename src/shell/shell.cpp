@@ -144,6 +144,10 @@ int Shell::run(int argc, char** argv) {
         fprintf(stderr, "[shell] another shell owns %s; app menus won't show here\n", ipcPath().c_str());
     }
     dpy_.onToplevelsChanged = [this] { toplevelsChanged(); };
+    dpy_.onOutputsChanged = [this] { syncScreens(); };
+    dpy_.onGraphicsChanged = [this] { graphicsChanged(); };
+    syncScreens();
+    if (dpy_.lite()) fprintf(stderr, "[shell] graphics: lite (no blur)\n");
     if (!script.empty()) loadScript(script);
     // (not in scripted tests, which must not take the session's name, unless asked: SPHERE_NOTIFY_SERVER=1)
     if (script.empty() || getenv("SPHERE_NOTIFY_SERVER")) {
@@ -250,10 +254,8 @@ void Shell::attach(Part p, platform::Surface* s) {
         return;
     }
     v.r->setBlurScale(blur_);
-    // the compositor blurs live windows behind the dock and panels (sphere-compositor,
-    // KWin...): draw only tint over it instead of a blur of the wallpaper
-    const char* see = getenv("SPHERE_SEE_THROUGH");
-    v.r->setSeeThrough((p == PDock || p == POverlay) && dpy_.canBlur() && !(see && !strcmp(see, "0")));
+    v.r->setSeeThrough(wantSeeThrough(p));
+    v.r->setLite(dpy_.lite());
     if (!wallpaper_.empty()) v.r->setWallpaperImage(wallpaper_);
     scale_ = s->scale();
     ts_.setScale((float)scale_);   // no-op when unchanged
@@ -278,6 +280,92 @@ void Shell::attach(Part p, platform::Surface* s) {
     s->onInput = [this, p](const platform::InputEvent& e) { surfaceInput(p, e); };
     if (p == POverlay) s->onClose = [] {};
     else s->onClose = [this] { dpy_.quit(); };
+}
+
+// the compositor blurs live windows behind the dock and panels (sphere-compositor,
+// KWin...): draw only tint over it instead of a blur of the wallpaper
+bool Shell::wantSeeThrough(Part p) const {
+    const char* see = getenv("SPHERE_SEE_THROUGH");
+    return (p == PDock || p == POverlay) && dpy_.canBlur() && !(see && !strcmp(see, "0"));
+}
+
+// sphere-compositor turned its blur off (this GPU was too slow for it): flat glass everywhere
+void Shell::graphicsChanged() {
+    for (int p = 0; p < PCount; p++) {
+        View& v = views_[p];
+        if (!v.r) continue;
+        v.r->setLite(dpy_.lite());
+        v.r->setSeeThrough(wantSeeThrough((Part)p));
+        v.glass.clear();
+        v.glassSent = false;
+    }
+    fprintf(stderr, "[shell] graphics: %s\n", dpy_.lite() ? "lite (no blur)" : "full");
+    redrawAll();
+}
+
+// ============================================================== other screens
+void Shell::syncScreens() {
+    if (single_ || dpy_.isWestonShell()) return;
+    View& main = views_[PWall];
+    // where the main wallpaper is must be known first (wl_surface.enter)
+    if (!main.surf || !main.surf->shownAnywhere()) return;
+    const auto& outs = dpy_.outputs();
+    auto info = [&](uint32_t global) -> const platform::OutputInfo* {
+        for (auto& o : outs)
+            if (o.global == global) return &o;
+        return nullptr;
+    };
+    for (auto it = screenWalls_.begin(); it != screenWalls_.end();) {
+        const platform::OutputInfo* o = info((*it)->global);
+        // gone, closed by the compositor (turned off), or now the main display
+        bool keep = o && o->ready && !main.surf->isOn(o->output) && !(*it)->surf->closed();
+        if (keep) { ++it; continue; }
+        fprintf(stderr, "[shell] screen %s: wallpaper dropped\n", (*it)->name.c_str());
+        dpy_.destroy((*it)->surf);
+        it = screenWalls_.erase(it);
+    }
+    for (auto& o : outs) {
+        if (!o.ready || main.surf->isOn(o.output)) continue;
+        if (std::any_of(screenWalls_.begin(), screenWalls_.end(), [&](auto& w) { return w->global == o.global; })) continue;
+        platform::SurfaceConfig c;
+        c.role = platform::Role::Layer;
+        c.layer = platform::Layer::Background;
+        c.anchor = platform::AnchorAll;
+        c.exclusive = -1;
+        c.width = c.height = 0;
+        c.ns = "sphere-wallpaper";
+        c.output = o.output;
+        auto w = std::make_unique<ScreenWall>();
+        w->global = o.global;
+        w->name = o.name;
+        w->surf = dpy_.create(c);
+        w->r = std::make_unique<gfx::Renderer>();
+        if (!w->r->init()) {
+            dpy_.destroy(w->surf);
+            continue;
+        }
+        w->r->setLite(dpy_.lite());
+        if (!wallpaper_.empty()) w->r->setWallpaperImage(wallpaper_);
+        w->surf->setInputRegion({});   // clicks on the desktop go to the compositor
+        ScreenWall* p = w.get();
+        w->surf->onRender = [this, p] { renderScreenWall(*p); };
+        w->surf->onResize = [p](int, int) { p->surf->requestRedraw(); };
+        w->surf->onClose = [] {};    // dropped on the next syncScreens
+        fprintf(stderr, "[shell] screen %s (%s): wallpaper\n", o.name.c_str(), o.description.c_str());
+        screenWalls_.push_back(std::move(w));
+    }
+}
+
+void Shell::renderScreenWall(ScreenWall& w) {
+    int sc = std::max(1, w.surf->scale()), W = w.surf->width(), H = w.surf->height();
+    if (W <= 0 || H <= 0 || !w.r) return;
+    gfx::Renderer& r = *w.r;
+    r.resize(W * sc, H * sc, (float)sc);   // no-op while the size stays
+    r.setScreen((float)W, (float)H);
+    r.setOrigin(0, 0);
+    r.beginFrame(false);
+    r.drawWallpaper();
+    r.endFrame();
 }
 
 void Shell::layoutViews() {
@@ -412,7 +500,7 @@ void Shell::renderPart(Part p) {
             // glass needs what is behind: the wallpaper (windows never sit
             // under the dock), blurred, then the surface is cleared again
             r.beginFrame(true);
-            if (!r.seeThrough()) {
+            if (!r.seeThrough() && !r.lite()) {
                 r.drawWallpaper();
                 r.captureBackdrop();
                 r.clear();
@@ -422,7 +510,7 @@ void Shell::renderPart(Part p) {
             break;
         case POverlay:
             r.beginFrame(true);
-            if (!r.seeThrough()) {
+            if (!r.seeThrough() && !r.lite()) {
                 r.drawWallpaper();
                 r.captureBackdrop();
                 r.clear();
@@ -2219,6 +2307,10 @@ void Shell::refreshWallpaper(bool startup) {
     if (startup) return;
     for (auto& v : views_)
         if (v.r) v.r->setWallpaperImage(wallpaper_);
+    for (auto& w : screenWalls_) {
+        w->r->setWallpaperImage(wallpaper_);
+        w->surf->requestRedraw();
+    }
     redrawAll();
     if (View& wv = views_[PWall]; wv.surf) wv.surf->requestRedraw();
 }
@@ -2319,6 +2411,8 @@ void Shell::ccToggle(const std::string& what) {
 
 void Shell::tick() {
     sys::pump();
+    // a screen turned off: the compositor closed its wallpaper
+    if (std::any_of(screenWalls_.begin(), screenWalls_.end(), [](auto& w) { return w->surf->closed(); })) syncScreens();
     if (appMenus_.poll()) redrawAll();
     if (tray_.changed()) redrawAll();
     if (static const bool dumpMenus = getenv("SPHERE_DUMP_MENUS"); dumpMenus) {   // tests: print the menu bar's menus

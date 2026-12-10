@@ -180,6 +180,21 @@ private:
     float dockSurfaceH() const;
     int dockExclusive() const;
     gfx::Renderer& R() { return *cur_->r; }
+    bool wantSeeThrough(Part p) const;       // compositor blur behind this part's glass
+    void graphicsChanged();                  // the compositor's blur came or went (lite graphics)
+
+    // Several screens: the menu bar, the Dock, the popups and the main wallpaper are on the main
+    // display (layer surfaces that name no screen: sphere-compositor keeps them on its main display);
+    // every other screen gets a wallpaper of its own, keyed by its wl_output global.
+    struct ScreenWall {
+        uint32_t global = 0;
+        std::string name;
+        platform::Surface* surf = nullptr;
+        std::unique_ptr<gfx::Renderer> r;
+    };
+    std::vector<std::unique_ptr<ScreenWall>> screenWalls_;
+    void syncScreens();
+    void renderScreenWall(ScreenWall& w);
 
     // drawing
     void drawMenuBar();

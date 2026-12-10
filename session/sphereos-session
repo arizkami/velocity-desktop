@@ -45,10 +45,17 @@ esac
 # SPHEREOS_COMPOSITOR in the environment is the last session's (it is handed to systemd's activation
 # environment, which outlives the session), not a choice: only session.conf picks the compositor
 unset SPHEREOS_COMPOSITOR
+# the same for the graphics mode sphere-compositor picked last time (it decides again, or session.conf does)
+unset SPHERE_GRAPHICS
 # your overrides, e.g. SPHEREOS_SCALE=1 (Weston scales by whole numbers: 1 = 2880x1800, 2 = 1440x900)
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/sphereos/session.conf"
 # shellcheck disable=SC1090
 [ -r "$CONF" ] && . "$CONF"
+# SPHERE_GRAPHICS=lite in session.conf: no blur anywhere (GPUs that can't keep up; sphere-compositor
+# also finds that out by itself), =full: never turned off. SPHERE_MAIN_DISPLAY=HDMI-A-1: the main
+# display when displays.conf names none.
+[ -n "${SPHERE_GRAPHICS:-}" ] && export SPHERE_GRAPHICS
+[ -n "${SPHERE_MAIN_DISPLAY:-}" ] && export SPHERE_MAIN_DISPLAY
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/sphereos"
 mkdir -p "$STATE"
@@ -149,6 +156,11 @@ W-Up maximize
 W-Down unmaximize
 W-Left snap-left
 W-Right snap-right
+W-S-Left display-left
+W-S-Right display-right
+W-S-Up display-up
+W-S-Down display-down
+C-W-S-Right display-next
 W-f fullscreen
 C-W-f fullscreen
 Super_L release exec $send launchpad

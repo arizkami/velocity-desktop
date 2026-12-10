@@ -1,4 +1,6 @@
 #include "gfx/renderer.h"
+#include <cstdlib>
+#include <cstring>
 #include "shaders_embedded.h"
 #include <cstdio>
 #include <png.h>
@@ -38,6 +40,7 @@ bool Renderer::init() {
               light_.build("light", quad_vs, light_fs) &&
               wallpaper_.build("wallpaper", fs_vs, wallpaper_fs);
     if (!ok) return false;
+    if (const char* g = getenv("SPHERE_GRAPHICS"); g && !strcmp(g, "lite")) lite_ = true;
 
     const float unit[] = {0, 0, 1, 0, 0, 1, 1, 1};
     glGenVertexArrays(1, &quadVao_);
@@ -502,6 +505,7 @@ void Renderer::drawWallpaper() {
 // resolution and a heavy one at quarter resolution, each a separable Gaussian
 // pass pair; glass() blends sharp / light / heavy for any sigma in between.
 void Renderer::captureBackdrop() {
+    if (lite_) return;   // glass is drawn flat: nothing samples the copies
     flush();
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
@@ -648,7 +652,9 @@ void Renderer::glass(const Rect& r, float radius, const GlassStyle& g) {
 }
 
 void Renderer::glassUniforms(const Rect& r, float radius, const GlassStyle& g) {
-    glass_.set("uSee", seeThrough_ ? 1.f : 0.f);
+    // lite: the see-through path (tint + rim, no backdrop) with a tint that covers
+    bool flat = lite_ && !seeThrough_;
+    glass_.set("uSee", seeThrough_ || flat ? 1.f : 0.f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, sharp_.tex);
     glass_.set("uScene", 0);
@@ -670,7 +676,9 @@ void Renderer::glassUniforms(const Rect& r, float radius, const GlassStyle& g) {
     glass_.set("uFbSize", (float)pw_, (float)ph_);
     glass_.set("uBox", r.x, r.y, r.w, r.h);
     glass_.set("uRadius", radius);
-    glass_.set("uTint", g.tint.r, g.tint.g, g.tint.b, seeThrough_ && g.seeAmount >= 0 ? g.seeAmount : g.tintAmount);
+    float tintA = seeThrough_ && g.seeAmount >= 0 ? g.seeAmount : g.tintAmount;
+    if (flat) tintA = std::max(tintA, kLiteTint);
+    glass_.set("uTint", g.tint.r, g.tint.g, g.tint.b, tintA);
     glass_.set("uSaturation", g.saturation);
     glass_.set("uBrightness", g.brightness);
     glass_.set("uRimCol", g.rim.r, g.rim.g, g.rim.b, g.rim.a);
@@ -762,7 +770,7 @@ void Renderer::blurShape(const Rect& r, float radius, float amount) {
 }
 
 void Renderer::blurBlobs(const std::vector<Blob>& blobs, float k, float amount) {
-    if (amount <= 0.01f || blobs.empty()) return;
+    if (amount <= 0.01f || blobs.empty() || lite_) return;   // lite: panels just fade in
     flush();
     captureBackdrop();
     GlassStyle g;
