@@ -6,6 +6,8 @@
 // Prints the file written. Several outputs: side by side in one picture.
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 
+#include "sphere/i18n.h"
+
 #include <png.h>
 #include <wayland-client.h>
 
@@ -148,9 +150,8 @@ std::string defaultPath() {
     time_t t = time(nullptr);
     tm lt{};
     localtime_r(&t, &lt);
-    char name[96];
-    strftime(name, sizeof name, "/Screenshot %Y-%m-%d at %H.%M.%S.png", &lt);
-    return dir + name;
+    // as the compositor names them (src/compositor/screenshot.cpp), in the user's language
+    return dir + "/" + i18n::strftime(tr("Screenshot %Y-%m-%d at %H.%M.%S"), lt) + ".png";
 }
 
 // The shell flashes the screen and shows a notification that opens the picture

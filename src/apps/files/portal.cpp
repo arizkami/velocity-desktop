@@ -188,8 +188,8 @@ void chooserCall(GDBusConnection* conn, const gchar*, const gchar*, const gchar*
             }
             g_variant_unref(fs);
         }
-        if (!(title && *title)) argv.insert(argv.end(), {"--title", "Choose a Folder"});
-        argv.insert(argv.end(), {"--accept", "Save"});
+        // the panel says "Choose a Folder" / "Save" itself, in the user's language
+        argv.push_back("--save-files");
     }
     if ((c->filters = g_variant_lookup_value(opts, "filters", G_VARIANT_TYPE("a(sa(us))")))) {
         GVariant* cur = g_variant_lookup_value(opts, "current_filter", G_VARIANT_TYPE("(sa(us))"));

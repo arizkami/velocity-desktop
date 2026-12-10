@@ -1,6 +1,8 @@
 // Software Update: apt / pacman behind System Settings (see updates.h).
 #include "updates.h"
 
+#include "sphere/i18n.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
@@ -14,6 +16,13 @@
 #include <unistd.h>
 
 namespace upd {
+
+std::string Text::str() const {
+    if (raw) return en;
+    if (args.empty()) return tr(en);
+    return i18n::formatv(tr(en), args.data(), args.size());
+}
+
 namespace {
 
 Status gS;
@@ -198,14 +207,36 @@ std::string installCmd() {
 // what the line says about the install's progress
 void installLine(const std::string& l) {
     if (l.rfind("dlstatus:", 0) == 0 || l.rfind("pmstatus:", 0) == 0) {
-        // dlstatus:N:PERCENT:TEXT / pmstatus:PKG:PERCENT:TEXT
+        // dlstatus:N:PERCENT:TEXT / pmstatus:PKG:PERCENT:TEXT (PKG may be "name:arch")
         bool dl = l[0] == 'd';
-        size_t a = l.find(':'), b = l.find(':', a + 1), c = l.find(':', b + 1);
+        size_t b = l.find(':', l.find(':') + 1);   // after N / PKG
+        if (b == std::string::npos) return;
+        size_t c = l.find(':', b + 1);
+        // PKG's ":arch": PERCENT is the next field that is a number
+        while (!dl && c != std::string::npos && l.substr(b + 1, c - b - 1).find_first_not_of("0123456789.") != std::string::npos) {
+            b = c;
+            c = l.find(':', b + 1);
+        }
         if (c == std::string::npos) return;
         float pct = (float)atof(l.substr(b + 1, c - b - 1).c_str()) / 100.f;
         std::string text = l.substr(c + 1);
         gS.progress = dl ? 0.35f * pct : 0.35f + 0.65f * pct;
-        gS.stage = dl ? "Downloading updates…" : text;
+        if (dl) {
+            gS.stage = N_("Downloading updates…");
+            return;
+        }
+        // apt's "Unpacking cups-bsd (amd64)": its verb in words of the language, the package as it is
+        static const std::pair<const char*, const char*> verbs[] = {
+            {"Preparing to configure ", N_("Preparing to configure %1")}, {"Preparing to remove ", N_("Preparing to remove %1")},
+            {"Preparing ", N_("Preparing %1")}, {"Unpacking ", N_("Unpacking %1")}, {"Configuring ", N_("Configuring %1")},
+            {"Installing ", N_("Installing %1")}, {"Installed ", N_("Installed %1")}, {"Removing ", N_("Removing %1")},
+            {"Removed ", N_("Removed %1")}, {"Running ", N_("Running %1")}};
+        for (auto& [en, pattern] : verbs)
+            if (text.rfind(en, 0) == 0) {
+                gS.stage = Text(pattern, {text.substr(strlen(en))});
+                return;
+            }
+        gS.stage = Text::verbatim(text);
         return;
     }
     if (l.rfind("dpkg:", 0) == 0 || l.rfind("E:", 0) == 0 || l.rfind("error:", 0) == 0) logLine(l);
@@ -215,27 +246,31 @@ void installLine(const std::string& l) {
         char verb[32] = {0}, pkg[128] = {0};
         if (sscanf(l.c_str(), "(%d/%d) %31s %127s", &n, &m, verb, pkg) == 4 && m > 0) {
             std::string v = verb;
-            if (v == "upgrading" || v == "installing" || v == "reinstalling" || v == "removing") {
+            const char* pattern = v == "upgrading"      ? N_("Upgrading %1 (%2 of %3)")
+                                : v == "installing"   ? N_("Installing %1 (%2 of %3)")
+                                : v == "reinstalling" ? N_("Reinstalling %1 (%2 of %3)")
+                                : v == "removing"     ? N_("Removing %1 (%2 of %3)")
+                                                      : nullptr;
+            if (pattern) {
                 gS.progress = 0.35f + 0.65f * n / m;
-                gS.stage = std::string(1, (char)toupper(v[0])) + v.substr(1) + " " + pkg + " (" + std::to_string(n) + " of " +
-                           std::to_string(m) + ")";
+                gS.stage = Text(pattern, {pkg, std::to_string(n), std::to_string(m)});
             } else if (v == "checking" || v == "loading") {
-                gS.stage = "Preparing…";
+                gS.stage = N_("Preparing…");
             }
         }
     } else if (l.find("Retrieving packages") != std::string::npos) {
-        gS.stage = "Downloading updates…";
+        gS.stage = N_("Downloading updates…");
         if (gS.progress < 0) gS.progress = 0.05f;
     }
 }
 
 // the error worth showing: pkexec's refusals, or apt's / pacman's last error line
-std::string errorFor(int code) {
-    if (code == 126) return "Authentication was cancelled.";
-    if (code == 127) return "You aren't allowed to install software, or pkexec isn't available.";
+Text errorFor(int code) {
+    if (code == 126) return N_("Authentication was cancelled.");
+    if (code == 127) return N_("You aren't allowed to install software, or pkexec isn't available.");
     for (auto it = gS.log.rbegin(); it != gS.log.rend(); ++it)
-        if (it->rfind("E: ", 0) == 0 || it->rfind("error: ", 0) == 0) return it->substr(it->find(' ') + 1);
-    return "The package manager stopped with an error (exit status " + std::to_string(code) + ").";
+        if (it->rfind("E: ", 0) == 0 || it->rfind("error: ", 0) == 0) return Text::verbatim(it->substr(it->find(' ') + 1));
+    return Text(N_("The package manager stopped with an error (exit status %1)."), {std::to_string(code)});
 }
 
 void finished(int code) {
@@ -265,7 +300,7 @@ void finished(int code) {
         // checkupdates exits 2 for "none", 1 when it couldn't sync
         if (pacman && code == 1 && gS.pkgs.empty() && !fake()) {
             gS.state = State::Failed;
-            gS.error = "Couldn't reach the package servers to check for updates.";
+            gS.error = N_("Couldn't reach the package servers to check for updates.");
             return;
         }
         if (pacman && !fake() && exists("/usr/bin/checkupdates")) gS.lastCheck = time(nullptr);
@@ -276,7 +311,7 @@ void finished(int code) {
     case Job::Install:
         if (code != 0) {
             gS.state = code == 126 ? State::Ready : State::Failed;
-            gS.error = code == 126 ? "" : errorFor(code);
+            gS.error = code == 126 ? Text() : errorFor(code);
             return;
         }
         gS.installed = (int)gS.pkgs.size();
@@ -318,7 +353,7 @@ void check(bool refresh) {
     bool aptRefresh = refresh && (fake() ? strcmp(fake(), "pacman") != 0 : gS.pm == Pm::Apt);
     if (!start(aptRefresh ? refreshCmd() : listCmd(), aptRefresh ? Job::Refresh : Job::List)) {
         gS.state = State::Failed;
-        gS.error = "Couldn't start the package manager.";
+        gS.error = N_("Couldn't start the package manager.");
     }
 }
 
@@ -328,10 +363,10 @@ void install() {
     gS.log.clear();
     gS.state = State::Installing;
     gS.progress = -1;
-    gS.stage = "Waiting for authentication…";
+    gS.stage = N_("Waiting for authentication…");
     if (!start(installCmd(), Job::Install)) {
         gS.state = State::Failed;
-        gS.error = "Couldn't start the package manager.";
+        gS.error = N_("Couldn't start the package manager.");
     }
 }
 

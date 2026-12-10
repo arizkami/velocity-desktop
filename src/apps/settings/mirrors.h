@@ -46,7 +46,7 @@ enum class Op { None, Apply, Probe, Fetch };
 struct State {
     upd::Pm pm = upd::Pm::None;
     bool loaded = false;
-    std::string error, info;          // the last operation's outcome, in a sentence
+    upd::Text error, info;            // the last operation's outcome, in a sentence (translated when shown)
     Op running = Op::None;
     std::string cc, countryName;      // this machine's country (from the time zone): "th", "Thailand"
     std::vector<Probe> probes;        // the last speed test, fastest first

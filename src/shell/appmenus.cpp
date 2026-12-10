@@ -675,7 +675,10 @@ struct AppMenus::Impl {
     std::set<std::string> running;
     std::mutex mx;
     std::vector<Probe> done;
-    std::map<std::string, Info> infos;
+    // per app id: its Info with the English name ("Application" when nothing is known), and the
+    // entry's Thai name ("" = none); info() picks the name of the language in use
+    struct CachedInfo { Info inf; std::string nameTh; bool unknown = false; };
+    std::map<std::string, CachedInfo> infos;
 };
 
 void AppMenus::Impl::readWaylandMenus() {
@@ -833,9 +836,16 @@ void AppMenus::startRegistrar() {
 }
 
 AppMenus::Info AppMenus::info(const std::string& appId) {
+    auto shown = [](const Impl::CachedInfo& c) {   // the name in the language in use (it can change at any time)
+        Info inf = c.inf;
+        if (c.unknown) inf.name = tr("Application");
+        else if (i18n::thai() && !c.nameTh.empty()) inf.name = c.nameTh;
+        return inf;
+    };
     auto it = d_->infos.find(appId);
-    if (it != d_->infos.end()) return it->second;
-    Info inf;
+    if (it != d_->infos.end()) return shown(it->second);
+    Impl::CachedInfo c;
+    Info& inf = c.inf;
     std::string want = lower(appId);
     std::string tail = want.substr(want.rfind('.') == std::string::npos ? 0 : want.rfind('.') + 1);
     const sphere::apps::App* best = nullptr;
@@ -853,16 +863,20 @@ AppMenus::Info AppMenus::info(const std::string& appId) {
     }
     if (best) {
         inf.name = best->name;
+        c.nameTh = best->nameTh;
         inf.desktopId = best->id;
         inf.icon = !best->themeFile.empty() ? best->themeFile : best->iconPath;
     } else {
         inf.name = appId.substr(appId.rfind('.') == std::string::npos ? 0 : appId.rfind('.') + 1);
         if (!inf.name.empty()) inf.name[0] = (char)toupper((unsigned char)inf.name[0]);
-        if (inf.name.empty()) inf.name = "Application";
+        if (inf.name.empty()) {
+            inf.name = N_("Application");
+            c.unknown = true;
+        }
         inf.icon = sphere::apps::findIcon(appId);
     }
-    d_->infos[appId] = inf;
-    return inf;
+    d_->infos[appId] = c;
+    return shown(c);
 }
 
 void AppMenus::probe(const std::string& appId) {
@@ -983,27 +997,30 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
     };
     // ---- the app menu
     Menu app{inf.name};
-    if (!gtkAction(app.items, "About " + inf.name, "app.about") && !dmItem(app.items, "About " + inf.name, dmFind({"about"})))
-        item(app.items, "About " + inf.name, nullptr);
+    // (dmFind's words are matched against the app's own labels, as the app gives them: not translated)
+    const std::string about = trf("About %1", inf.name);
+    if (!gtkAction(app.items, about, "app.about") && !dmItem(app.items, about, dmFind({"about"})))
+        item(app.items, about, nullptr);
     sep(app.items);
-    if (!gtkAction(app.items, "Settings…", "app.preferences") && !gtkAction(app.items, "Settings…", "app.settings"))
-        dmItem(app.items, "Settings…", dmFind({"preferences", "settings", "configure", "options"}));
+    if (!gtkAction(app.items, tr("Settings…"), "app.preferences") && !gtkAction(app.items, tr("Settings…"), "app.settings"))
+        dmItem(app.items, tr("Settings…"), dmFind({"preferences", "settings", "configure", "options"}));
     sep(app.items);
-    item(app.items, "Hide " + inf.name, [D, windowsOf] {
+    item(app.items, trf("Hide %1", inf.name), [D, windowsOf] {
         for (auto& t : windowsOf()) D->toplevelSetMinimized(t.id, true);
     });
-    item(app.items, "Hide Others", [D, appId] {
+    item(app.items, tr("Hide Others"), [D, appId] {
         for (auto& t : D->toplevels())
             if (t.appId != appId) D->toplevelSetMinimized(t.id, true);
     });
-    item(app.items, "Show All", [D] {
+    item(app.items, tr("Show All"), [D] {
         for (auto& t : D->toplevels())
             if (t.minimized) D->toplevelSetMinimized(t.id, false);
     });
     sep(app.items);
-    if (has("app.quit") == 1) item(app.items, "Quit " + inf.name, [probe] { activate(*probe, "app.quit", nullptr); });
-    else if (dmItem(app.items, "Quit " + inf.name, dmFind({"quit", "exit"}))) {}
-    else item(app.items, "Quit " + inf.name, [D, windowsOf] {
+    const std::string quit = trf("Quit %1", inf.name);
+    if (has("app.quit") == 1) item(app.items, quit, [probe] { activate(*probe, "app.quit", nullptr); });
+    else if (dmItem(app.items, quit, dmFind({"quit", "exit"}))) {}
+    else item(app.items, quit, [D, windowsOf] {
         for (auto& t : windowsOf()) D->toplevelClose(t.id);
     });
     out.push_back(app);
@@ -1046,10 +1063,12 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
     }
     // the desktop entry's actions (New Chat, New Window, New Private Window...): what the Dock's menu offers too
     std::string desktopId = inf.desktopId;
+    bool gtkNewWindow = false;   // (our label is translated: compare the desktop action with the English)
     auto desktopAction = [&](std::vector<MenuEntry>& v, const std::pair<std::string, std::string>& a) {
         std::string id = a.first;
+        if (gtkNewWindow && lower(a.second) == "new window") return;   // GTK's own New Window already
         for (auto& e : v)
-            if (lower(e.label) == lower(a.second)) return;   // GTK's own New Window already
+            if (lower(e.label) == lower(a.second)) return;
         item(v, a.second, [desktopId, id] {
             if (GDesktopAppInfo* di = g_desktop_app_info_new(desktopId.c_str())) {
                 g_desktop_app_info_launch_action(di, id.c_str(), nullptr);
@@ -1058,17 +1077,18 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
         });
     };
     if (!hadFile) {
-        Menu file{"File"};
-        if (!gtkAction(file.items, "New Window", "app.new-window")) gtkAction(file.items, "New Window", "win.new-window");
+        Menu file{tr("File")};
+        gtkNewWindow = gtkAction(file.items, tr("New Window"), "app.new-window") ||
+                       gtkAction(file.items, tr("New Window"), "win.new-window");
         if (!desktopId.empty())
             for (auto& a : p.desktopActions) desktopAction(file.items, a);
-        gtkAction(file.items, "Open…", "win.open") || gtkAction(file.items, "Open…", "app.open");
+        gtkAction(file.items, tr("Open…"), "win.open") || gtkAction(file.items, tr("Open…"), "app.open");
         sep(file.items);
-        gtkAction(file.items, "Save", "win.save");
-        gtkAction(file.items, "Save As…", "win.save-as");
-        gtkAction(file.items, "Print…", "win.print");
+        gtkAction(file.items, tr("Save"), "win.save");
+        gtkAction(file.items, tr("Save As…"), "win.save-as");
+        gtkAction(file.items, tr("Print…"), "win.print");
         sep(file.items);
-        item(file.items, "Close Window", [D, win] { D->toplevelClose(win); });
+        item(file.items, tr("Close Window"), [D, win] { D->toplevelClose(win); });
         out.insert(out.begin() + 1, file);   // right after the app menu, as on a Mac
     }
 
@@ -1084,49 +1104,49 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
         item(v, label, [combo] { compositorCtl("key " + combo); });
         v.back().shortcut = accelText(accel);
     };
-    size_t at = 2;   // after the app and File menus
+    size_t at = 2;   // after the app and File menus (ours is at 1, titled in the user's language)
     for (size_t i = 1; i < out.size(); i++)
-        if (lower(out[i].title) == "file") at = i + 1;
+        if (lower(out[i].title) == "file" || (!hadFile && i == 1)) at = i + 1;
     at = std::min(at, out.size());
     bool view = false;
     if (keys && !hasMenu("edit")) {
-        Menu ed{"Edit"};
-        keyItem(ed.items, "Undo", "<Control>z", "ctrl+z");
-        keyItem(ed.items, "Redo", "<Shift><Control>z", "ctrl+shift+z");
+        Menu ed{tr("Edit")};
+        keyItem(ed.items, tr("Undo"), "<Control>z", "ctrl+z");
+        keyItem(ed.items, tr("Redo"), "<Shift><Control>z", "ctrl+shift+z");
         sep(ed.items);
-        keyItem(ed.items, "Cut", "<Control>x", "ctrl+x");
-        keyItem(ed.items, "Copy", "<Control>c", "ctrl+c");
-        keyItem(ed.items, "Paste", "<Control>v", "ctrl+v");
-        keyItem(ed.items, "Select All", "<Control>a", "ctrl+a");
+        keyItem(ed.items, tr("Cut"), "<Control>x", "ctrl+x");
+        keyItem(ed.items, tr("Copy"), "<Control>c", "ctrl+c");
+        keyItem(ed.items, tr("Paste"), "<Control>v", "ctrl+v");
+        keyItem(ed.items, tr("Select All"), "<Control>a", "ctrl+a");
         sep(ed.items);
-        keyItem(ed.items, "Find…", "<Control>f", "ctrl+f");
+        keyItem(ed.items, tr("Find…"), "<Control>f", "ctrl+f");
         out.insert(out.begin() + at++, ed);
     }
     if (keys && !hasMenu("view")) {
-        Menu vw{"View"};
+        Menu vw{trc("menu", "View")};
         if (p.chromium) {
-            keyItem(vw.items, "Reload", "<Control>r", "ctrl+r");
+            keyItem(vw.items, tr("Reload"), "<Control>r", "ctrl+r");
             sep(vw.items);
         }
-        keyItem(vw.items, "Zoom In", "<Control>plus", "ctrl+equal");
-        keyItem(vw.items, "Zoom Out", "<Control>minus", "ctrl+minus");
-        keyItem(vw.items, "Actual Size", "<Control>0", "ctrl+0");
+        keyItem(vw.items, tr("Zoom In"), "<Control>plus", "ctrl+equal");
+        keyItem(vw.items, tr("Zoom Out"), "<Control>minus", "ctrl+minus");
+        keyItem(vw.items, tr("Actual Size"), "<Control>0", "ctrl+0");
         sep(vw.items);
-        item(vw.items, act.fullscreen ? "Exit Full Screen" : "Enter Full Screen",
+        item(vw.items, act.fullscreen ? tr("Exit Full Screen") : tr("Enter Full Screen"),
              [D, win, fs = act.fullscreen] { D->toplevelSetFullscreen(win, !fs); });
         out.insert(out.begin() + at++, vw);
         view = true;
     }
 
     // ---- Window
-    Menu w{"Window"};
-    item(w.items, "Minimize", [D, win] { D->toplevelSetMinimized(win, true); });
-    item(w.items, act.maximized ? "Unzoom" : "Zoom", [D, win, mx = act.maximized] { D->toplevelSetMaximized(win, !mx); });
+    Menu w{tr("Window")};
+    item(w.items, tr("Minimize"), [D, win] { D->toplevelSetMinimized(win, true); });
+    item(w.items, act.maximized ? tr("Unzoom") : tr("Zoom"), [D, win, mx = act.maximized] { D->toplevelSetMaximized(win, !mx); });
     if (!view)   // on a Mac it is in View
-        item(w.items, act.fullscreen ? "Exit Full Screen" : "Enter Full Screen",
+        item(w.items, act.fullscreen ? tr("Exit Full Screen") : tr("Enter Full Screen"),
              [D, win, fs = act.fullscreen] { D->toplevelSetFullscreen(win, !fs); });
     sep(w.items);
-    item(w.items, "Bring All to Front", [D, windowsOf, win] {
+    item(w.items, tr("Bring All to Front"), [D, windowsOf, win] {
         for (auto& t : windowsOf())
             if (t.id != win) D->toplevelActivate(t.id);
         D->toplevelActivate(win);   // the active one stays on top
@@ -1143,7 +1163,7 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
     out.push_back(w);
 
     // ---- Help
-    Menu help{"Help"};
+    Menu help{tr("Help")};
     for (auto& gm : p.menubar)
         if (lower(gm.title) == "help") {
             size_t n = out.size();
@@ -1154,8 +1174,10 @@ std::vector<Menu> AppMenus::build(platform::Display& dpy, const ForeignToplevel&
             }
         }
     if (help.items.empty()) {
-        if (!gtkAction(help.items, inf.name + " Help", "app.help")) item(help.items, inf.name + " Help", nullptr);
-        gtkAction(help.items, "Keyboard Shortcuts", "win.show-help-overlay") || gtkAction(help.items, "Keyboard Shortcuts", "app.shortcuts");
+        const std::string appHelp = trf("%1 Help", inf.name);
+        if (!gtkAction(help.items, appHelp, "app.help")) item(help.items, appHelp, nullptr);
+        gtkAction(help.items, tr("Keyboard Shortcuts"), "win.show-help-overlay") ||
+            gtkAction(help.items, tr("Keyboard Shortcuts"), "app.shortcuts");
     }
     out.push_back(help);
     return out;

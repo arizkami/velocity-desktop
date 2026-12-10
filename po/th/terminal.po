@@ -1,0 +1,66 @@
+# SphereOS: th (terminal). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/apps/terminal/main.cpp:189
+msgid "There is nothing to run."
+msgstr "ไม่มีสิ่งที่จะเรียกใช้"
+
+#: src/apps/terminal/main.cpp:191
+msgid "%1: command not found"
+msgstr "%1: ไม่พบคำสั่ง"
+
+#: src/apps/terminal/main.cpp:430
+msgid "%1 — Terminal"
+msgstr "%1 — เทอร์มินัล"
+
+#: src/apps/terminal/main.cpp:661
+#: src/apps/terminal/main.cpp:789
+msgid "Clear Scrollback"
+msgstr "ล้างประวัติการเลื่อน"
+
+#: src/apps/terminal/main.cpp:780
+msgid "New Tab"
+msgstr "แถบใหม่"
+
+#: src/apps/terminal/main.cpp:782
+msgid "New %1 Tab"
+msgstr "แถบ %1 ใหม่"
+
+#: src/apps/terminal/main.cpp:784
+msgid "Close Tab"
+msgstr "ปิดแถบ"
+
+#: src/apps/terminal/main.cpp:787
+msgid "Shell"
+msgstr "เชลล์"
+
+#: src/apps/terminal/main.cpp:790
+msgid "Show Next Tab"
+msgstr "แสดงแถบถัดไป"
+
+#: src/apps/terminal/main.cpp:790
+msgid "Show Previous Tab"
+msgstr "แสดงแถบก่อนหน้า"
+
+#: src/apps/terminal/main.cpp:791
+msgid "Reset Terminal"
+msgstr "รีเซ็ตเทอร์มินัล"
+
+#: src/apps/terminal/main.cpp:861
+msgid "Shells"
+msgstr "เชลล์"
+
+#: src/apps/terminal/main.cpp:867
+msgid "Agents"
+msgstr "เอเจนต์"
+
+#: src/apps/terminal/main.cpp:942
+msgid "Scrolled back %1 line"
+msgstr "เลื่อนย้อนกลับ %1 บรรทัด"
+
+#: src/apps/terminal/main.cpp:942
+msgid "Scrolled back %1 lines"
+msgstr "เลื่อนย้อนกลับ %1 บรรทัด"
+

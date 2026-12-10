@@ -85,19 +85,26 @@ std::vector<std::pair<std::string, std::vector<int>>> Shell::launchpadSections()
     const auto& all = apps::all();
     std::vector<std::pair<std::string, std::vector<int>>> out;
     if (!lpQuery_.empty()) {
-        // names that start with the query first, then words that do, then anywhere
+        // names that start with the query first, then words that do, then anywhere; the English name, the
+        // name shown (Thai) and `search` (which has the Thai names too) all match
         std::string q = lowerAscii(lpQuery_);
         std::vector<std::pair<int, int>> hits;
+        auto rankOf = [&](const std::string& n) {
+            return n.rfind(q, 0) == 0 ? 0 : wordPrefix(n, q) ? 1 : q.size() >= 3 && n.find(q) != std::string::npos ? 2 : -1;
+        };
         for (int i = 0; i < (int)all.size(); i++) {
-            std::string n = lowerAscii(all[i].name);
-            int rank = n.rfind(q, 0) == 0 ? 0 : wordPrefix(n, q) ? 1
-                     : q.size() >= 3 && n.find(q) != std::string::npos ? 2 : wordPrefix(all[i].search, q) ? 3 : -1;
+            int rank = rankOf(lowerAscii(all[i].name));
+            if (const std::string& shown = all[i].displayName(); shown != all[i].name) {
+                int r2 = rankOf(lowerAscii(shown));
+                if (r2 >= 0 && (rank < 0 || r2 < rank)) rank = r2;
+            }
+            if (rank < 0 && wordPrefix(all[i].search, q)) rank = 3;
             if (rank >= 0) hits.push_back({rank, i});
         }
         std::stable_sort(hits.begin(), hits.end(), [](auto& a, auto& b) { return a.first < b.first; });
         std::vector<int> v;
         for (auto& h : hits) v.push_back(h.second);
-        out.push_back({"Results", v});
+        out.push_back({tr("Results"), v});
         return out;
     }
     std::vector<int> sugg;   // recently opened, else SphereOS's own apps
@@ -106,12 +113,13 @@ std::vector<std::pair<std::string, std::vector<int>>> Shell::launchpadSections()
             if (all[i].id == id && (int)sugg.size() < kCols) sugg.push_back(i);
     for (int i = 0; i < (int)all.size() && (int)sugg.size() < kCols; i++)
         if (all[i].sphere && std::find(sugg.begin(), sugg.end(), i) == sugg.end()) sugg.push_back(i);
-    if (!sugg.empty()) out.push_back({"Suggestions", sugg});
+    // the titles are made each frame (drawLaunchpad), so they follow the language
+    if (!sugg.empty()) out.push_back({tr("Suggestions"), sugg});
     for (int c = apps::Productivity; c < apps::CategoryCount; c++) {
         std::vector<int> v;
         for (int i = 0; i < (int)all.size(); i++)
             if (all[i].category == c) v.push_back(i);
-        if (!v.empty()) out.push_back({apps::categoryName(c), v});
+        if (!v.empty()) out.push_back({tr(apps::categoryName(c)), v});
     }
     return out;
 }
@@ -215,7 +223,7 @@ void Shell::drawLaunchpad() {
     Rect fr{P.x + 54, P.y, P.w - 54 - 22, kHead};
     float tw = 0;
     if (lpQuery_.empty()) {
-        ts_.drawIn(R(), Regular, 22, fr, "Apps", text2, 0);
+        ts_.drawIn(R(), Regular, 22, fr, tr("Apps"), text2, 0);
     } else {
         std::string q = ts_.ellipsize(Regular, 22, lpQuery_, fr.w - 6);
         ts_.drawIn(R(), Regular, 22, fr, q, text, 0);
@@ -237,7 +245,7 @@ void Shell::drawLaunchpad() {
         bool more = lpMore_.count((int)si) > 0;
         if ((int)list.size() > kCols && lpQuery_.empty()) {
             Rect mr{P.x + P.w - kPad - 120, y, 120, kSec};
-            ts_.drawIn(R(), Semibold, 13, mr, more ? "Show Less" : "Show More",
+            ts_.drawIn(R(), Semibold, 13, mr, more ? tr("Show Less") : tr("Show More"),
                        hover_ == "lp:more:" + std::to_string(si) ? text : text2, 2);
             Rect hr = mr.intersect(clip);
             if (hr.w > 0 && hr.h > 0) hits.push_back({"lp:more:" + std::to_string(si), hr});
@@ -256,14 +264,14 @@ void Shell::drawLaunchpad() {
                 R().rect({cx - cell / 2 + 6, y - 2, cell - 12, kRow - 6}, 14, Color::white(sel ? 0.14f : 0.07f));
             drawPadIcon(ir, a);
             ts_.drawIn(R(), Regular, 12, {cx - cell / 2 + 6, y + kIcon + 10, cell - 12, 18},
-                       ts_.ellipsize(Regular, 12, a.name, cell - 12), text, 1);
+                       ts_.ellipsize(Regular, 12, a.displayName(), cell - 12), text, 1);
             Rect hr = Rect{cx - cell / 2 + 6, y, cell - 12, kRow - 6}.intersect(clip);
             if (hr.w > 0 && hr.h > 0) hits.push_back({id, hr});
         }
         y += kRow + 8;
     }
     if (secs.empty() || (secs.size() == 1 && secs[0].second.empty()))
-        ts_.drawIn(R(), Semibold, 13, {P.x, clip.y + 10, P.w, 40}, "No Results", text2, 1);
+        ts_.drawIn(R(), Semibold, 13, {P.x, clip.y + 10, P.w, 40}, tr("No Results"), text2, 1);
     R().popClip();
 
     // overlay scroll indicator while there is more to see
@@ -301,7 +309,7 @@ void Shell::launchApp(const apps::App& src) {
     std::string appId = a.id.size() > 8 ? a.id.substr(0, a.id.size() - 8) : a.id;
     dpy_.activationToken(from, appId, [this, a](std::string token) {
         std::string err;
-        if (!apps::launch(a, token, &err)) notify(a.name, err.empty() ? "Could not open the application." : err, 11, "");
+        if (!apps::launch(a, token, &err)) notify(a.displayName(), err.empty() ? tr("Could not open the application.") : err, 11, "");
     });
 }
 

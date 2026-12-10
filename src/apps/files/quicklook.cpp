@@ -106,6 +106,9 @@ public:
 protected:
     bool toolbarWindow() const override { return false; }
     float titleBarH() const override { return kTitleH; }
+    void languageChanged() override {
+        if (!cur_.path.empty()) setTitle(placeName(cur_.path));
+    }
 
     void started(const std::vector<std::string>&) override {
         show(paths_.empty() ? "" : paths_[0]);
@@ -165,7 +168,7 @@ private:
             auto o = files::openers(cur_.path);
             if (!o.empty()) opener_ = o[0].name;
         }
-        setTitle(cur_.name);
+        setTitle(placeName(cur_.path));
         redraw();
     }
 
@@ -313,12 +316,12 @@ void QuickLook::build(ui::Node& root, bool focused) {
                 drawn++;
             } while (i < l.size() && drawn < 20000);
         }
-        if (lines_.empty()) col.add(L.label("(empty document)", Regular, 13, fg(0.35f)).h(lh));
+        if (lines_.empty()) col.add(L.label(tr("(empty document)"), Regular, 13, fg(0.35f)).h(lh));
         area.add(col);
         area.onPaintAfter([this, &col](const Rect& f) { maxScroll_ = std::max(0.f, col.frame.h + scroll_ - f.h + 14); });
     } else if (waiting) {
         area.center();
-        area.add(L.label(isPdf(cur_) ? "Rendering the document…" : "Loading the movie…", Regular, 13, fg(0.45f)));
+        area.add(L.label(isPdf(cur_) ? tr("Rendering the document…") : tr("Loading the movie…"), Regular, 13, fg(0.45f)));
     } else {
         buildGeneric(area);
     }
@@ -326,7 +329,7 @@ void QuickLook::build(ui::Node& root, bool focused) {
 
     // ---- the controls, floating over the content
     float sideW = 84;
-    std::string openLabel = cur_.dir ? "Open in Finder" : opener_.empty() ? "" : "Open with " + opener_;
+    std::string openLabel = cur_.dir ? tr("Open in Finder") : opener_.empty() ? "" : trf("Open with %1", opener_);
     float ow = openLabel.empty() ? 0 : ts().measure(Medium, 12, openLabel) + 26;
     float side = std::max(sideW, openLabel.empty() ? 0.f : ow + 12);
     ui::Node& top = L.box().absolute(0, 0).size(W.w, kTitleH + 6).row().align(YGAlignCenter)
@@ -346,7 +349,7 @@ void QuickLook::build(ui::Node& root, bool focused) {
         }
         R.captureBackdrop();   // the Liquid Glass button refracts what is under it
     });
-    std::string title = ts().ellipsize(Semibold, 13, cur_.name, std::max(60.f, W.w - 2 * side - 16));
+    std::string title = ts().ellipsize(Semibold, 13, placeName(cur_.path), std::max(60.f, W.w - 2 * side - 16));
     ui::Node& t = L.label(title, Semibold, 13, overPicture ? Color::white(focused ? 0.95f : 0.55f) : focused ? kInk : kInk2, 1).grow().shrink(1);
     top.add(t);
     if (!openLabel.empty()) {
@@ -382,18 +385,18 @@ void QuickLook::buildGeneric(ui::Node& area) {
     ic.onPaint([this](const Rect& f) { drawIcon(cur_, f, true, false); });
     area.add(ic);
     ui::Node& col = L.box().column().shrink(1).gap(6);
-    col.add(L.label(ts().ellipsize(Semibold, 22, cur_.name, 320), Semibold, 22, kInk).h(28));
+    col.add(L.label(ts().ellipsize(Semibold, 22, placeName(cur_.path), 320), Semibold, 22, kInk).h(28));
     std::string kind = files::kindName(cur_.type);
     if (cur_.dir) {
         std::error_code ec;
         size_t n = 0;
         for (auto it = std::filesystem::directory_iterator(cur_.path, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) n++;
-        kind += " – " + std::to_string(n) + (n == 1 ? " item" : " items");
+        kind += " – " + trn("%1 item", "%1 items", (long long)n);
     } else {
         kind += " – " + humanBytes(cur_.size);
     }
     col.add(L.label(kind, Regular, 13, fg(0.62f)).h(18));
-    col.add(L.label("Last modified " + dateOf(cur_.mtime), Regular, 13, fg(0.62f)).h(18));
+    col.add(L.label(trf("Last modified %1", dateOf(cur_.mtime)), Regular, 13, fg(0.62f)).h(18));
     area.add(col);
 }
 

@@ -39,30 +39,47 @@ constexpr float kBarW = 620, kBarH = 54, kDrop = 54, kDropGap = 12, kRowH = 42, 
 constexpr float kNeck = 26;   // how far the drops reach for each other (smooth-union width)
 constexpr int kMaxRows = 9;
 
+// names in English (N_), shown with tr(); a query matches the English and the translation
 struct Mode { const char* name; const char* sym; };
 constexpr Mode kModes[4] = {
-    {"Applications", "square.grid.2x2"}, {"Files", "folder"}, {"Actions", "bolt.fill"}, {"Clipboard", "list.clipboard"}};
+    {N_("Applications"), "square.grid.2x2"}, {N_("Files"), "folder"}, {N_("Actions"), "bolt.fill"},
+    {N_("Clipboard"), "list.clipboard"}};
 
-struct Pane { const char* name; const char* key; const char* sym; };
+// kw: more words that find the pane, English and Thai (matched as they are, never shown)
+struct Pane { const char* name; const char* key; const char* sym; const char* kw; };
 constexpr Pane kPanes[] = {
-    {"Wi-Fi", "wifi", "wifi"}, {"Bluetooth", "bluetooth", "mb:bluetooth"}, {"Network", "network", "network"},
-    {"Battery", "battery", "battery.100percent"}, {"General", "general", "gearshape.fill"},
-    {"Accessibility", "accessibility", "accessibility"}, {"Appearance", "appearance", "circle.lefthalf.filled"},
-    {"Control Center", "controlcenter", "switch.2"}, {"Desktop & Dock", "dock", "dock.rectangle"},
-    {"Displays", "displays", "sun.max.fill"}, {"Wallpaper", "wallpaper", "camera.macro"},
-    {"Notifications", "notifications", "bell.badge.fill"}, {"Sound", "sound", "speaker.wave.3.fill"},
-    {"Focus", "focus", "moon.fill"}, {"Lock Screen", "lock", "lock.fill"},
-    {"Privacy & Security", "privacy", "hand.raised.fill"}, {"Users & Groups", "users", "person.2.fill"},
-    {"Keyboard", "keyboard", "keyboard.fill"}, {"Mouse", "mouse", "computermouse.fill"},
-    {"Trackpad", "trackpad", "rectangle.and.hand.point.up.left.fill"}, {"Printers & Scanners", "printers", "printer.fill"},
+    {N_("Wi-Fi"), "wifi", "wifi", "wireless wlan internet ไวไฟ อินเทอร์เน็ต ไร้สาย"},
+    {N_("Bluetooth"), "bluetooth", "mb:bluetooth", "บลูทูธ หูฟัง"},
+    {N_("Network"), "network", "network", "ethernet vpn proxy internet เครือข่าย อินเทอร์เน็ต พร็อกซี"},
+    {N_("Battery"), "battery", "battery.100percent", "power energy แบตเตอรี่ พลังงาน"},
+    {N_("General"), "general", "gearshape.fill", "about language region date time ทั่วไป ภาษา วันที่ เวลา เกี่ยวกับ"},
+    {N_("Accessibility"), "accessibility", "accessibility", "zoom contrast การช่วยการเข้าถึง"},
+    {N_("Appearance"), "appearance", "circle.lefthalf.filled", "dark light theme accent ลักษณะ โหมดมืด ธีม สี"},
+    {N_("Control Center"), "controlcenter", "switch.2", "menu bar ศูนย์ควบคุม แถบเมนู"},
+    {N_("Desktop & Dock"), "dock", "dock.rectangle", "dock desktop เดสก์ท็อป ด็อก"},
+    {N_("Displays"), "displays", "sun.max.fill", "monitor screen resolution brightness night จอ หน้าจอ ความละเอียด ความสว่าง"},
+    {N_("Wallpaper"), "wallpaper", "camera.macro", "background desktop picture ภาพพื้นหลัง วอลเปเปอร์"},
+    {N_("Notifications"), "notifications", "bell.badge.fill", "alerts banners การแจ้งเตือน"},
+    {N_("Sound"), "sound", "speaker.wave.3.fill", "volume audio output input microphone เสียง ระดับเสียง ลำโพง ไมโครโฟน"},
+    {N_("Focus"), "focus", "moon.fill", "do not disturb โฟกัส ห้ามรบกวน"},
+    {N_("Lock Screen"), "lock", "lock.fill", "screen saver sleep password ล็อก หน้าจอ รหัสผ่าน"},
+    {N_("Privacy & Security"), "privacy", "hand.raised.fill", "permissions camera location ความเป็นส่วนตัว ความปลอดภัย สิทธิ์"},
+    {N_("Users & Groups"), "users", "person.2.fill", "account login ผู้ใช้ กลุ่ม บัญชี"},
+    {N_("Keyboard"), "keyboard", "keyboard.fill", "shortcuts input sources layout แป้นพิมพ์ คีย์บอร์ด ทางลัด"},
+    {N_("Mouse"), "mouse", "computermouse.fill", "pointer เมาส์ ตัวชี้"},
+    {N_("Trackpad"), "trackpad", "rectangle.and.hand.point.up.left.fill", "gestures touchpad แทร็คแพด ทัชแพด"},
+    {N_("Printers & Scanners"), "printers", "printer.fill", "print scan เครื่องพิมพ์ สแกนเนอร์ พิมพ์"},
 };
 
 struct Action { const char* name; const char* id; const char* sym; };
 constexpr Action kActions[] = {
-    {"Mission Control", "mission-control", "rectangle.3.group"}, {"Apps (Launchpad)", "launchpad", "square.grid.3x3.fill"},
-    {"Notification Center", "notifications", "bell.badge.fill"},   {"Control Center", "control-center", "switch.2"},
-    {"New Finder Window", "finder", "folder"},                     {"New Terminal Window", "terminal", "apple.terminal"},
-    {"Take Screenshot", "screenshot", "camera.viewfinder"},
+    {N_("Mission Control"), "mission-control", "rectangle.3.group"},
+    {N_("Apps (Launchpad)"), "launchpad", "square.grid.3x3.fill"},
+    {N_("Notification Center"), "notifications", "bell.badge.fill"},
+    {N_("Control Center"), "control-center", "switch.2"},
+    {N_("New Finder Window"), "finder", "folder"},
+    {N_("New Terminal Window"), "terminal", "apple.terminal"},
+    {N_("Take Screenshot"), "screenshot", "camera.viewfinder"},
 };
 
 std::string utf8(uint32_t cp) {
@@ -99,6 +116,12 @@ int rankOf(const std::string& hay, const std::string& q) {
         if (p == 0 || !isalnum((unsigned char)h[p - 1]) || (unsigned char)h[p - 1] >= 0x80) return 1;
     if (q.size() >= 3 && h.find(q) != std::string::npos) return 2;
     return -1;
+}
+
+// the better of the English name's rank and its translation's
+int rankOfName(const char* en, const std::string& q) {
+    int a = rankOf(en, q), b = rankOf(tr(en), q);
+    return a < 0 ? b : b < 0 ? a : std::min(a, b);
 }
 
 // ---- calculator: + - * / % ^ and parentheses, recursive descent
@@ -248,23 +271,27 @@ std::vector<Shell::SpResult> Shell::spotlightResults() const {
 
     if (spMode_ == 3) {   // the clipboard's text
         if (!spClip_.empty() && (q.empty() || lower(spClip_).find(q) != std::string::npos))
-            out.push_back({SpResult::Clip, spClip_, "Clipboard", "list.clipboard"});
+            out.push_back({SpResult::Clip, spClip_, tr("Clipboard"), "list.clipboard"});
         return out;
     }
     std::string val;
-    if (all && calculate(spQuery_, val)) out.push_back({SpResult::Calc, "= " + val, "Calculator · Return to copy", "plus.forwardslash.minus", val});
+    if (all && calculate(spQuery_, val)) out.push_back({SpResult::Calc, "= " + val, tr("Calculator · Return to copy"), "plus.forwardslash.minus", val});
 
     if (all || spMode_ == 0) {
         const auto& apps = apps::all();
         std::vector<std::pair<int, int>> hits;
+        bool thaiQ = std::any_of(q.begin(), q.end(), [](char c) { return (unsigned char)c >= 0x80; });
         for (int i = 0; i < (int)apps.size(); i++) {
-            int r = q.empty() ? 0 : rankOf(apps[i].name, q);
-            if (r < 0 && !q.empty() && rankOf(apps[i].search, q) == 0) r = 3;
+            const auto& a = apps[i];
+            int r = q.empty() ? 0 : rankOf(a.name, q);
+            if (r < 0 && !q.empty() && !a.nameTh.empty()) r = rankOf(a.nameTh, q);
+            // `search` (lower case): the English name first, then generic names, keywords, the Thai names
+            if (r < 0 && !q.empty() && (rankOf(a.search, q) == 0 || (thaiQ && a.search.find(q) != std::string::npos))) r = 3;
             if (r >= 0) hits.push_back({r, i});
         }
         std::stable_sort(hits.begin(), hits.end(), [](auto& a, auto& b) { return a.first < b.first; });
         for (int k = 0; k < (int)hits.size() && k < perKind; k++) {
-            SpResult r{SpResult::App, apps[hits[k].second].name, "Application"};
+            SpResult r{SpResult::App, apps[hits[k].second].displayName(), tr("Application")};
             r.app = hits[k].second;
             out.push_back(r);
         }
@@ -290,23 +317,24 @@ std::vector<Shell::SpResult> Shell::spotlightResults() const {
     if (all || spMode_ == 2) {
         int n = 0;
         for (const auto& a : kActions)
-            if ((q.empty() || rankOf(a.name, q) >= 0) && n++ < perKind) out.push_back({SpResult::Action, a.name, "Action", a.sym, a.id});
+            if ((q.empty() || rankOfName(a.name, q) >= 0) && n++ < perKind)
+                out.push_back({SpResult::Action, tr(a.name), tr("Action"), a.sym, a.id});
         n = 0;
         for (const auto& p : kPanes)
-            if ((q.empty() || rankOf(p.name, q) >= 0) && n++ < perKind)
-                out.push_back({SpResult::Setting, p.name, "System Settings", p.sym, p.key});
+            if ((q.empty() || rankOfName(p.name, q) >= 0 || (q.size() >= 2 && rankOf(p.kw, q) >= 0)) && n++ < perKind)
+                out.push_back({SpResult::Setting, tr(p.name), tr("System Settings"), p.sym, p.key});
     }
     return out;
 }
 
-static const char* kindTitle(int k) {
+static const std::string& kindTitle(int k) {
     switch (k) {
-    case Shell::SpResult::Calc: return "Calculator";
-    case Shell::SpResult::App: return "Applications";
-    case Shell::SpResult::File: case Shell::SpResult::Folder: return "Files";
-    case Shell::SpResult::Action: return "Actions";
-    case Shell::SpResult::Setting: return "System Settings";
-    default: return "Clipboard";
+    case Shell::SpResult::Calc: return tr("Calculator");
+    case Shell::SpResult::App: return tr("Applications");
+    case Shell::SpResult::File: case Shell::SpResult::Folder: return tr("Files");
+    case Shell::SpResult::Action: return tr("Actions");
+    case Shell::SpResult::Setting: return tr("System Settings");
+    default: return tr("Clipboard");
     }
 }
 static int kindGroup(int k) { return k == Shell::SpResult::Folder ? Shell::SpResult::File : k; }
@@ -322,7 +350,7 @@ void Shell::spotlightOpen(const SpResult& r) {
     case SpResult::Setting: startApp("settings", r.arg); break;
     case SpResult::Calc:
         spawnDetached({"wl-copy", "--", r.arg});
-        notify("Copied", r.arg, 0, "");
+        notify(tr("Copied"), r.arg, 0, "");
         break;
     case SpResult::Action:
         if (r.arg == "mission-control") openMissionControl();
@@ -543,7 +571,7 @@ void Shell::drawSpotlight() {
     symbol({x, B.cy() - 10, 20, 20}, "magnifyingglass", fg(0.62f), 103);
     x += 34;
     if (spMode_ >= 0) {   // the chosen mode, as a token
-        const char* nm = kModes[spMode_].name;
+        const std::string& nm = tr(kModes[spMode_].name);
         float tw = ts_.measure(Semibold, 13, nm) + 34;
         Rect tok{x, B.cy() - 14, tw, 28};
         R().rect(tok, 14, kMenuAccent.alpha(0.9f));
@@ -553,7 +581,7 @@ void Shell::drawSpotlight() {
     }
     float tx = x;
     if (spQuery_.empty()) {
-        const char* ph0 = spMode_ < 0 ? "Spotlight Search" : spMode_ == 3 ? "Search Clipboard" : "Search";
+        const std::string& ph0 = spMode_ < 0 ? tr("Spotlight Search") : spMode_ == 3 ? tr("Search Clipboard") : tr("Search");
         ts_.drawIn(R(), Regular, 21, {x, B.y, B.right() - x - 16, B.h}, ph0, fg(0.4f), 0);
     } else {
         std::string shown = ts_.ellipsize(Regular, 21, spQuery_, B.right() - x - 20);
@@ -587,7 +615,7 @@ void Shell::drawSpotlight() {
         spScroll_ = std::clamp(spScroll_, 0.f, spMaxScroll_);
         R().pushClip(clip);
         if (rows.empty() && panel) {
-            const char* msg = spMode_ == 3 ? "The clipboard is empty" : "No Results";
+            const std::string& msg = spMode_ == 3 ? tr("The clipboard is empty") : tr("No Results");
             ts_.drawIn(R(), Medium, 14, {clip.x, clip.y + kHeadH, clip.w, kRowH}, msg, fg(0.45f), 1);
         }
         int lastGroup = -1;

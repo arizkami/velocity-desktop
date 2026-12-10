@@ -116,7 +116,7 @@ void Shell::drawMissionControl() {
     // can't be switched from a client, so there is the current one
     R().setOpacity(e);
     {
-        const char* name = "Desktop";
+        const std::string& name = tr("Desktop");
         float tw = ts_.measure(Semibold, 13, name);
         Rect pill{std::round(W_ / 2 - tw / 2 - 14), 10, tw + 28, 26};
         R().glass(pill, 13, menuGlass());
@@ -132,7 +132,7 @@ void Shell::drawMissionControl() {
     std::stable_sort(wins.begin(), wins.end(), [](Client* a, Client* b) { return a->focusSeq > b->focusSeq; });
     size_t n = wins.size();
     if (n == 0) {
-        ts_.drawIn(R(), Medium, 15, {0, H_ / 2 - 40, W_, 24}, "No Windows", Color::white(0.60f), 1);
+        ts_.drawIn(R(), Medium, 15, {0, H_ / 2 - 40, W_, 24}, tr("No Windows"), Color::white(0.60f), 1);
         R().setOpacity(1);
         return;
     }
@@ -199,13 +199,13 @@ void Shell::drawMissionControl() {
             const AppDesc* ad = findApp(c.appId);
             float s = std::min(96.f, d.h * 0.4f);
             appIcon({d.cx() - s / 2, d.cy() - s / 2 - 10, s, s}, ad ? ad->procIcon : 8, ad ? ad->iconFile : "");
-            ts_.drawIn(R(), Semibold, 13, {d.x, d.cy() + s / 2, d.w, 20}, c.name, Color::white(0.85f), 1);
+            ts_.drawIn(R(), Semibold, 13, {d.x, d.cy() + s / 2, d.w, 20}, tr(c.name), Color::white(0.85f), 1);
         }
         if (hot) {
             R().rim(d.inset(-3.5f), rad + 3.5f, 3, Color::rgb(10, 132, 255), 1, 1);
             hovered = id;
             // the title in a capsule under the window
-            std::string title = c.title.empty() ? c.name : c.title;
+            std::string title = c.title.empty() ? tr(c.name) : c.title;
             title = ts_.ellipsize(Medium, 12.5f, title, 360);
             float tw = ts_.measure(Medium, 12.5f, title);
             Rect cap{std::round(d.cx() - (tw + 46) / 2), d.y + d.h + 10, tw + 46, 26};

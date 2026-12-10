@@ -1,0 +1,455 @@
+# SphereOS: th (shell). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/apps/settings/main.cpp:556
+#: src/apps/settings/main.cpp:598
+#: src/apps/settings/main.cpp:662
+msgid "Connected"
+msgstr "เชื่อมต่อแล้ว"
+
+#: src/apps/settings/main.cpp:566
+#: src/shell/topbar.cpp:362
+msgid "Known Networks"
+msgstr "เครือข่ายที่รู้จัก"
+
+#: src/apps/settings/main.cpp:566
+#: src/shell/topbar.cpp:367
+msgid "Other Networks"
+msgstr "เครือข่ายอื่น"
+
+#: src/apps/settings/main.cpp:729
+#: src/shell/topbar.cpp:419
+msgid "Charging"
+msgstr "กำลังชาร์จ"
+
+#: src/apps/settings/main.cpp:729
+#: src/apps/settings/main.cpp:739
+#: src/shell/topbar.cpp:421
+msgid "Power Adapter"
+msgstr "อะแดปเตอร์แปลงไฟ"
+
+#: src/apps/settings/main.cpp:744
+#: src/shell/topbar.cpp:431
+msgid "Low Power"
+msgstr "พลังงานต่ำ"
+
+#: src/apps/settings/main.cpp:744
+#: src/shell/topbar.cpp:433
+msgid "High Power"
+msgstr "พลังงานสูง"
+
+#: src/apps/settings/main.cpp:754
+#: src/shell/topbar.cpp:425
+msgid "Energy Mode"
+msgstr "โหมดพลังงาน"
+
+#: src/apps/settings/main.cpp:762
+#: src/apps/settings/main.cpp:769
+#: src/shell/topbar.cpp:126
+msgid "Sleep"
+msgstr "พักเครื่อง"
+
+#: src/shell/launchpad.cpp:107
+msgid "Results"
+msgstr "ผลลัพธ์"
+
+#: src/shell/launchpad.cpp:117
+msgid "Suggestions"
+msgstr "คำแนะนำ"
+
+#: src/shell/launchpad.cpp:226
+#: src/shell/shell.cpp:119
+msgid "Apps"
+msgstr "แอป"
+
+#: src/shell/launchpad.cpp:248
+#: src/shell/topbar.cpp:672
+msgid "Show Less"
+msgstr "แสดงน้อยลง"
+
+#: src/shell/launchpad.cpp:248
+msgid "Show More"
+msgstr "แสดงเพิ่มเติม"
+
+#: src/shell/launchpad.cpp:312
+msgid "Could not open the application."
+msgstr "ไม่สามารถเปิดแอปพลิเคชันได้"
+
+#: src/shell/missioncontrol.cpp:135
+msgid "No Windows"
+msgstr "ไม่มีหน้าต่าง"
+
+#: src/shell/shell.cpp:120
+msgid "Browser"
+msgstr "เบราว์เซอร์"
+
+#: src/shell/shell.cpp:120
+msgid "Mail"
+msgstr "เมล"
+
+#: src/shell/shell.cpp:121
+msgid "Maps"
+msgstr "แผนที่"
+
+#: src/shell/shell.cpp:121
+msgid "Photos"
+msgstr "รูปภาพ"
+
+#: src/shell/shell.cpp:122
+msgid "Calendar"
+msgstr "ปฏิทิน"
+
+#: src/shell/shell.cpp:122
+msgid "Notes"
+msgstr "โน้ต"
+
+#: src/shell/shell.cpp:167
+msgid "SphereOS wants to make changes."
+msgstr "SphereOS ต้องการทำการเปลี่ยนแปลง"
+
+#: src/shell/shell.cpp:1356
+msgid "%1 isn't part of SphereOS yet."
+msgstr "%1 ยังไม่ได้เป็นส่วนหนึ่งของ SphereOS"
+
+#: src/shell/shell.cpp:1393
+#: src/shell/shell.cpp:1409
+msgid "Hide"
+msgstr "ซ่อน"
+
+#: src/shell/shell.cpp:1421
+msgid "Show Window"
+msgstr "แสดงหน้าต่าง"
+
+#: src/shell/shell.cpp:1425
+msgid "Open in Files"
+msgstr "เปิดในแอปไฟล์"
+
+#: src/shell/shell.cpp:1429
+#: src/shell/topbar.cpp:213
+msgid "Empty Trash"
+msgstr "ล้างถังขยะ"
+
+#: src/shell/shell.cpp:1592
+msgid "Output"
+msgstr "เอาต์พุต"
+
+#: src/shell/shell.cpp:1592
+msgid "No output devices"
+msgstr "ไม่มีอุปกรณ์เอาต์พุต"
+
+#: src/shell/shell.cpp:1594
+msgid "Input"
+msgstr "อินพุต"
+
+#: src/shell/shell.cpp:1594
+msgid "No microphones"
+msgstr "ไม่มีไมโครโฟน"
+
+#: src/shell/shell.cpp:1600
+msgid "Audio Settings…"
+msgstr "การตั้งค่าเสียง…"
+
+#: src/shell/shell.cpp:1643
+msgid "Not Playing"
+msgstr "ไม่ได้เล่น"
+
+#: src/shell/shell.cpp:2007
+#: src/shell/shell.cpp:2012
+msgid "Screenshot"
+msgstr "ภาพหน้าจอ"
+
+#: src/shell/shell.cpp:2007
+msgid "Saved to Pictures ▸ Screenshots"
+msgstr "บันทึกไว้ใน รูปภาพ ▸ Screenshots"
+
+#: src/shell/shell.cpp:2012
+msgid "Copied to the clipboard"
+msgstr "คัดลอกไปยังคลิปบอร์ดแล้ว"
+
+#: src/shell/shell.cpp:2441
+msgid "Screen Sharing Isn't Set Up"
+msgstr "ยังไม่ได้ตั้งค่าการแชร์หน้าจอ"
+
+#: src/shell/shell.cpp:2480
+msgid "%a %b %-d"
+msgstr "%a %-d %b"
+
+#: src/shell/shell.cpp:2480
+msgid "%b %-d"
+msgstr "%-d %b"
+
+#: src/shell/topbar.cpp:108
+msgid "About This Sphere"
+msgstr "เกี่ยวกับ Sphere เครื่องนี้"
+
+#: src/shell/topbar.cpp:108
+msgid "System Settings…"
+msgstr "การตั้งค่าระบบ…"
+
+#: src/shell/topbar.cpp:109
+msgid "Software Update…"
+msgstr "รายการอัปเดตซอฟต์แวร์…"
+
+#: src/shell/topbar.cpp:113
+msgid "Recent Items"
+msgstr "รายการล่าสุด"
+
+#: src/shell/topbar.cpp:122
+msgid "No Recent Items"
+msgstr "ไม่มีรายการล่าสุด"
+
+#: src/shell/topbar.cpp:124
+msgid "Force Quit…"
+msgstr "บังคับออก…"
+
+#: src/shell/topbar.cpp:127
+msgid "Restart…"
+msgstr "เริ่มการทำงานใหม่…"
+
+#: src/shell/topbar.cpp:128
+msgid "Shut Down…"
+msgstr "ปิดเครื่อง…"
+
+#: src/shell/topbar.cpp:132
+msgid "Log Out %1…"
+msgstr "ออกจากระบบ %1…"
+
+#: src/shell/topbar.cpp:139
+msgid "Empty Trash…"
+msgstr "ล้างถังขยะ…"
+
+#: src/shell/topbar.cpp:145
+msgid "New Files Window"
+msgstr "หน้าต่างไฟล์ใหม่"
+
+#: src/shell/topbar.cpp:145
+msgid "New Terminal"
+msgstr "เทอร์มินัลใหม่"
+
+#: src/shell/topbar.cpp:147
+msgid "as Icons"
+msgstr "เป็นไอคอน"
+
+#: src/shell/topbar.cpp:147
+msgid "as List"
+msgstr "เป็นรายการ"
+
+#: src/shell/topbar.cpp:161
+#: src/shell/topbar.cpp:326
+msgid "The request failed."
+msgstr "คำขอล้มเหลว"
+
+#: src/shell/topbar.cpp:196
+msgid "Restart"
+msgstr "เริ่มการทำงานใหม่"
+
+#: src/shell/topbar.cpp:196
+msgid "Shut Down"
+msgstr "ปิดเครื่อง"
+
+#: src/shell/topbar.cpp:196
+msgid "Log Out"
+msgstr "ออกจากระบบ"
+
+#: src/shell/topbar.cpp:200
+msgid "Are you sure you want to restart your computer now?"
+msgstr "คุณแน่ใจหรือไม่ว่าต้องการเริ่มการทำงานคอมพิวเตอร์ของคุณใหม่ตอนนี้"
+
+#: src/shell/topbar.cpp:201
+msgid "Are you sure you want to shut down your computer now?"
+msgstr "คุณแน่ใจหรือไม่ว่าต้องการปิดคอมพิวเตอร์ของคุณตอนนี้"
+
+#: src/shell/topbar.cpp:202
+msgid "Are you sure you want to quit all applications and log out now?"
+msgstr "คุณแน่ใจหรือไม่ว่าต้องการออกจากแอปพลิเคชันทั้งหมดและออกจากระบบตอนนี้"
+
+#: src/shell/topbar.cpp:203
+msgid "Applications that are open will be closed."
+msgstr "แอปพลิเคชันที่เปิดอยู่จะถูกปิด"
+
+#: src/shell/topbar.cpp:211
+msgid "Are you sure you want to permanently erase the %1 item in the Trash?"
+msgstr "คุณแน่ใจหรือไม่ว่าต้องการลบ %1 รายการในถังขยะอย่างถาวร"
+
+#: src/shell/topbar.cpp:211
+msgid "Are you sure you want to permanently erase the %1 items in the Trash?"
+msgstr "คุณแน่ใจหรือไม่ว่าต้องการลบ %1 รายการในถังขยะอย่างถาวร"
+
+#: src/shell/topbar.cpp:213
+msgid "You can’t undo this action."
+msgstr "คุณไม่สามารถเลิกทำการกระทำนี้ได้"
+
+#: src/shell/topbar.cpp:234
+msgid "The README wasn't found next to sphere-shell."
+msgstr "ไม่พบไฟล์ README ในโฟลเดอร์เดียวกับ sphere-shell"
+
+#: src/shell/topbar.cpp:237
+msgid "Not in this preview"
+msgstr "ไม่มีในรุ่นทดลองนี้"
+
+#: src/shell/topbar.cpp:237
+msgid "That command isn't implemented yet."
+msgstr "คำสั่งนี้ยังใช้งานไม่ได้"
+
+#: src/shell/topbar.cpp:337
+msgid "No Wi-Fi hardware found"
+msgstr "ไม่พบฮาร์ดแวร์ Wi-Fi"
+
+#: src/shell/topbar.cpp:340
+msgid "Turn Wi-Fi Off"
+msgstr "ปิด Wi-Fi"
+
+#: src/shell/topbar.cpp:340
+msgid "Turn Wi-Fi On"
+msgstr "เปิด Wi-Fi"
+
+#: src/shell/topbar.cpp:370
+msgid "Looking for networks…"
+msgstr "กำลังค้นหาเครือข่าย…"
+
+#: src/shell/topbar.cpp:373
+msgid "Disconnect from %1"
+msgstr "ตัดการเชื่อมต่อจาก %1"
+
+#: src/shell/topbar.cpp:378
+msgid "Wi-Fi Settings…"
+msgstr "การตั้งค่า Wi-Fi…"
+
+#: src/shell/topbar.cpp:384
+msgid "No Bluetooth hardware found"
+msgstr "ไม่พบฮาร์ดแวร์บลูทูธ"
+
+#: src/shell/topbar.cpp:386
+msgid "Turn Bluetooth Off"
+msgstr "ปิดบลูทูธ"
+
+#: src/shell/topbar.cpp:386
+msgid "Turn Bluetooth On"
+msgstr "เปิดบลูทูธ"
+
+#: src/shell/topbar.cpp:395
+msgid "Devices"
+msgstr "อุปกรณ์"
+
+#: src/shell/topbar.cpp:405
+msgid "Bluetooth Settings…"
+msgstr "การตั้งค่าบลูทูธ…"
+
+#: src/shell/topbar.cpp:412
+msgid "Fully Charged"
+msgstr "ชาร์จเต็มแล้ว"
+
+#: src/shell/topbar.cpp:418
+msgid "%1:%2 until full"
+msgstr "อีก %1:%2 จะชาร์จเต็ม"
+
+#: src/shell/topbar.cpp:418
+msgid "%1:%2 remaining"
+msgstr "เหลืออีก %1:%2"
+
+#: src/shell/topbar.cpp:419
+msgid "Calculating…"
+msgstr "กำลังคำนวณ…"
+
+#: src/shell/topbar.cpp:421
+msgid "Power Source: %1"
+msgstr "แหล่งพลังงาน: %1"
+
+#: src/shell/topbar.cpp:436
+msgid "Battery Settings…"
+msgstr "การตั้งค่าแบตเตอรี่…"
+
+#: src/shell/topbar.cpp:438
+msgid "Screen Sharing"
+msgstr "การแชร์หน้าจอ"
+
+#: src/shell/topbar.cpp:442
+msgid "%1 is sharing your screen"
+msgstr "%1 กำลังแชร์หน้าจอของคุณ"
+
+#: src/shell/topbar.cpp:442
+msgid "%1 is sharing “%2”"
+msgstr "%1 กำลังแชร์ “%2”"
+
+#: src/shell/topbar.cpp:444
+msgid "Stop Sharing"
+msgstr "หยุดแชร์"
+
+#: src/shell/topbar.cpp:446
+msgid "Input Sources"
+msgstr "แหล่งป้อนข้อมูล"
+
+#: src/shell/topbar.cpp:453
+msgid "Next Input Source"
+msgstr "แหล่งป้อนข้อมูลถัดไป"
+
+#: src/shell/topbar.cpp:455
+msgid "Keyboard Settings…"
+msgstr "การตั้งค่าแป้นพิมพ์…"
+
+#: src/shell/topbar.cpp:458
+msgid "Do Not Disturb"
+msgstr "ห้ามรบกวน"
+
+#: src/shell/topbar.cpp:460
+msgid "Focus Settings…"
+msgstr "การตั้งค่าโฟกัส…"
+
+#: src/shell/topbar.cpp:462
+msgid "Force Quit Applications"
+msgstr "บังคับออกจากแอปพลิเคชัน"
+
+#: src/shell/topbar.cpp:469
+msgid "Do you want to force “%1” to quit?"
+msgstr "คุณต้องการบังคับให้ “%1” ออกหรือไม่"
+
+#: src/shell/topbar.cpp:469
+msgid "You will lose any unsaved changes."
+msgstr "การเปลี่ยนแปลงที่ยังไม่ได้บันทึกจะสูญหาย"
+
+#: src/shell/topbar.cpp:474
+msgid "No SphereOS apps are open"
+msgstr "ไม่มีแอป SphereOS ที่เปิดอยู่"
+
+#: src/shell/topbar.cpp:478
+msgid "Open %1…"
+msgstr "เปิด %1…"
+
+#: src/shell/topbar.cpp:542
+msgid "Clear"
+msgstr "ล้าง"
+
+#: src/shell/topbar.cpp:555
+msgid "No Notifications"
+msgstr "ไม่มีการแจ้งเตือน"
+
+#: src/shell/topbar.cpp:803
+msgid "Password"
+msgstr "รหัสผ่าน"
+
+#: src/shell/topbar.cpp:827
+msgid "Checking…"
+msgstr "กำลังตรวจสอบ…"
+
+#: src/shell/topbar.cpp:847
+msgid "“%1” wants to share your screen"
+msgstr "“%1” ต้องการแชร์หน้าจอของคุณ"
+
+#: src/shell/topbar.cpp:849
+msgid "Choose what %1 can see. It sees everything shown there until you stop sharing."
+msgstr "เลือกสิ่งที่ %1 จะมองเห็นได้ แอปจะเห็นทุกอย่างที่แสดงอยู่ตรงนั้นจนกว่าคุณจะหยุดแชร์"
+
+#: src/shell/topbar.cpp:891
+msgid "Entire Screen"
+msgstr "ทั้งหน้าจอ"
+
+#: src/shell/topbar.cpp:891
+msgid "Entire Screens"
+msgstr "ทุกหน้าจอ"
+
+#: src/shell/topbar.cpp:947
+msgid "Share"
+msgstr "แชร์"
+

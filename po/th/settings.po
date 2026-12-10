@@ -1,0 +1,2025 @@
+# SphereOS: th (settings). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/apps/settings/appaccess.cpp:40
+msgid "No session bus"
+msgstr "ไม่มีบัสของเซสชัน"
+
+#: src/apps/settings/appaccess.cpp:50
+msgid "The permission store (xdg-permission-store) isn't running."
+msgstr "ที่เก็บสิทธิ์ (xdg-permission-store) ไม่ได้ทำงานอยู่"
+
+#: src/apps/settings/appaccess.cpp:78
+#: src/apps/settings/main.cpp:2087
+msgid "Camera"
+msgstr "กล้อง"
+
+#: src/apps/settings/appaccess.cpp:79
+#: src/apps/settings/main.cpp:2088
+msgid "Microphone"
+msgstr "ไมโครโฟน"
+
+#: src/apps/settings/appaccess.cpp:80
+#: src/apps/settings/main.cpp:2085
+msgid "Location Services"
+msgstr "บริการหาตำแหน่งที่ตั้ง"
+
+#: src/apps/settings/appaccess.cpp:81
+msgid "Screenshots"
+msgstr "ภาพหน้าจอ"
+
+#: src/apps/settings/appaccess.cpp:82
+msgid "Background Apps"
+msgstr "แอปที่ทำงานเบื้องหลัง"
+
+#: src/apps/settings/main.cpp:149
+msgid "%1 second"
+msgstr "%1 วินาที"
+
+#: src/apps/settings/main.cpp:149
+msgid "%1 seconds"
+msgstr "%1 วินาที"
+
+#: src/apps/settings/main.cpp:150
+msgid "%1 minute"
+msgstr "%1 นาที"
+
+#: src/apps/settings/main.cpp:150
+msgid "%1 minutes"
+msgstr "%1 นาที"
+
+#: src/apps/settings/main.cpp:151
+msgid "%1 hour"
+msgstr "%1 ชั่วโมง"
+
+#: src/apps/settings/main.cpp:151
+msgid "%1 hours"
+msgstr "%1 ชั่วโมง"
+
+#: src/apps/settings/main.cpp:152
+msgid "%1 day"
+msgstr "%1 วัน"
+
+#: src/apps/settings/main.cpp:152
+msgid "%1 days"
+msgstr "%1 วัน"
+
+#: src/apps/settings/main.cpp:156
+msgid "Desktop Computer"
+msgstr "คอมพิวเตอร์เดสก์ท็อป"
+
+#: src/apps/settings/main.cpp:156
+msgid "Laptop"
+msgstr "แล็ปท็อป"
+
+#: src/apps/settings/main.cpp:156
+msgid "Convertible"
+msgstr "แล็ปท็อปแบบพับเป็นแท็บเล็ตได้"
+
+#: src/apps/settings/main.cpp:157
+#: src/apps/settings/main.cpp:1010
+msgid "Server"
+msgstr "เซิร์ฟเวอร์"
+
+#: src/apps/settings/main.cpp:157
+msgid "Tablet"
+msgstr "แท็บเล็ต"
+
+#: src/apps/settings/main.cpp:157
+msgid "Handset"
+msgstr "อุปกรณ์มือถือ"
+
+#: src/apps/settings/main.cpp:157
+msgid "Watch"
+msgstr "นาฬิกา"
+
+#: src/apps/settings/main.cpp:158
+msgid "Embedded"
+msgstr "อุปกรณ์ฝังตัว"
+
+#: src/apps/settings/main.cpp:158
+msgid "Virtual Machine"
+msgstr "เครื่องเสมือน"
+
+#: src/apps/settings/main.cpp:158
+msgid "Container"
+msgstr "คอนเทนเนอร์"
+
+#: src/apps/settings/main.cpp:426
+#: src/apps/settings/main.cpp:783
+#: src/apps/settings/main.cpp:783
+msgid "About"
+msgstr "เกี่ยวกับ"
+
+#: src/apps/settings/main.cpp:427
+#: src/apps/settings/main.cpp:794
+#: src/apps/settings/main.cpp:794
+msgid "Storage"
+msgstr "พื้นที่จัดเก็บข้อมูล"
+
+#: src/apps/settings/main.cpp:428
+#: src/apps/settings/main.cpp:797
+#: src/apps/settings/main.cpp:797
+msgid "Date & Time"
+msgstr "วันที่และเวลา"
+
+#: src/apps/settings/main.cpp:429
+#: src/apps/settings/main.cpp:795
+#: src/apps/settings/main.cpp:795
+msgid "Login Items"
+msgstr "รายการเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:430
+#: src/apps/settings/main.cpp:796
+#: src/apps/settings/main.cpp:796
+msgid "Language & Region"
+msgstr "ภาษาและภูมิภาค"
+
+#: src/apps/settings/main.cpp:431
+#: src/apps/settings/main.cpp:798
+#: src/apps/settings/main.cpp:798
+msgid "Sharing"
+msgstr "การแชร์"
+
+#: src/apps/settings/main.cpp:433
+#: src/apps/settings/main.cpp:437
+#: src/apps/settings/main.cpp:789
+msgid "Software Update"
+msgstr "รายการอัปเดตซอฟต์แวร์"
+
+#: src/apps/settings/main.cpp:441
+#: src/apps/settings/main.cpp:2107
+#: src/apps/settings/main.cpp:2107
+msgid "Disks"
+msgstr "ดิสก์"
+
+#: src/apps/settings/main.cpp:529
+msgid "Could not join “%1”"
+msgstr "ไม่สามารถเข้าร่วม “%1” ได้"
+
+#: src/apps/settings/main.cpp:529
+msgid "The network didn't accept the connection."
+msgstr "เครือข่ายไม่ยอมรับการเชื่อมต่อ"
+
+#: src/apps/settings/main.cpp:536
+msgid "The Wi-Fi network “%1” requires a password."
+msgstr "เครือข่าย Wi-Fi “%1” ต้องใช้รหัสผ่าน"
+
+#: src/apps/settings/main.cpp:536
+msgid "Enter the password to join the network."
+msgstr "ป้อนรหัสผ่านเพื่อเข้าร่วมเครือข่าย"
+
+#: src/apps/settings/main.cpp:536
+msgid "Join"
+msgstr "เข้าร่วม"
+
+#: src/apps/settings/main.cpp:544
+msgid "Set up Wi-Fi to wirelessly connect this computer to the internet. Turn on Wi-Fi, then choose a network to join."
+msgstr "ตั้งค่า Wi-Fi เพื่อเชื่อมต่อคอมพิวเตอร์เครื่องนี้กับอินเทอร์เน็ตแบบไร้สาย เปิด Wi-Fi แล้วเลือกเครือข่ายที่จะเข้าร่วม"
+
+#: src/apps/settings/main.cpp:548
+msgid "No Wi-Fi hardware installed"
+msgstr "ไม่ได้ติดตั้งฮาร์ดแวร์ Wi-Fi"
+
+#: src/apps/settings/main.cpp:562
+#: src/apps/settings/main.cpp:663
+#: src/apps/settings/main.cpp:673
+msgid "Connecting…"
+msgstr "กำลังเชื่อมต่อ…"
+
+#: src/apps/settings/main.cpp:573
+msgid "Fair"
+msgstr "พอใช้"
+
+#: src/apps/settings/main.cpp:573
+msgid "Weak"
+msgstr "อ่อน"
+
+#: src/apps/settings/main.cpp:577
+msgid "No other networks found"
+msgstr "ไม่พบเครือข่ายอื่น"
+
+#: src/apps/settings/main.cpp:578
+msgid "Join a hidden network"
+msgstr "เข้าร่วมเครือข่ายที่ซ่อนอยู่"
+
+#: src/apps/settings/main.cpp:578
+#: src/apps/settings/main.cpp:1007
+msgid "Other…"
+msgstr "อื่นๆ…"
+
+#: src/apps/settings/main.cpp:579
+msgid "Find and join a Wi-Fi network."
+msgstr "ค้นหาและเข้าร่วมเครือข่าย Wi-Fi"
+
+#: src/apps/settings/main.cpp:579
+msgid "Enter the name of the network you want to join."
+msgstr "ป้อนชื่อเครือข่ายที่คุณต้องการเข้าร่วม"
+
+#: src/apps/settings/main.cpp:579
+msgid "Next"
+msgstr "ถัดไป"
+
+#: src/apps/settings/main.cpp:601
+#: src/apps/settings/main.cpp:700
+msgid "IP address"
+msgstr "ที่อยู่ IP"
+
+#: src/apps/settings/main.cpp:602
+msgid "Wi-Fi address"
+msgstr "ที่อยู่ Wi-Fi"
+
+#: src/apps/settings/main.cpp:603
+#: src/apps/settings/main.cpp:699
+msgid "Interface"
+msgstr "อินเทอร์เฟซ"
+
+#: src/apps/settings/main.cpp:607
+msgid "Disconnect from this network"
+msgstr "ตัดการเชื่อมต่อจากเครือข่ายนี้"
+
+#: src/apps/settings/main.cpp:607
+#: src/apps/settings/main.cpp:665
+msgid "Disconnect"
+msgstr "ตัดการเชื่อมต่อ"
+
+#: src/apps/settings/main.cpp:608
+msgid "Remove the saved password and settings"
+msgstr "เอารหัสผ่านและการตั้งค่าที่บันทึกไว้ออก"
+
+#: src/apps/settings/main.cpp:608
+msgid "Forget This Network…"
+msgstr "ลืมเครือข่ายนี้…"
+
+#: src/apps/settings/main.cpp:633
+msgid "Connect to accessories you can use for activities such as streaming music, typing, and gaming."
+msgstr "เชื่อมต่อกับอุปกรณ์เสริมที่คุณสามารถใช้ทำกิจกรรมต่างๆ เช่น การสตรีมเพลง การพิมพ์ และการเล่นเกม"
+
+#: src/apps/settings/main.cpp:637
+msgid "No Bluetooth adapter found"
+msgstr "ไม่พบอะแดปเตอร์บลูทูธ"
+
+#: src/apps/settings/main.cpp:644
+msgid "Discoverable as “%1” while Bluetooth settings are open"
+msgstr "ค้นพบได้ในชื่อ “%1” ขณะที่การตั้งค่าบลูทูธเปิดอยู่"
+
+#: src/apps/settings/main.cpp:647
+msgid "My Devices"
+msgstr "อุปกรณ์ของฉัน"
+
+#: src/apps/settings/main.cpp:647
+msgid "Nearby Devices"
+msgstr "อุปกรณ์ใกล้เคียง"
+
+#: src/apps/settings/main.cpp:663
+msgid "Connected · %1%%"
+msgstr "เชื่อมต่อแล้ว · %1%%"
+
+#: src/apps/settings/main.cpp:665
+#: src/apps/settings/main.cpp:673
+msgid "Connect"
+msgstr "เชื่อมต่อ"
+
+#: src/apps/settings/main.cpp:668
+msgid "Could not disconnect"
+msgstr "ไม่สามารถตัดการเชื่อมต่อได้"
+
+#: src/apps/settings/main.cpp:668
+msgid "Connection failed"
+msgstr "การเชื่อมต่อล้มเหลว"
+
+#: src/apps/settings/main.cpp:675
+msgid "Pairing failed"
+msgstr "การจับคู่ล้มเหลว"
+
+#: src/apps/settings/main.cpp:682
+msgid "Searching…"
+msgstr "กำลังค้นหา…"
+
+#: src/apps/settings/main.cpp:682
+msgid "No devices found"
+msgstr "ไม่พบอุปกรณ์"
+
+#: src/apps/settings/main.cpp:693
+msgid "%1 (%2)"
+msgstr "%1 (%2)"
+
+#: src/apps/settings/main.cpp:697
+msgid "Status"
+msgstr "สถานะ"
+
+#: src/apps/settings/main.cpp:698
+msgid "Connection"
+msgstr "การเชื่อมต่อ"
+
+#: src/apps/settings/main.cpp:701
+msgid "Hardware address"
+msgstr "ที่อยู่ฮาร์ดแวร์"
+
+#: src/apps/settings/main.cpp:706
+msgid "Connected · %1"
+msgstr "เชื่อมต่อแล้ว · %1"
+
+#: src/apps/settings/main.cpp:711
+msgid "No network interfaces"
+msgstr "ไม่มีอินเทอร์เฟซเครือข่าย"
+
+#: src/apps/settings/main.cpp:715
+#: src/apps/settings/main.cpp:2119
+msgid "Firewall"
+msgstr "ไฟร์วอลล์"
+
+#: src/apps/settings/main.cpp:715
+#: src/apps/settings/main.cpp:2119
+msgid "Active"
+msgstr "ทำงานอยู่"
+
+#: src/apps/settings/main.cpp:715
+#: src/apps/settings/main.cpp:2119
+msgid "Inactive"
+msgstr "ไม่ได้ทำงาน"
+
+#: src/apps/settings/main.cpp:716
+#: src/apps/settings/main.cpp:1428
+msgid "Local hostname"
+msgstr "ชื่อโฮสต์เฉพาะที่"
+
+#: src/apps/settings/main.cpp:727
+msgid "Battery Level"
+msgstr "ระดับแบตเตอรี่"
+
+#: src/apps/settings/main.cpp:733
+msgid "Until full"
+msgstr "จนกว่าจะเต็ม"
+
+#: src/apps/settings/main.cpp:733
+msgid "Remaining"
+msgstr "เหลืออยู่"
+
+#: src/apps/settings/main.cpp:735
+msgid "Battery Health"
+msgstr "สภาพแบตเตอรี่"
+
+#: src/apps/settings/main.cpp:735
+msgid "Service Recommended"
+msgstr "แนะนำให้รับบริการ"
+
+#: src/apps/settings/main.cpp:736
+msgid "Maximum Capacity"
+msgstr "ความจุสูงสุด"
+
+#: src/apps/settings/main.cpp:738
+msgid "Cycle Count"
+msgstr "จำนวนรอบ"
+
+#: src/apps/settings/main.cpp:740
+msgid "Power Source"
+msgstr "แหล่งพลังงาน"
+
+#: src/apps/settings/main.cpp:756
+msgid "Low Power saves energy; High Power may run the fans louder"
+msgstr "พลังงานต่ำช่วยประหยัดพลังงาน ส่วนพลังงานสูงอาจทำให้พัดลมดังขึ้น"
+
+#: src/apps/settings/main.cpp:759
+msgid "Options"
+msgstr "ตัวเลือก"
+
+#: src/apps/settings/main.cpp:760
+msgid "Show battery percentage in the menu bar"
+msgstr "แสดงเปอร์เซ็นต์แบตเตอรี่ในแถบเมนู"
+
+#: src/apps/settings/main.cpp:761
+msgid "Slightly dim the display when idle"
+msgstr "หรี่จอภาพลงเล็กน้อยเมื่อไม่มีการใช้งาน"
+
+#: src/apps/settings/main.cpp:763
+#: src/apps/settings/main.cpp:770
+msgid "Hibernate"
+msgstr "ไฮเบอร์เนต"
+
+#: src/apps/settings/main.cpp:763
+msgid "Turn Display Off"
+msgstr "ปิดจอภาพ"
+
+#: src/apps/settings/main.cpp:763
+#: src/apps/settings/main.cpp:770
+#: src/apps/settings/main.cpp:1618
+msgid "Do Nothing"
+msgstr "ไม่ต้องทำอะไร"
+
+#: src/apps/settings/main.cpp:764
+msgid "When idle on battery"
+msgstr "เมื่อไม่มีการใช้งานขณะใช้แบตเตอรี่"
+
+#: src/apps/settings/main.cpp:765
+msgid "Sleep on battery after"
+msgstr "พักเครื่องขณะใช้แบตเตอรี่หลังจาก"
+
+#: src/apps/settings/main.cpp:768
+msgid "When idle on power adapter"
+msgstr "เมื่อไม่มีการใช้งานขณะใช้อะแดปเตอร์แปลงไฟ"
+
+#: src/apps/settings/main.cpp:769
+msgid "Power button"
+msgstr "ปุ่มเปิดปิด"
+
+#: src/apps/settings/main.cpp:770
+#: src/apps/settings/main.cpp:2108
+msgid "Ask"
+msgstr "ถาม"
+
+#: src/apps/settings/main.cpp:779
+msgid "Manage your overall setup and preferences for this computer, such as storage, login items and the date."
+msgstr "จัดการการตั้งค่าโดยรวมและการกำหนดค่าของคอมพิวเตอร์เครื่องนี้ เช่น พื้นที่จัดเก็บข้อมูล รายการเข้าสู่ระบบ และวันที่"
+
+#: src/apps/settings/main.cpp:786
+msgid "%1 available"
+msgstr "มี %1 รายการ"
+
+#: src/apps/settings/main.cpp:787
+msgid "Installing…"
+msgstr "กำลังติดตั้ง…"
+
+#: src/apps/settings/main.cpp:805
+msgid "Computer name"
+msgstr "ชื่อคอมพิวเตอร์"
+
+#: src/apps/settings/main.cpp:805
+msgid "Other computers on your local network see this computer by this name."
+msgstr "คอมพิวเตอร์เครื่องอื่นในเครือข่ายเฉพาะที่ของคุณจะเห็นคอมพิวเตอร์เครื่องนี้ด้วยชื่อนี้"
+
+#: src/apps/settings/main.cpp:809
+msgid "Could not rename this computer"
+msgstr "ไม่สามารถเปลี่ยนชื่อคอมพิวเตอร์เครื่องนี้ได้"
+
+#: src/apps/settings/main.cpp:818
+msgctxt "last checked"
+msgid "never"
+msgstr "ไม่เคย"
+
+#: src/apps/settings/main.cpp:826
+#: src/apps/settings/main.cpp:1362
+msgid "%b %-d, %Y"
+msgstr "%-d %b %Y"
+
+#: src/apps/settings/main.cpp:840
+msgid "Checking for updates…"
+msgstr "กำลังตรวจหารายการอัปเดต…"
+
+#: src/apps/settings/main.cpp:842
+msgid "%1 update is available"
+msgstr "มีรายการอัปเดต %1 รายการ"
+
+#: src/apps/settings/main.cpp:842
+msgid "%1 updates are available"
+msgstr "มีรายการอัปเดต %1 รายการ"
+
+#: src/apps/settings/main.cpp:842
+msgid "Your system is up to date"
+msgstr "ระบบของคุณเป็นปัจจุบันแล้ว"
+
+#: src/apps/settings/main.cpp:844
+msgid "Installing updates…"
+msgstr "กำลังติดตั้งรายการอัปเดต…"
+
+#: src/apps/settings/main.cpp:846
+msgid "Restart to finish installing updates"
+msgstr "เริ่มการทำงานใหม่เพื่อติดตั้งรายการอัปเดตให้เสร็จสิ้น"
+
+#: src/apps/settings/main.cpp:847
+msgid "%1 update installed"
+msgstr "ติดตั้งรายการอัปเดตแล้ว %1 รายการ"
+
+#: src/apps/settings/main.cpp:847
+msgid "%1 updates installed"
+msgstr "ติดตั้งรายการอัปเดตแล้ว %1 รายการ"
+
+#: src/apps/settings/main.cpp:849
+msgid "Couldn't update the system"
+msgstr "ไม่สามารถอัปเดตระบบได้"
+
+#: src/apps/settings/main.cpp:853
+#: src/apps/settings/updates.cpp:258
+msgid "Preparing…"
+msgstr "กำลังเตรียม…"
+
+#: src/apps/settings/main.cpp:855
+msgid "%1 security update"
+msgstr "รายการอัปเดตความปลอดภัย %1 รายการ"
+
+#: src/apps/settings/main.cpp:855
+msgid "%1 security updates"
+msgstr "รายการอัปเดตความปลอดภัย %1 รายการ"
+
+#: src/apps/settings/main.cpp:912
+msgid "Install all updates now"
+msgstr "ติดตั้งรายการอัปเดตทั้งหมดตอนนี้"
+
+#: src/apps/settings/main.cpp:912
+msgid "Update Now"
+msgstr "อัปเดตเดี๋ยวนี้"
+
+#: src/apps/settings/main.cpp:914
+msgid "You'll be asked for your password."
+msgstr "ระบบจะขอให้คุณป้อนรหัสผ่าน"
+
+#: src/apps/settings/main.cpp:918
+msgid "Some updates need a restart"
+msgstr "รายการอัปเดตบางรายการต้องเริ่มการทำงานใหม่"
+
+#: src/apps/settings/main.cpp:918
+msgid "Restart Now"
+msgstr "เริ่มการทำงานใหม่เดี๋ยวนี้"
+
+#: src/apps/settings/main.cpp:919
+msgid "Restart now?"
+msgstr "เริ่มการทำงานใหม่ตอนนี้หรือไม่"
+
+#: src/apps/settings/main.cpp:919
+msgid "Open apps will be closed."
+msgstr "แอปที่เปิดอยู่จะถูกปิด"
+
+#: src/apps/settings/main.cpp:926
+msgid "Try again"
+msgstr "ลองอีกครั้ง"
+
+#: src/apps/settings/main.cpp:926
+msgid "Try Again"
+msgstr "ลองอีกครั้ง"
+
+#: src/apps/settings/main.cpp:928
+msgid "Last checked: %1"
+msgstr "ตรวจสอบล่าสุด: %1"
+
+#: src/apps/settings/main.cpp:928
+msgid "Check Now"
+msgstr "ตรวจสอบเดี๋ยวนี้"
+
+#: src/apps/settings/main.cpp:930
+msgid "Install pacman-contrib to check for new updates."
+msgstr "ติดตั้ง pacman-contrib เพื่อตรวจหารายการอัปเดตใหม่"
+
+#: src/apps/settings/main.cpp:944
+#: src/apps/settings/main.cpp:969
+msgid "Download Server"
+msgstr "เซิร์ฟเวอร์ดาวน์โหลด"
+
+#: src/apps/settings/main.cpp:951
+#: src/apps/settings/main.cpp:1200
+msgid "%1 Update"
+msgstr "รายการอัปเดต %1 รายการ"
+
+#: src/apps/settings/main.cpp:951
+#: src/apps/settings/main.cpp:1200
+msgid "%1 Updates"
+msgstr "รายการอัปเดต %1 รายการ"
+
+#: src/apps/settings/main.cpp:954
+msgid "See More"
+msgstr "ดูเพิ่มเติม"
+
+#: src/apps/settings/main.cpp:954
+msgid "All Updates"
+msgstr "รายการอัปเดตทั้งหมด"
+
+#: src/apps/settings/main.cpp:955
+msgid "%1 more"
+msgstr "อีก %1 รายการ"
+
+#: src/apps/settings/main.cpp:960
+msgid "Show Details"
+msgstr "แสดงรายละเอียด"
+
+#: src/apps/settings/main.cpp:960
+msgid "Details"
+msgstr "รายละเอียด"
+
+#: src/apps/settings/main.cpp:974
+msgctxt "mirror country"
+msgid "Other"
+msgstr "อื่นๆ"
+
+#: src/apps/settings/main.cpp:975
+msgctxt "mirror country"
+msgid "Added"
+msgstr "ที่เพิ่มเอง"
+
+#: src/apps/settings/main.cpp:980
+msgid "No answer"
+msgstr "ไม่ตอบสนอง"
+
+#: src/apps/settings/main.cpp:989
+msgid "First"
+msgstr "ลำดับแรก"
+
+#: src/apps/settings/main.cpp:990
+msgid "No. %1"
+msgstr "ลำดับที่ %1"
+
+#: src/apps/settings/main.cpp:1009
+msgid "Download From"
+msgstr "ดาวน์โหลดจาก"
+
+#: src/apps/settings/main.cpp:1009
+msgid "Where %1's software and updates are downloaded from."
+msgstr "แหล่งที่ใช้ดาวน์โหลดซอฟต์แวร์และรายการอัปเดตของ %1"
+
+#: src/apps/settings/main.cpp:1012
+msgid "Use a Different Server"
+msgstr "ใช้เซิร์ฟเวอร์อื่น"
+
+#: src/apps/settings/main.cpp:1012
+msgid "Enter the address of a mirror, for example %1"
+msgstr "ป้อนที่อยู่ของมิเรอร์ เช่น %1"
+
+#: src/apps/settings/main.cpp:1013
+msgid "Use"
+msgstr "ใช้"
+
+#: src/apps/settings/main.cpp:1015
+msgid "No server found in the software sources"
+msgstr "ไม่พบเซิร์ฟเวอร์ในแหล่งซอฟต์แวร์"
+
+#: src/apps/settings/main.cpp:1020
+msgid "Testing servers…"
+msgstr "กำลังทดสอบเซิร์ฟเวอร์…"
+
+#: src/apps/settings/main.cpp:1020
+msgid "Find the fastest server"
+msgstr "ค้นหาเซิร์ฟเวอร์ที่เร็วที่สุด"
+
+#: src/apps/settings/main.cpp:1020
+#: src/apps/settings/main.cpp:1127
+msgid "Test Speed"
+msgstr "ทดสอบความเร็ว"
+
+#: src/apps/settings/main.cpp:1023
+msgid "Times the servers near you; this takes a few seconds."
+msgstr "จับเวลาเซิร์ฟเวอร์ที่อยู่ใกล้คุณ ซึ่งจะใช้เวลาสักครู่"
+
+#: src/apps/settings/main.cpp:1038
+msgid "Free software supported by Canonical"
+msgstr "ซอฟต์แวร์เสรีที่ Canonical สนับสนุน"
+
+#: src/apps/settings/main.cpp:1038
+msgid "Free software"
+msgstr "ซอฟต์แวร์เสรี"
+
+#: src/apps/settings/main.cpp:1039
+msgid "Proprietary drivers for devices"
+msgstr "ไดรเวอร์อุปกรณ์แบบกรรมสิทธิ์"
+
+#: src/apps/settings/main.cpp:1040
+msgid "Free software maintained by the community"
+msgstr "ซอฟต์แวร์เสรีที่ชุมชนดูแล"
+
+#: src/apps/settings/main.cpp:1041
+msgid "Software restricted by copyright or legal issues"
+msgstr "ซอฟต์แวร์ที่ถูกจำกัดด้วยลิขสิทธิ์หรือปัญหาทางกฎหมาย"
+
+#: src/apps/settings/main.cpp:1042
+msgid "Free software that depends on non-free software"
+msgstr "ซอฟต์แวร์เสรีที่ต้องอาศัยซอฟต์แวร์ที่ไม่เสรี"
+
+#: src/apps/settings/main.cpp:1043
+msgid "Software with restrictive licences"
+msgstr "ซอฟต์แวร์ที่มีสัญญาอนุญาตแบบจำกัด"
+
+#: src/apps/settings/main.cpp:1044
+msgid "Firmware for devices"
+msgstr "เฟิร์มแวร์สำหรับอุปกรณ์"
+
+#: src/apps/settings/main.cpp:1045
+msgid "Software from %1"
+msgstr "ซอฟต์แวร์จาก %1"
+
+#: src/apps/settings/main.cpp:1056
+msgid "Other Software"
+msgstr "ซอฟต์แวร์อื่น"
+
+#: src/apps/settings/main.cpp:1068
+msgid "Source"
+msgstr "ซอร์ส"
+
+#: src/apps/settings/main.cpp:1068
+msgid "Binary"
+msgstr "ไบนารี"
+
+#: src/apps/settings/main.cpp:1077
+msgid "No other software sources"
+msgstr "ไม่มีแหล่งซอฟต์แวร์อื่น"
+
+#: src/apps/settings/main.cpp:1082
+msgid "Mirrors in Use"
+msgstr "มิเรอร์ที่ใช้อยู่"
+
+#: src/apps/settings/main.cpp:1082
+msgid "pacman tries them in this order and moves on when one fails."
+msgstr "pacman จะลองใช้ตามลำดับนี้ และจะไปยังรายการถัดไปเมื่อรายการใดล้มเหลว"
+
+#: src/apps/settings/main.cpp:1085
+msgid "Don't Use"
+msgstr "ไม่ใช้"
+
+#: src/apps/settings/main.cpp:1099
+msgid "No mirror is in use"
+msgstr "ไม่มีมิเรอร์ที่ใช้อยู่"
+
+#: src/apps/settings/main.cpp:1099
+msgid "pacman can't download anything"
+msgstr "pacman ไม่สามารถดาวน์โหลดสิ่งใดได้"
+
+#: src/apps/settings/main.cpp:1100
+msgid "Add a mirror by its address"
+msgstr "เพิ่มมิเรอร์ด้วยที่อยู่"
+
+#: src/apps/settings/main.cpp:1100
+msgid "Add…"
+msgstr "เพิ่ม…"
+
+#: src/apps/settings/main.cpp:1101
+msgid "Add a Mirror"
+msgstr "เพิ่มมิเรอร์"
+
+#: src/apps/settings/main.cpp:1101
+msgid "Enter the mirror's address, for example %1"
+msgstr "ป้อนที่อยู่ของมิเรอร์ เช่น %1"
+
+#: src/apps/settings/main.cpp:1109
+msgid "More Mirrors"
+msgstr "มิเรอร์เพิ่มเติม"
+
+#: src/apps/settings/main.cpp:1116
+msgid "Country"
+msgstr "ประเทศ"
+
+#: src/apps/settings/main.cpp:1122
+msgid "Downloading the mirror list…"
+msgstr "กำลังดาวน์โหลดรายชื่อมิเรอร์…"
+
+#: src/apps/settings/main.cpp:1122
+msgid "Latest mirrors from archlinux.org"
+msgstr "มิเรอร์ล่าสุดจาก archlinux.org"
+
+#: src/apps/settings/main.cpp:1123
+msgid "Update List"
+msgstr "อัปเดตรายชื่อ"
+
+#: src/apps/settings/main.cpp:1126
+msgid "Testing mirrors…"
+msgstr "กำลังทดสอบมิเรอร์…"
+
+#: src/apps/settings/main.cpp:1126
+msgid "Test the mirrors in use and in %1"
+msgstr "ทดสอบมิเรอร์ที่ใช้อยู่และมิเรอร์ใน %1"
+
+#: src/apps/settings/main.cpp:1133
+msgid "Use the %1 fastest, in order"
+msgstr "ใช้ %1 รายการที่เร็วที่สุดตามลำดับ"
+
+#: src/apps/settings/main.cpp:1133
+msgid "Use Fastest"
+msgstr "ใช้รายการที่เร็วที่สุด"
+
+#: src/apps/settings/main.cpp:1156
+msgid "No other mirrors in this list"
+msgstr "ไม่มีมิเรอร์อื่นในรายชื่อนี้"
+
+#: src/apps/settings/main.cpp:1156
+msgid "No other mirrors in %1"
+msgstr "ไม่มีมิเรอร์อื่นใน %1"
+
+#: src/apps/settings/main.cpp:1160
+msgid "No supported package manager"
+msgstr "ไม่มีตัวจัดการแพ็กเกจที่รองรับ"
+
+#: src/apps/settings/main.cpp:1160
+msgid "apt or pacman"
+msgstr "apt หรือ pacman"
+
+#: src/apps/settings/main.cpp:1171
+msgid "Saving and reloading the package lists…"
+msgstr "กำลังบันทึกและโหลดรายการแพ็กเกจซ้ำ…"
+
+#: src/apps/settings/main.cpp:1173
+msgid "You have changes that aren't saved yet"
+msgstr "คุณมีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก"
+
+#: src/apps/settings/main.cpp:1173
+msgid "No changes"
+msgstr "ไม่มีการเปลี่ยนแปลง"
+
+#: src/apps/settings/main.cpp:1173
+msgid "Revert"
+msgstr "ย้อนกลับ"
+
+#: src/apps/settings/main.cpp:1176
+msgid "Save the changes and reload the package lists"
+msgstr "บันทึกการเปลี่ยนแปลงและโหลดรายการแพ็กเกจซ้ำ"
+
+#: src/apps/settings/main.cpp:1176
+msgid "Apply"
+msgstr "นำไปใช้"
+
+#: src/apps/settings/main.cpp:1179
+msgid "You'll be asked for your password. A copy of each file is kept as %1."
+msgstr "ระบบจะขอให้คุณป้อนรหัสผ่าน สำเนาของแต่ละไฟล์จะถูกเก็บไว้เป็น %1"
+
+#: src/apps/settings/main.cpp:1188
+msgid "Security · %1"
+msgstr "ความปลอดภัย · %1"
+
+#: src/apps/settings/main.cpp:1198
+msgid "Security Updates"
+msgstr "รายการอัปเดตความปลอดภัย"
+
+#: src/apps/settings/main.cpp:1198
+msgid "Other Updates"
+msgstr "รายการอัปเดตอื่น"
+
+#: src/apps/settings/main.cpp:1205
+msgid "No updates"
+msgstr "ไม่มีรายการอัปเดต"
+
+#: src/apps/settings/main.cpp:1214
+msgid "Package manager output"
+msgstr "ผลลัพธ์จากตัวจัดการแพ็กเกจ"
+
+#: src/apps/settings/main.cpp:1242
+msgid "SphereOS %1 · Version %2"
+msgstr "SphereOS %1 · เวอร์ชัน %2"
+
+#: src/apps/settings/main.cpp:1247
+msgid "Manufacturer"
+msgstr "ผู้ผลิต"
+
+#: src/apps/settings/main.cpp:1248
+msgid "Chassis"
+msgstr "ประเภทเครื่อง"
+
+#: src/apps/settings/main.cpp:1249
+msgid "Processor"
+msgstr "โปรเซสเซอร์"
+
+#: src/apps/settings/main.cpp:1251
+msgid "Graphics"
+msgstr "กราฟิก"
+
+#: src/apps/settings/main.cpp:1253
+msgid "Operating System"
+msgstr "ระบบปฏิบัติการ"
+
+#: src/apps/settings/main.cpp:1255
+msgid "Distribution"
+msgstr "ดิสทริบิวชัน"
+
+#: src/apps/settings/main.cpp:1256
+msgid "Kernel"
+msgstr "เคอร์เนล"
+
+#: src/apps/settings/main.cpp:1259
+msgid "Session"
+msgstr "เซสชัน"
+
+#: src/apps/settings/main.cpp:1271
+msgid "%1 available of %2"
+msgstr "ใช้ได้ %1 จาก %2"
+
+#: src/apps/settings/main.cpp:1272
+msgid "Storage Settings…"
+msgstr "การตั้งค่าพื้นที่จัดเก็บข้อมูล…"
+
+#: src/apps/settings/main.cpp:1287
+msgid "%1 of %2 used"
+msgstr "ใช้ไปแล้ว %1 จาก %2"
+
+#: src/apps/settings/main.cpp:1303
+msgid "Device"
+msgstr "อุปกรณ์"
+
+#: src/apps/settings/main.cpp:1304
+msgid "Format"
+msgstr "รูปแบบ"
+
+#: src/apps/settings/main.cpp:1305
+msgid "Available"
+msgstr "ใช้ได้"
+
+#: src/apps/settings/main.cpp:1308
+msgid "Recommendations"
+msgstr "คำแนะนำ"
+
+#: src/apps/settings/main.cpp:1309
+#: src/apps/settings/main.cpp:2122
+msgid "Empty Trash automatically"
+msgstr "ล้างถังขยะโดยอัตโนมัติ"
+
+#: src/apps/settings/main.cpp:1310
+msgid "Delete items that have been in the Trash for a while"
+msgstr "ลบรายการที่อยู่ในถังขยะมาระยะหนึ่งแล้ว"
+
+#: src/apps/settings/main.cpp:1311
+#: src/apps/settings/main.cpp:2123
+msgid "Remove old temporary files"
+msgstr "เอาไฟล์ชั่วคราวเก่าออก"
+
+#: src/apps/settings/main.cpp:1318
+msgid "Open at Login"
+msgstr "เปิดเมื่อเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:1318
+msgid "These items open automatically when you log in."
+msgstr "รายการเหล่านี้จะเปิดโดยอัตโนมัติเมื่อคุณเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:1325
+msgid "No login items"
+msgstr "ไม่มีรายการเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:1340
+msgid "Preferred Languages"
+msgstr "ภาษาที่ต้องการ"
+
+#: src/apps/settings/main.cpp:1340
+msgid "The language of menus, dialogs and apps."
+msgstr "ภาษาของเมนู หน้าต่างโต้ตอบ และแอป"
+
+#: src/apps/settings/main.cpp:1345
+msgid "Language"
+msgstr "ภาษา"
+
+#: src/apps/settings/main.cpp:1348
+msgid "Automatic: the system's language (%1)"
+msgstr "อัตโนมัติ: ภาษาของระบบ (%1)"
+
+#: src/apps/settings/main.cpp:1351
+msgid "System language"
+msgstr "ภาษาของระบบ"
+
+#: src/apps/settings/main.cpp:1353
+msgid "Region"
+msgstr "ภูมิภาค"
+
+#: src/apps/settings/main.cpp:1355
+msgid "Region formats"
+msgstr "รูปแบบภูมิภาค"
+
+#: src/apps/settings/main.cpp:1356
+#: src/apps/settings/main.cpp:1389
+msgid "Time zone"
+msgstr "เขตเวลา"
+
+#: src/apps/settings/main.cpp:1356
+#: src/apps/settings/main.cpp:1389
+msgid "Time Zone"
+msgstr "เขตเวลา"
+
+#: src/apps/settings/main.cpp:1357
+#: src/apps/settings/main.cpp:1392
+#: src/apps/settings/main.cpp:1585
+msgid "Time format"
+msgstr "รูปแบบเวลา"
+
+#: src/apps/settings/main.cpp:1357
+#: src/apps/settings/main.cpp:1392
+#: src/apps/settings/main.cpp:1585
+msgid "24-Hour"
+msgstr "24 ชั่วโมง"
+
+#: src/apps/settings/main.cpp:1357
+#: src/apps/settings/main.cpp:1392
+#: src/apps/settings/main.cpp:1585
+msgid "12-Hour"
+msgstr "12 ชั่วโมง"
+
+#: src/apps/settings/main.cpp:1361
+msgid "Date format"
+msgstr "รูปแบบวันที่"
+
+#: src/apps/settings/main.cpp:1361
+msgid "%A, %B %-d, %Y"
+msgstr "%Aที่ %-d %B %Y"
+
+#: src/apps/settings/main.cpp:1367
+#: src/apps/settings/main.cpp:1368
+#: src/apps/settings/main.cpp:2241
+msgid "Keyboard layout"
+msgstr "รูปแบบแป้นพิมพ์"
+
+#: src/apps/settings/main.cpp:1380
+msgid "%b %-d, %Y at %-I:%M %p"
+msgstr "%-d %b %Y เวลา %-I:%M %p"
+
+#: src/apps/settings/main.cpp:1381
+msgid "Set time and date automatically"
+msgstr "ตั้งเวลาและวันที่โดยอัตโนมัติ"
+
+#: src/apps/settings/main.cpp:1381
+msgid "Synchronized with network time (NTP)"
+msgstr "ซิงค์กับเวลาของเครือข่าย (NTP)"
+
+#: src/apps/settings/main.cpp:1384
+msgid "Date and time"
+msgstr "วันที่และเวลา"
+
+#: src/apps/settings/main.cpp:1387
+msgid "Set time zone automatically"
+msgstr "ตั้งเขตเวลาโดยอัตโนมัติ"
+
+#: src/apps/settings/main.cpp:1388
+msgid "Uses your current location"
+msgstr "ใช้ตำแหน่งที่ตั้งปัจจุบันของคุณ"
+
+#: src/apps/settings/main.cpp:1391
+#: src/apps/settings/main.cpp:1584
+msgid "Clock"
+msgstr "นาฬิกา"
+
+#: src/apps/settings/main.cpp:1393
+#: src/apps/settings/main.cpp:1586
+msgid "Show the day of the week"
+msgstr "แสดงวันในสัปดาห์"
+
+#: src/apps/settings/main.cpp:1394
+#: src/apps/settings/main.cpp:1587
+msgid "Show the date"
+msgstr "แสดงวันที่"
+
+#: src/apps/settings/main.cpp:1395
+#: src/apps/settings/main.cpp:1588
+msgid "Display the time with seconds"
+msgstr "แสดงเวลาพร้อมวินาที"
+
+#: src/apps/settings/main.cpp:1411
+msgctxt "time zones"
+msgid "Other"
+msgstr "อื่นๆ"
+
+#: src/apps/settings/main.cpp:1430
+msgid "Services"
+msgstr "บริการ"
+
+#: src/apps/settings/main.cpp:1430
+msgid "Running system services (systemd). Start or stop them with administrator rights."
+msgstr "บริการของระบบที่ทำงานอยู่ (systemd) เริ่มหรือหยุดบริการได้ด้วยสิทธิ์ผู้ดูแลระบบ"
+
+#: src/apps/settings/main.cpp:1432
+msgid "Remote Login (SSH)"
+msgstr "การเข้าสู่ระบบระยะไกล (SSH)"
+
+#: src/apps/settings/main.cpp:1432
+msgid "File Sharing (Samba)"
+msgstr "การแชร์ไฟล์ (Samba)"
+
+#: src/apps/settings/main.cpp:1433
+msgid "Printer Sharing (CUPS)"
+msgstr "การแชร์เครื่องพิมพ์ (CUPS)"
+
+#: src/apps/settings/main.cpp:1433
+msgid "Local Network Discovery (Avahi)"
+msgstr "การค้นหาในเครือข่ายเฉพาะที่ (Avahi)"
+
+#: src/apps/settings/main.cpp:1434
+msgid "Remote Desktop"
+msgstr "เดสก์ท็อประยะไกล"
+
+#: src/apps/settings/main.cpp:1445
+msgid "Personalize this computer in ways that work best for you with accessibility features."
+msgstr "ปรับแต่งคอมพิวเตอร์เครื่องนี้ด้วยคุณสมบัติการช่วยการเข้าถึง ในแบบที่เหมาะกับคุณที่สุด"
+
+#: src/apps/settings/main.cpp:1448
+msgid "Vision"
+msgstr "การมองเห็น"
+
+#: src/apps/settings/main.cpp:1449
+msgid "Screen Reader"
+msgstr "ตัวอ่านหน้าจอ"
+
+#: src/apps/settings/main.cpp:1449
+msgid "Describes items on the screen aloud"
+msgstr "อ่านออกเสียงรายการต่างๆ บนหน้าจอ"
+
+#: src/apps/settings/main.cpp:1451
+msgid "Magnify the screen"
+msgstr "ขยายหน้าจอ"
+
+#: src/apps/settings/main.cpp:1452
+msgid "Increase contrast"
+msgstr "เพิ่มความเปรียบต่าง"
+
+#: src/apps/settings/main.cpp:1453
+msgid "Reduce motion"
+msgstr "ลดการเคลื่อนไหว"
+
+#: src/apps/settings/main.cpp:1457
+msgid "Small"
+msgstr "เล็ก"
+
+#: src/apps/settings/main.cpp:1457
+#: src/apps/settings/main.cpp:1467
+#: src/apps/settings/main.cpp:1561
+msgid "Medium"
+msgstr "ปานกลาง"
+
+#: src/apps/settings/main.cpp:1457
+#: src/apps/settings/main.cpp:1467
+msgid "Large"
+msgstr "ใหญ่"
+
+#: src/apps/settings/main.cpp:1457
+#: src/apps/settings/main.cpp:1467
+msgid "Larger"
+msgstr "ใหญ่ขึ้น"
+
+#: src/apps/settings/main.cpp:1457
+msgid "Extra Large"
+msgstr "ใหญ่พิเศษ"
+
+#: src/apps/settings/main.cpp:1457
+#: src/apps/settings/main.cpp:1467
+msgid "Largest"
+msgstr "ใหญ่ที่สุด"
+
+#: src/apps/settings/main.cpp:1461
+msgid "Text size"
+msgstr "ขนาดข้อความ"
+
+#: src/apps/settings/main.cpp:1466
+msgid "Pointer size"
+msgstr "ขนาดตัวชี้"
+
+#: src/apps/settings/main.cpp:1470
+msgid "Hearing"
+msgstr "การได้ยิน"
+
+#: src/apps/settings/main.cpp:1471
+msgid "Flash the screen"
+msgstr "กะพริบหน้าจอ"
+
+#: src/apps/settings/main.cpp:1471
+msgid "Flash the screen when an alert sound occurs"
+msgstr "กะพริบหน้าจอเมื่อมีเสียงเตือน"
+
+#: src/apps/settings/main.cpp:1474
+msgid "Motor"
+msgstr "การเคลื่อนไหว"
+
+#: src/apps/settings/main.cpp:1475
+msgid "On-screen keyboard"
+msgstr "แป้นพิมพ์บนหน้าจอ"
+
+#: src/apps/settings/main.cpp:1476
+msgid "Sticky keys"
+msgstr "ปุ่มค้าง"
+
+#: src/apps/settings/main.cpp:1476
+msgid "Press modifier keys one at a time"
+msgstr "กดปุ่มปรับทีละปุ่ม"
+
+#: src/apps/settings/main.cpp:1478
+msgid "Slow keys"
+msgstr "ปุ่มช้า"
+
+#: src/apps/settings/main.cpp:1478
+msgid "Delay between a key press and its acceptance"
+msgstr "หน่วงเวลาระหว่างการกดปุ่มและการรับค่าปุ่ม"
+
+#: src/apps/settings/main.cpp:1480
+msgid "Mouse keys"
+msgstr "ปุ่มเมาส์"
+
+#: src/apps/settings/main.cpp:1480
+msgid "Move the pointer with the numeric keypad"
+msgstr "เลื่อนตัวชี้ด้วยแป้นตัวเลข"
+
+#: src/apps/settings/main.cpp:1500
+msgid "Light"
+msgstr "สว่าง"
+
+#: src/apps/settings/main.cpp:1500
+msgid "Dark"
+msgstr "มืด"
+
+#: src/apps/settings/main.cpp:1500
+msgid "Auto"
+msgstr "อัตโนมัติ"
+
+#: src/apps/settings/main.cpp:1537
+msgid "Accent color"
+msgstr "สีเน้น"
+
+#: src/apps/settings/main.cpp:1557
+msgid "Always show scroll bars"
+msgstr "แสดงแถบเลื่อนเสมอ"
+
+#: src/apps/settings/main.cpp:1558
+msgid "Font smoothing"
+msgstr "การปรับขอบแบบอักษรให้เรียบ"
+
+#: src/apps/settings/main.cpp:1559
+#: src/apps/settings/main.cpp:1748
+msgid "Standard"
+msgstr "มาตรฐาน"
+
+#: src/apps/settings/main.cpp:1559
+msgid "Subpixel (LCD)"
+msgstr "ซับพิกเซล (LCD)"
+
+#: src/apps/settings/main.cpp:1560
+msgid "Font hinting"
+msgstr "การปรับแบบอักษรให้คมชัด"
+
+#: src/apps/settings/main.cpp:1561
+msgid "Slight"
+msgstr "เล็กน้อย"
+
+#: src/apps/settings/main.cpp:1561
+msgid "Full"
+msgstr "เต็มที่"
+
+#: src/apps/settings/main.cpp:1562
+msgid "Interface font"
+msgstr "แบบอักษรของอินเทอร์เฟซ"
+
+#: src/apps/settings/main.cpp:1563
+msgid "Icon theme"
+msgstr "ธีมไอคอน"
+
+#: src/apps/settings/main.cpp:1571
+msgid "Control Center Modules"
+msgstr "โมดูลศูนย์ควบคุม"
+
+#: src/apps/settings/main.cpp:1571
+msgid "These modules always appear in Control Center."
+msgstr "โมดูลเหล่านี้จะแสดงในศูนย์ควบคุมเสมอ"
+
+#: src/apps/settings/main.cpp:1574
+msgid "Now Playing"
+msgstr "กำลังเล่น"
+
+#: src/apps/settings/main.cpp:1575
+msgid "Show in Control Center"
+msgstr "แสดงในศูนย์ควบคุม"
+
+#: src/apps/settings/main.cpp:1577
+msgid "Menu Bar"
+msgstr "แถบเมนู"
+
+#: src/apps/settings/main.cpp:1578
+msgid "Battery percentage"
+msgstr "เปอร์เซ็นต์แบตเตอรี่"
+
+#: src/apps/settings/main.cpp:1579
+msgid "Spotlight"
+msgstr "Spotlight"
+
+#: src/apps/settings/main.cpp:1596
+msgid "Dock"
+msgstr "Dock"
+
+#: src/apps/settings/main.cpp:1603
+msgid "Magnification"
+msgstr "การขยาย"
+
+#: src/apps/settings/main.cpp:1606
+msgid "Enlarge icons under the pointer"
+msgstr "ขยายไอคอนที่อยู่ใต้ตัวชี้"
+
+#: src/apps/settings/main.cpp:1607
+msgid "Show indicators for open applications"
+msgstr "แสดงตัวบ่งชี้สำหรับแอปพลิเคชันที่เปิดอยู่"
+
+#: src/apps/settings/main.cpp:1611
+msgid "Minimize windows into application icon"
+msgstr "ย่อหน้าต่างลงในไอคอนแอปพลิเคชัน"
+
+#: src/apps/settings/main.cpp:1614
+msgid "Off: each minimized window gets its own tile next to the Trash"
+msgstr "ปิด: หน้าต่างที่ย่อแต่ละหน้าต่างจะมีช่องของตัวเองข้างถังขยะ"
+
+#: src/apps/settings/main.cpp:1616
+msgid "Windows"
+msgstr "หน้าต่าง"
+
+#: src/apps/settings/main.cpp:1617
+msgid "Double-click a window's title bar to"
+msgstr "คลิกสองครั้งที่แถบชื่อของหน้าต่างเพื่อ"
+
+#: src/apps/settings/main.cpp:1619
+msgid "Drag windows to screen edges to tile"
+msgstr "ลากหน้าต่างไปที่ขอบหน้าจอเพื่อจัดเรียงต่อกัน"
+
+#: src/apps/settings/main.cpp:1620
+msgid "Focus follows the pointer"
+msgstr "โฟกัสตามตัวชี้"
+
+#: src/apps/settings/main.cpp:1624
+msgid "Hot corner shows all windows"
+msgstr "มุมลัดแสดงหน้าต่างทั้งหมด"
+
+#: src/apps/settings/main.cpp:1633
+msgid "This display setting isn't supported"
+msgstr "ไม่รองรับการตั้งค่าจอภาพนี้"
+
+#: src/apps/settings/main.cpp:1636
+msgid "Could not change the display"
+msgstr "ไม่สามารถเปลี่ยนการตั้งค่าจอภาพได้"
+
+#: src/apps/settings/main.cpp:1638
+msgid "Log out to use the new setting"
+msgstr "ออกจากระบบเพื่อใช้การตั้งค่าใหม่"
+
+#: src/apps/settings/main.cpp:1638
+msgid "SphereOS sets up displays when you log in. The change is saved and takes effect the next time you log in."
+msgstr "SphereOS จะตั้งค่าจอภาพเมื่อคุณเข้าสู่ระบบ การเปลี่ยนแปลงถูกบันทึกแล้ว และจะมีผลในครั้งถัดไปที่คุณเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:1654
+msgid "%1 · Main display"
+msgstr "%1 · จอภาพหลัก"
+
+#: src/apps/settings/main.cpp:1657
+#: src/apps/settings/main.cpp:1754
+msgid "Brightness"
+msgstr "ความสว่าง"
+
+#: src/apps/settings/main.cpp:1659
+msgid "Automatically adjust brightness"
+msgstr "ปรับความสว่างโดยอัตโนมัติ"
+
+#: src/apps/settings/main.cpp:1666
+#: src/apps/settings/main.cpp:1698
+msgid "Resolution"
+msgstr "ความละเอียด"
+
+#: src/apps/settings/main.cpp:1667
+#: src/apps/settings/main.cpp:1727
+#: src/apps/settings/main.cpp:1729
+msgid "Refresh rate"
+msgstr "อัตรารีเฟรช"
+
+#: src/apps/settings/main.cpp:1668
+#: src/apps/settings/main.cpp:1745
+msgid "Scale"
+msgstr "มาตราส่วน"
+
+#: src/apps/settings/main.cpp:1673
+msgid "Use as"
+msgstr "ใช้เป็น"
+
+#: src/apps/settings/main.cpp:1673
+msgid "Main display"
+msgstr "จอภาพหลัก"
+
+#: src/apps/settings/main.cpp:1673
+msgid "Extended display"
+msgstr "จอภาพแบบขยาย"
+
+#: src/apps/settings/main.cpp:1692
+#: src/apps/settings/main.cpp:1742
+msgid "%1 (Default)"
+msgstr "%1 (ค่าเริ่มต้น)"
+
+#: src/apps/settings/main.cpp:1715
+msgid "Variable (up to %1)"
+msgstr "ปรับได้ (สูงสุด %1)"
+
+#: src/apps/settings/main.cpp:1741
+msgid "%1  ·  looks like %2"
+msgstr "%1  ·  ดูเหมือน %2"
+
+#: src/apps/settings/main.cpp:1748
+msgid "Rotation"
+msgstr "การหมุน"
+
+#: src/apps/settings/main.cpp:1760
+msgid "Changes take effect the next time you log in."
+msgstr "การเปลี่ยนแปลงจะมีผลในครั้งถัดไปที่คุณเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:1762
+msgid "You'll be asked to keep a new setting; otherwise it reverts after 20 seconds."
+msgstr "ระบบจะถามว่าจะใช้การตั้งค่าใหม่ต่อหรือไม่ หากไม่ตอบ จะกลับเป็นค่าเดิมหลังจาก 20 วินาที"
+
+#: src/apps/settings/main.cpp:1766
+#: src/apps/settings/main.cpp:1767
+msgid "Night Shift"
+msgstr "Night Shift"
+
+#: src/apps/settings/main.cpp:1766
+msgid "Shifts the colors of the display to the warmer end of the spectrum after dark."
+msgstr "ปรับสีของจอภาพให้อุ่นขึ้นหลังพลบค่ำ"
+
+#: src/apps/settings/main.cpp:1768
+msgid "Sunset to sunrise"
+msgstr "พระอาทิตย์ตกถึงพระอาทิตย์ขึ้น"
+
+#: src/apps/settings/main.cpp:1769
+msgid "Follows your location's sunset"
+msgstr "ตามเวลาพระอาทิตย์ตกในตำแหน่งที่ตั้งของคุณ"
+
+#: src/apps/settings/main.cpp:1774
+msgid "Color temperature"
+msgstr "อุณหภูมิสี"
+
+#: src/apps/settings/main.cpp:1819
+msgid "SphereOS built-in scene"
+msgstr "ภาพในตัวของ SphereOS"
+
+#: src/apps/settings/main.cpp:1823
+msgid "Fit"
+msgstr "การปรับขนาด"
+
+#: src/apps/settings/main.cpp:1824
+msgid "Fill Screen"
+msgstr "เต็มหน้าจอ"
+
+#: src/apps/settings/main.cpp:1824
+msgid "Fit to Screen"
+msgstr "พอดีกับหน้าจอ"
+
+#: src/apps/settings/main.cpp:1824
+msgid "Stretch to Fill Screen"
+msgstr "ยืดให้เต็มหน้าจอ"
+
+#: src/apps/settings/main.cpp:1825
+msgid "Center"
+msgstr "กึ่งกลาง"
+
+#: src/apps/settings/main.cpp:1825
+msgid "Tile"
+msgstr "เรียงต่อกัน"
+
+#: src/apps/settings/main.cpp:1825
+msgid "Span Displays"
+msgstr "ครอบคลุมทุกจอภาพ"
+
+#: src/apps/settings/main.cpp:1826
+msgid "Use a picture of your own"
+msgstr "ใช้รูปภาพของคุณเอง"
+
+#: src/apps/settings/main.cpp:1826
+msgid "Choose…"
+msgstr "เลือก…"
+
+#: src/apps/settings/main.cpp:1828
+msgid "SphereOS shows its own wallpaper"
+msgstr "SphereOS แสดงภาพพื้นหลังของตัวเองอยู่"
+
+#: src/apps/settings/main.cpp:1828
+msgid "Use Desktop Wallpaper"
+msgstr "ใช้ภาพพื้นหลังของเดสก์ท็อป"
+
+#: src/apps/settings/main.cpp:1887
+msgid "This file isn't a picture"
+msgstr "ไฟล์นี้ไม่ใช่รูปภาพ"
+
+#: src/apps/settings/main.cpp:1887
+msgid "Choose a JPEG, PNG, WebP, HEIC or similar image."
+msgstr "เลือกภาพ JPEG, PNG, WebP, HEIC หรือภาพที่คล้ายกัน"
+
+#: src/apps/settings/main.cpp:1892
+msgid "Choose a Wallpaper"
+msgstr "เลือกภาพพื้นหลัง"
+
+#: src/apps/settings/main.cpp:1908
+msgid "No file chooser"
+msgstr "ไม่มีตัวเลือกไฟล์"
+
+#: src/apps/settings/main.cpp:1908
+msgid "Install xdg-desktop-portal-gtk (or zenity), or put pictures in ~/Pictures/Wallpapers."
+msgstr "ติดตั้ง xdg-desktop-portal-gtk (หรือ zenity) หรือใส่รูปภาพไว้ใน ~/Pictures/Wallpapers"
+
+#: src/apps/settings/main.cpp:1915
+msgid "Show notification banners"
+msgstr "แสดงแบนเนอร์การแจ้งเตือน"
+
+#: src/apps/settings/main.cpp:1916
+msgid "Show previews on the lock screen"
+msgstr "แสดงตัวอย่างบนหน้าจอล็อก"
+
+#: src/apps/settings/main.cpp:1918
+msgid "Application Notifications"
+msgstr "การแจ้งเตือนของแอปพลิเคชัน"
+
+#: src/apps/settings/main.cpp:1923
+msgid "No applications have sent notifications"
+msgstr "ยังไม่มีแอปพลิเคชันใดส่งการแจ้งเตือน"
+
+#: src/apps/settings/main.cpp:1935
+msgid "Audio Output"
+msgstr "เอาต์พุตเสียง"
+
+#: src/apps/settings/main.cpp:1938
+msgid "Output volume"
+msgstr "ระดับเสียงเอาต์พุต"
+
+#: src/apps/settings/main.cpp:1939
+msgid "Mute"
+msgstr "ปิดเสียง"
+
+#: src/apps/settings/main.cpp:1953
+#: src/apps/settings/main.cpp:2000
+msgid "Not connected"
+msgstr "ไม่ได้เชื่อมต่อ"
+
+#: src/apps/settings/main.cpp:1977
+msgid "No sound cards found (ALSA)"
+msgstr "ไม่พบการ์ดเสียง (ALSA)"
+
+#: src/apps/settings/main.cpp:1978
+msgid "Sound server"
+msgstr "เซิร์ฟเวอร์เสียง"
+
+#: src/apps/settings/main.cpp:1978
+msgid "Not running (PipeWire or PulseAudio): outputs can't be switched"
+msgstr "ไม่ได้ทำงาน (PipeWire หรือ PulseAudio): ไม่สามารถสลับเอาต์พุตได้"
+
+#: src/apps/settings/main.cpp:1982
+msgid "Audio Input"
+msgstr "อินพุตเสียง"
+
+#: src/apps/settings/main.cpp:1985
+msgid "Input volume"
+msgstr "ระดับเสียงอินพุต"
+
+#: src/apps/settings/main.cpp:1986
+msgid "Mute input"
+msgstr "ปิดเสียงอินพุต"
+
+#: src/apps/settings/main.cpp:2022
+msgid "No microphones found (ALSA)"
+msgstr "ไม่พบไมโครโฟน (ALSA)"
+
+#: src/apps/settings/main.cpp:2026
+msgid "Sound Effects"
+msgstr "เอฟเฟกต์เสียง"
+
+#: src/apps/settings/main.cpp:2027
+msgid "Play user interface sound effects"
+msgstr "เล่นเอฟเฟกต์เสียงของอินเทอร์เฟซผู้ใช้"
+
+#: src/apps/settings/main.cpp:2028
+msgid "Play feedback when volume is changed"
+msgstr "เล่นเสียงตอบกลับเมื่อเปลี่ยนระดับเสียง"
+
+#: src/apps/settings/main.cpp:2029
+msgid "Allow volume above 100%"
+msgstr "อนุญาตให้ระดับเสียงเกิน 100%"
+
+#: src/apps/settings/main.cpp:2038
+msgid "Focus lets you silence notifications. Turn it on when you need to concentrate or step away."
+msgstr "โฟกัสช่วยให้คุณปิดเสียงการแจ้งเตือนได้ เปิดใช้เมื่อคุณต้องการสมาธิหรือไม่อยู่ที่เครื่อง"
+
+#: src/apps/settings/main.cpp:2047
+msgid "Silences notification banners on this computer"
+msgstr "ปิดแบนเนอร์การแจ้งเตือนบนคอมพิวเตอร์เครื่องนี้"
+
+#: src/apps/settings/main.cpp:2050
+#: src/apps/settings/main.cpp:2071
+msgid "Show notifications on the lock screen"
+msgstr "แสดงการแจ้งเตือนบนหน้าจอล็อก"
+
+#: src/apps/settings/main.cpp:2059
+msgid "Turn display off when inactive"
+msgstr "ปิดจอภาพเมื่อไม่มีการใช้งาน"
+
+#: src/apps/settings/main.cpp:2061
+#: src/apps/settings/main.cpp:2064
+msgid "Never"
+msgstr "ไม่เลย"
+
+#: src/apps/settings/main.cpp:2062
+msgid "Sleep on power adapter when inactive"
+msgstr "พักเครื่องขณะใช้อะแดปเตอร์แปลงไฟเมื่อไม่มีการใช้งาน"
+
+#: src/apps/settings/main.cpp:2067
+msgid "Lock the screen when the display turns off"
+msgstr "ล็อกหน้าจอเมื่อจอภาพปิด"
+
+#: src/apps/settings/main.cpp:2068
+msgid "Require password after the display turns off"
+msgstr "ต้องใช้รหัสผ่านหลังจากจอภาพปิด"
+
+#: src/apps/settings/main.cpp:2069
+msgid "Immediately"
+msgstr "ทันที"
+
+#: src/apps/settings/main.cpp:2073
+msgid "Login Window"
+msgstr "หน้าต่างเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:2074
+msgid "Allow switching users"
+msgstr "อนุญาตให้สลับผู้ใช้"
+
+#: src/apps/settings/main.cpp:2075
+msgid "Allow logging out"
+msgstr "อนุญาตให้ออกจากระบบ"
+
+#: src/apps/settings/main.cpp:2076
+msgid "Allow locking the screen"
+msgstr "อนุญาตให้ล็อกหน้าจอ"
+
+#: src/apps/settings/main.cpp:2084
+msgid "Privacy"
+msgstr "ความเป็นส่วนตัว"
+
+#: src/apps/settings/main.cpp:2086
+msgid "Apps may use your approximate location"
+msgstr "แอปอาจใช้ตำแหน่งที่ตั้งโดยประมาณของคุณ"
+
+#: src/apps/settings/main.cpp:2087
+msgid "Allow apps to use the camera"
+msgstr "อนุญาตให้แอปใช้กล้อง"
+
+#: src/apps/settings/main.cpp:2088
+msgid "Allow apps to use the microphone"
+msgstr "อนุญาตให้แอปใช้ไมโครโฟน"
+
+#: src/apps/settings/main.cpp:2090
+msgid "Recent files"
+msgstr "ไฟล์ล่าสุด"
+
+#: src/apps/settings/main.cpp:2090
+msgid "Remember recently used files"
+msgstr "จดจำไฟล์ที่ใช้ล่าสุด"
+
+#: src/apps/settings/main.cpp:2092
+msgid "Report technical problems"
+msgstr "รายงานปัญหาทางเทคนิค"
+
+#: src/apps/settings/main.cpp:2097
+msgid "Allowed Access"
+msgstr "การเข้าถึงที่อนุญาต"
+
+#: src/apps/settings/main.cpp:2097
+msgid "Apps ask before they use these. Change your answers here."
+msgstr "แอปจะถามก่อนใช้สิ่งเหล่านี้ คุณสามารถเปลี่ยนคำตอบได้ที่นี่"
+
+#: src/apps/settings/main.cpp:2108
+msgid "Always allowed"
+msgstr "อนุญาตเสมอ"
+
+#: src/apps/settings/main.cpp:2108
+msgid "%1 allowed"
+msgstr "อนุญาต %1 รายการ"
+
+#: src/apps/settings/main.cpp:2111
+msgid "Security"
+msgstr "ความปลอดภัย"
+
+#: src/apps/settings/main.cpp:2112
+msgid "Protect against unknown USB devices"
+msgstr "ป้องกันอุปกรณ์ USB ที่ไม่รู้จัก"
+
+#: src/apps/settings/main.cpp:2113
+msgid "Block new USB devices while the screen is locked"
+msgstr "บล็อกอุปกรณ์ USB ใหม่ขณะที่หน้าจอล็อกอยู่"
+
+#: src/apps/settings/main.cpp:2114
+msgid "Hide identity on the lock screen"
+msgstr "ซ่อนข้อมูลระบุตัวตนบนหน้าจอล็อก"
+
+#: src/apps/settings/main.cpp:2116
+msgid "Secure Boot"
+msgstr "Secure Boot"
+
+#: src/apps/settings/main.cpp:2121
+msgid "Trash and Temporary Files"
+msgstr "ถังขยะและไฟล์ชั่วคราว"
+
+#: src/apps/settings/main.cpp:2124
+msgid "Remove files older than"
+msgstr "เอาไฟล์ที่เก่ากว่าออก"
+
+#: src/apps/settings/main.cpp:2156
+msgid "Apps that asked to use this. An app that is switched off is told no without asking again."
+msgstr "แอปที่ขอใช้สิ่งนี้ แอปที่ปิดสวิตช์ไว้จะถูกปฏิเสธโดยไม่ถามอีก"
+
+#: src/apps/settings/main.cpp:2168
+msgid "No apps have asked yet"
+msgstr "ยังไม่มีแอปใดขอใช้"
+
+#: src/apps/settings/main.cpp:2172
+msgid "Ask again"
+msgstr "ถามอีกครั้ง"
+
+#: src/apps/settings/main.cpp:2172
+msgid "Reset"
+msgstr "รีเซ็ต"
+
+#: src/apps/settings/main.cpp:2175
+msgid "Forget every answer: apps ask the next time they need it"
+msgstr "ลืมคำตอบทั้งหมด: แอปจะถามในครั้งถัดไปที่ต้องการใช้"
+
+#: src/apps/settings/main.cpp:2185
+msgid "Ask before opening new disks"
+msgstr "ถามก่อนเปิดดิสก์ใหม่"
+
+#: src/apps/settings/main.cpp:2188
+msgid "A disk you plug in opens only after you allow it"
+msgstr "ดิสก์ที่คุณเสียบจะเปิดหลังจากที่คุณอนุญาตแล้วเท่านั้น"
+
+#: src/apps/settings/main.cpp:2190
+msgid "Allowed Disks"
+msgstr "ดิสก์ที่อนุญาต"
+
+#: src/apps/settings/main.cpp:2194
+msgid "Forget"
+msgstr "ลืม"
+
+#: src/apps/settings/main.cpp:2200
+msgid "No disks yet"
+msgstr "ยังไม่มีดิสก์"
+
+#: src/apps/settings/main.cpp:2210
+msgid "Admin"
+msgstr "ผู้ดูแลระบบ"
+
+#: src/apps/settings/main.cpp:2210
+msgctxt "account"
+msgid "Standard"
+msgstr "มาตรฐาน"
+
+#: src/apps/settings/main.cpp:2211
+msgid "%1 · Current user"
+msgstr "%1 · ผู้ใช้ปัจจุบัน"
+
+#: src/apps/settings/main.cpp:2218
+msgid "Show the user list at login"
+msgstr "แสดงรายชื่อผู้ใช้เมื่อเข้าสู่ระบบ"
+
+#: src/apps/settings/main.cpp:2227
+msgid "Key repeat"
+msgstr "การกดปุ่มซ้ำ"
+
+#: src/apps/settings/main.cpp:2230
+msgid "Key repeat rate"
+msgstr "อัตราการกดปุ่มซ้ำ"
+
+#: src/apps/settings/main.cpp:2234
+msgid "Delay until repeat"
+msgstr "หน่วงเวลาก่อนกดซ้ำ"
+
+#: src/apps/settings/main.cpp:2239
+msgid "Text Input"
+msgstr "การป้อนข้อความ"
+
+#: src/apps/settings/main.cpp:2242
+msgid "Use a different input source for each window"
+msgstr "ใช้แหล่งป้อนข้อมูลที่แตกต่างกันสำหรับแต่ละหน้าต่าง"
+
+#: src/apps/settings/main.cpp:2250
+#: src/apps/settings/main.cpp:2279
+msgid "Tracking speed"
+msgstr "ความเร็วในการติดตาม"
+
+#: src/apps/settings/main.cpp:2254
+#: src/apps/settings/main.cpp:2287
+msgid "Natural scrolling"
+msgstr "การเลื่อนแบบธรรมชาติ"
+
+#: src/apps/settings/main.cpp:2254
+#: src/apps/settings/main.cpp:2287
+msgid "Content tracks finger movement"
+msgstr "เนื้อหาเลื่อนตามการเคลื่อนไหวของนิ้ว"
+
+#: src/apps/settings/main.cpp:2255
+msgid "Primary mouse button"
+msgstr "ปุ่มเมาส์หลัก"
+
+#: src/apps/settings/main.cpp:2255
+msgid "Left"
+msgstr "ซ้าย"
+
+#: src/apps/settings/main.cpp:2255
+msgid "Right"
+msgstr "ขวา"
+
+#: src/apps/settings/main.cpp:2259
+msgid "Pointer acceleration"
+msgstr "การเร่งความเร็วตัวชี้"
+
+#: src/apps/settings/main.cpp:2264
+msgid "Double-click speed"
+msgstr "ความเร็วในการคลิกสองครั้ง"
+
+#: src/apps/settings/main.cpp:2275
+msgid "No trackpad settings on this system"
+msgstr "ไม่มีการตั้งค่าแทร็คแพดในระบบนี้"
+
+#: src/apps/settings/main.cpp:2278
+msgid "Point & Click"
+msgstr "ชี้และคลิก"
+
+#: src/apps/settings/main.cpp:2281
+msgid "Tap to click"
+msgstr "แตะเพื่อคลิก"
+
+#: src/apps/settings/main.cpp:2281
+msgid "Tap with one finger"
+msgstr "แตะด้วยนิ้วเดียว"
+
+#: src/apps/settings/main.cpp:2282
+msgid "Secondary click"
+msgstr "การคลิกรอง"
+
+#: src/apps/settings/main.cpp:2283
+msgid "Click with Two Fingers"
+msgstr "คลิกด้วยสองนิ้ว"
+
+#: src/apps/settings/main.cpp:2283
+msgid "Click in Bottom Right Corner"
+msgstr "คลิกที่มุมขวาล่าง"
+
+#: src/apps/settings/main.cpp:2284
+msgid "Disable while typing"
+msgstr "ปิดใช้งานขณะพิมพ์"
+
+#: src/apps/settings/main.cpp:2286
+msgid "Scroll & Zoom"
+msgstr "เลื่อนและซูม"
+
+#: src/apps/settings/main.cpp:2288
+msgid "Two-finger scrolling"
+msgstr "การเลื่อนด้วยสองนิ้ว"
+
+#: src/apps/settings/main.cpp:2289
+msgid "Edge scrolling"
+msgstr "การเลื่อนที่ขอบ"
+
+#: src/apps/settings/main.cpp:2293
+msgid "Off with an External Mouse"
+msgstr "ปิดเมื่อมีเมาส์ภายนอก"
+
+#: src/apps/settings/main.cpp:2304
+msgid "%1 · Default"
+msgstr "%1 · ค่าเริ่มต้น"
+
+#: src/apps/settings/main.cpp:2309
+msgid "No printers"
+msgstr "ไม่มีเครื่องพิมพ์"
+
+#: src/apps/settings/main.cpp:2309
+msgid "Add one in CUPS: %1"
+msgstr "เพิ่มเครื่องพิมพ์ใน CUPS: %1"
+
+#: src/apps/settings/main.cpp:2683
+msgid "Sphere Account"
+msgstr "บัญชี Sphere"
+
+#: src/apps/settings/mirrors.cpp:436
+msgid "Couldn't test the servers (is curl installed?)."
+msgstr "ไม่สามารถทดสอบเซิร์ฟเวอร์ได้ (ติดตั้ง curl ไว้หรือไม่)"
+
+#: src/apps/settings/mirrors.cpp:437
+msgid "None of the servers answered. Check the network connection."
+msgstr "ไม่มีเซิร์ฟเวอร์ใดตอบสนอง ตรวจสอบการเชื่อมต่อเครือข่าย"
+
+#: src/apps/settings/mirrors.cpp:438
+msgid "%1 of %2 servers answered."
+msgstr "เซิร์ฟเวอร์ตอบสนอง %1 จาก %2 รายการ"
+
+#: src/apps/settings/mirrors.cpp:443
+msgid "Couldn't download the mirror list from archlinux.org."
+msgstr "ไม่สามารถดาวน์โหลดรายชื่อมิเรอร์จาก archlinux.org ได้"
+
+#: src/apps/settings/mirrors.cpp:462
+msgid "%1 new mirrors in %2."
+msgstr "มีมิเรอร์ใหม่ %1 รายการใน %2"
+
+#: src/apps/settings/mirrors.cpp:463
+msgid "The list for %1 is up to date."
+msgstr "รายชื่อของ %1 เป็นปัจจุบันแล้ว"
+
+#: src/apps/settings/mirrors.cpp:468
+#: src/apps/settings/updates.cpp:269
+msgid "Authentication was cancelled."
+msgstr "การตรวจสอบสิทธิ์ถูกยกเลิก"
+
+#: src/apps/settings/mirrors.cpp:468
+msgid "You aren't allowed to change the system's software sources."
+msgstr "คุณไม่ได้รับอนุญาตให้เปลี่ยนแหล่งซอฟต์แวร์ของระบบ"
+
+#: src/apps/settings/mirrors.cpp:476
+msgid "Couldn't save the changes (exit status %1)."
+msgstr "ไม่สามารถบันทึกการเปลี่ยนแปลงได้ (สถานะการออก %1)"
+
+#: src/apps/settings/mirrors.cpp:495
+msgid "Saved, but the package lists couldn't be reloaded from the new server."
+msgstr "บันทึกแล้ว แต่ไม่สามารถโหลดรายการแพ็กเกจซ้ำจากเซิร์ฟเวอร์ใหม่ได้"
+
+#: src/apps/settings/mirrors.cpp:496
+msgid "Saved. The package lists come from the new servers now."
+msgstr "บันทึกแล้ว ตอนนี้รายการแพ็กเกจมาจากเซิร์ฟเวอร์ใหม่"
+
+#: src/apps/settings/mirrors.cpp:577
+msgid "Main server"
+msgstr "เซิร์ฟเวอร์หลัก"
+
+#: src/apps/settings/mirrors.cpp:577
+msgid "Main server (worldwide)"
+msgstr "เซิร์ฟเวอร์หลัก (ทั่วโลก)"
+
+#: src/apps/settings/mirrors.cpp:580
+msgid "Server for %1"
+msgstr "เซิร์ฟเวอร์สำหรับ %1"
+
+#: src/apps/settings/mirrors.cpp:698
+msgid "archlinux.org has no list for %1."
+msgstr "archlinux.org ไม่มีรายชื่อสำหรับ %1"
+
+#: src/apps/settings/mirrors.cpp:704
+msgid "Couldn't start curl."
+msgstr "ไม่สามารถเริ่ม curl ได้"
+
+#: src/apps/settings/mirrors.cpp:738
+msgid "Couldn't start the speed test."
+msgstr "ไม่สามารถเริ่มการทดสอบความเร็วได้"
+
+#: src/apps/settings/mirrors.cpp:804
+msgid "Couldn't start pkexec."
+msgstr "ไม่สามารถเริ่ม pkexec ได้"
+
+#: src/apps/settings/updates.cpp:225
+#: src/apps/settings/updates.cpp:262
+msgid "Downloading updates…"
+msgstr "กำลังดาวน์โหลดรายการอัปเดต…"
+
+#: src/apps/settings/updates.cpp:230
+msgid "Preparing to configure %1"
+msgstr "กำลังเตรียมกำหนดค่า %1"
+
+#: src/apps/settings/updates.cpp:230
+msgid "Preparing to remove %1"
+msgstr "กำลังเตรียมเอา %1 ออก"
+
+#: src/apps/settings/updates.cpp:231
+msgid "Preparing %1"
+msgstr "กำลังเตรียม %1"
+
+#: src/apps/settings/updates.cpp:231
+msgid "Unpacking %1"
+msgstr "กำลังแตกไฟล์ %1"
+
+#: src/apps/settings/updates.cpp:231
+msgid "Configuring %1"
+msgstr "กำลังกำหนดค่า %1"
+
+#: src/apps/settings/updates.cpp:232
+msgid "Installing %1"
+msgstr "กำลังติดตั้ง %1"
+
+#: src/apps/settings/updates.cpp:232
+msgid "Installed %1"
+msgstr "ติดตั้ง %1 แล้ว"
+
+#: src/apps/settings/updates.cpp:232
+msgid "Removing %1"
+msgstr "กำลังเอา %1 ออก"
+
+#: src/apps/settings/updates.cpp:233
+msgid "Removed %1"
+msgstr "เอา %1 ออกแล้ว"
+
+#: src/apps/settings/updates.cpp:233
+msgid "Running %1"
+msgstr "กำลังเรียกใช้ %1"
+
+#: src/apps/settings/updates.cpp:249
+msgid "Upgrading %1 (%2 of %3)"
+msgstr "กำลังอัปเกรด %1 (%2 จาก %3)"
+
+#: src/apps/settings/updates.cpp:250
+msgid "Installing %1 (%2 of %3)"
+msgstr "กำลังติดตั้ง %1 (%2 จาก %3)"
+
+#: src/apps/settings/updates.cpp:251
+msgid "Reinstalling %1 (%2 of %3)"
+msgstr "กำลังติดตั้ง %1 ใหม่ (%2 จาก %3)"
+
+#: src/apps/settings/updates.cpp:252
+msgid "Removing %1 (%2 of %3)"
+msgstr "กำลังเอา %1 ออก (%2 จาก %3)"
+
+#: src/apps/settings/updates.cpp:270
+msgid "You aren't allowed to install software, or pkexec isn't available."
+msgstr "คุณไม่ได้รับอนุญาตให้ติดตั้งซอฟต์แวร์ หรือไม่มี pkexec"
+
+#: src/apps/settings/updates.cpp:273
+msgid "The package manager stopped with an error (exit status %1)."
+msgstr "ตัวจัดการแพ็กเกจหยุดทำงานเนื่องจากข้อผิดพลาด (สถานะการออก %1)"
+
+#: src/apps/settings/updates.cpp:303
+msgid "Couldn't reach the package servers to check for updates."
+msgstr "ไม่สามารถติดต่อเซิร์ฟเวอร์แพ็กเกจเพื่อตรวจหารายการอัปเดตได้"
+
+#: src/apps/settings/updates.cpp:356
+#: src/apps/settings/updates.cpp:369
+msgid "Couldn't start the package manager."
+msgstr "ไม่สามารถเริ่มตัวจัดการแพ็กเกจได้"
+
+#: src/apps/settings/updates.cpp:366
+msgid "Waiting for authentication…"
+msgstr "กำลังรอการตรวจสอบสิทธิ์…"
+

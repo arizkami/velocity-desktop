@@ -183,6 +183,15 @@ const Agent kAgents[] = {
     {"Augment CLI", "auggie"}, {"Crush", "crush"}, {"Pi Coding Agent", "pi"}, {"Mistral Vibe", "vibe"},
 };
 
+// Pty::spawn's reasons (pty.cpp has no catalogue: sphere-vt-test builds it without libsphere), in the user's language
+std::string spawnError(const std::string& e) {
+    static const std::string notFound = ": command not found";
+    if (e == "nothing to run") return tr("There is nothing to run.");
+    if (e.size() > notFound.size() && e.compare(e.size() - notFound.size(), notFound.size(), notFound) == 0)
+        return trf("%1: command not found", e.substr(0, e.size() - notFound.size()));
+    return e;
+}
+
 enum Act {
     ActNewTab = 1, ActNewWindow, ActCloseTab, ActCopy, ActPaste, ActSelectAll, ActClearScroll, ActNextTab,
     ActPrevTab, ActReset, ActShell = 100, ActAgent = 200,
@@ -231,6 +240,10 @@ protected:
     void click(const std::string& hit, bool dbl) override;
     std::vector<Menu> menus() override;
     void action(int id) override;
+    void languageChanged() override {
+        pop_.open = false;   // its items were made in the other language
+        updateTitle();
+    }
 
 private:
     // tabs
@@ -322,7 +335,7 @@ bool TerminalApp::newTab(const std::vector<std::string>& argv, const std::string
     t->label = label;
     std::string err;
     if (!t->pty.spawn(argv, argv0, cwd, cols_, rows_, &err)) {
-        notify("Terminal", err);
+        notify(tr("Terminal"), spawnError(err));
         return false;
     }
     Tab* tp = t.get();
@@ -414,7 +427,7 @@ std::string TerminalApp::currentCwd() {
 }
 
 void TerminalApp::updateTitle() {
-    if (Tab* t = active()) setTitle(tabTitle(*t) + " — Terminal");
+    if (Tab* t = active()) setTitle(trf("%1 — Terminal", tabTitle(*t)));
 }
 
 void TerminalApp::tick() {
@@ -640,12 +653,12 @@ bool TerminalApp::pointer(const platform::InputEvent& e) {
     }
     if (button == 2) {
         bool has = t->sel.on;
-        openPopup({{"Copy", "Ctrl+Shift+C", ActCopy, false, false, !has},
-                   {"Paste", "Ctrl+Shift+V", ActPaste},
+        openPopup({{tr("Copy"), "Ctrl+Shift+C", ActCopy, false, false, !has},
+                   {tr("Paste"), "Ctrl+Shift+V", ActPaste},
                    {"", "", 0, false, true},
-                   {"Select All", "", ActSelectAll},
+                   {tr("Select All"), "", ActSelectAll},
                    {"", "", 0, false, true},
-                   {"Clear Scrollback", "Ctrl+Shift+K", ActClearScroll}},
+                   {tr("Clear Scrollback"), "Ctrl+Shift+K", ActClearScroll}},
                   e.x - window().x, e.y - window().y, 236);
         return true;
     }
@@ -764,18 +777,18 @@ void TerminalApp::paste() {
 std::vector<Menu> TerminalApp::menus() {
     Tab* t = active();
     bool has = t && t->sel.on;
-    std::vector<MenuEntry> shell = {{"New Tab", "⌘T", ActNewTab}, {"New Window", "⌘N", ActNewWindow}};
+    std::vector<MenuEntry> shell = {{tr("New Tab"), "⌘T", ActNewTab}, {tr("New Window"), "⌘N", ActNewWindow}};
     for (size_t i = 0; i < shells_.size() && i < 9; i++)
-        shell.push_back({"New " + baseName(shells_[i]) + " Tab", "", ActShell + (int)i});
+        shell.push_back({trf("New %1 Tab", baseName(shells_[i])), "", ActShell + (int)i});
     shell.push_back(separator());
-    shell.push_back({"Close Tab", "⌘W", ActCloseTab});
-    MenuEntry copy{"Copy", "⌘C", ActCopy};
+    shell.push_back({tr("Close Tab"), "⌘W", ActCloseTab});
+    MenuEntry copy{tr("Copy"), "⌘C", ActCopy};
     copy.disabled = !has;
-    return {{"Shell", shell},
-            {"Edit", {copy, {"Paste", "⌘V", ActPaste}, {"Select All", "⌘A", ActSelectAll}, separator(),
-                      {"Clear Scrollback", "⌘K", ActClearScroll}}},
-            {"View", {{"Show Next Tab", "⌘]", ActNextTab}, {"Show Previous Tab", "⌘[", ActPrevTab}, separator(),
-                      {"Reset Terminal", "", ActReset}}}};
+    return {{tr("Shell"), shell},
+            {tr("Edit"), {copy, {tr("Paste"), "⌘V", ActPaste}, {tr("Select All"), "⌘A", ActSelectAll}, separator(),
+                          {tr("Clear Scrollback"), "⌘K", ActClearScroll}}},
+            {trc("menu", "View"), {{tr("Show Next Tab"), "⌘]", ActNextTab}, {tr("Show Previous Tab"), "⌘[", ActPrevTab}, separator(),
+                                   {tr("Reset Terminal"), "", ActReset}}}};
 }
 
 void TerminalApp::action(int id) {
@@ -845,13 +858,13 @@ void TerminalApp::click(const std::string& hit, bool dbl) {
         if (Tab* t = active()) toBottom(t);
     } else if (hit == "chev") {
         std::vector<PopItem> items;
-        items.push_back({"Shells", "", 0, true});
+        items.push_back({tr("Shells"), "", 0, true});
         std::string def = term::userShell();
         for (size_t i = 0; i < shells_.size(); i++)
-            items.push_back({baseName(shells_[i]), shells_[i] == def ? "Default" : "", ActShell + (int)i});
+            items.push_back({baseName(shells_[i]), shells_[i] == def ? tr("Default") : "", ActShell + (int)i});
         if (!agents_.empty()) {
             items.push_back({"", "", 0, false, true});
-            items.push_back({"Agents", "", 0, true});
+            items.push_back({tr("Agents"), "", 0, true});
             for (size_t i = 0; i < agents_.size(); i++) items.push_back({agents_[i].first->name, "", ActAgent + (int)i});
         }
         // under the button, inside the window
@@ -926,7 +939,7 @@ void TerminalApp::build(ui::Node& root, bool focused) {
     term.onPaint([this, focused](const Rect&) { drawGrid(grid_, focused); });
     root.add(term);
     if (Tab* t = active(); t && t->scroll > 0) {
-        std::string s = "Scrolled back " + std::to_string(t->scroll) + (t->scroll == 1 ? " line" : " lines");
+        std::string s = trn("Scrolled back %1 line", "Scrolled back %1 lines", t->scroll);
         float bw = ts().measure(Medium, 11, s) + 20;
         ui::Node& badge = L.box().absolute(card_.right() - W.x - 12 - bw, card_.y - W.y + 8).size(bw, 22).hit("badge");
         bool hot = hover() == "badge";

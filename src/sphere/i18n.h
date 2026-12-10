@@ -37,7 +37,9 @@ bool reload();
 // the setting's value: "" (follow the system), "en" or "th"
 std::string setting();
 
-// the translation of `en` (in `context`), or `en` itself; the reference stays valid
+// the translation of `en` (in `context`), or `en` itself; the reference stays valid. Text without a
+// translation is kept for the life of the process, so pass only the program's own text, never
+// changing data (file names, network names, progress lines)
 const std::string& tr(std::string_view en);
 const std::string& trc(std::string_view context, std::string_view en);
 

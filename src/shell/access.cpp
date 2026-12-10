@@ -76,7 +76,7 @@ std::string volumeId(GVolume* v) {
 
 std::string volumeName(GVolume* v) {
     gchar* n = g_volume_get_name(v);
-    std::string s = n ? n : "Untitled";
+    std::string s = n ? std::string(n) : tr("Untitled");
     g_free(n);
     return s;
 }
@@ -97,10 +97,12 @@ AccessAsk Shell::diskAsk(const std::string& name, const std::string& drive) {
     AccessAsk a;
     a.kind = "disk";
     a.app = name;
-    a.title = "Allow “" + name + "” to connect?";
-    a.message = (drive.empty() || drive == name ? std::string("A disk was connected.") : "“" + drive + "” was connected.") +
-                " Allow it to open its files in Finder and in your apps.";
-    a.fine = "Only allow disks you know. It will open by itself next time.";
+    // (a dialog's text is taken in the language of the moment it comes up)
+    a.title = trf("Allow “%1” to connect?", name);
+    a.message = drive.empty() || drive == name
+                    ? tr("A disk was connected. Allow it to open its files in Finder and in your apps.")
+                    : trf("“%1” was connected. Allow it to open its files in Finder and in your apps.", drive);
+    a.fine = tr("Only allow disks you know. It will open by itself next time.");
     return a;
 }
 
@@ -166,8 +168,8 @@ void Shell::askAccess(Client& c, const Msg& m) {
         a.app = inf.name.empty() ? t->appId : inf.name;
         a.icon = inf.icon;
     }
-    if (a.app.empty()) a.app = "An app";
-    if (a.title.empty()) a.title = "Allow " + a.app + " access?";
+    if (a.app.empty()) a.app = tr("An app");
+    if (a.title.empty()) a.title = trf("Allow “%1” access?", a.app);
     pushAsk(std::move(a));
 }
 
@@ -268,17 +270,20 @@ void Shell::drawAccess() {
     float bw = (AW - 2 * pad - 10) / 2;
     Rect deny{P.x + pad, y, bw, 30}, allow{P.x + pad + bw + 10, y, bw, 30};
     r.rect(deny, 15, fg(hover_ == "access:deny" ? 0.22f : 0.14f));
-    ts_.drawIn(r, Medium, 13, deny, ts_.ellipsize(Medium, 13, a.deny, bw - 12), panelInk(), 1);
+    // the default labels are kept in English (shell.h) and shown translated; a portal's own are shown as given
+    const std::string& denyL = a.deny == "Don't Allow" ? tr("Don't Allow") : a.deny;
+    const std::string& allowL = a.allow == "Allow" ? tr("Allow") : a.allow;
+    ts_.drawIn(r, Medium, 13, deny, ts_.ellipsize(Medium, 13, denyL, bw - 12), panelInk(), 1);
     // Allow waits a moment before it takes clicks; it shows that by coming up to full strength
     bool armed = asks_.empty() || now() - asks_.front().shownAt >= kArmDelay;
     if (!armed) animating_ = true;
     r.rect(allow, 15, kMenuAccent.alpha(armed ? 1.f : 0.45f));
     if (armed && hover_ == "access:allow") r.rect(allow, 15, Color::white(0.10f));
-    ts_.drawIn(r, Semibold, 13, allow, ts_.ellipsize(Semibold, 13, a.allow, bw - 12), Color::white(armed ? 1.f : 0.6f), 1);
+    ts_.drawIn(r, Semibold, 13, allow, ts_.ellipsize(Semibold, 13, allowL, bw - 12), Color::white(armed ? 1.f : 0.6f), 1);
     hits.push_back({"access:deny", deny});
     hits.push_back({"access:allow", allow});
     if (asks_.size() > 1) {   // more waiting
-        std::string more = "+" + std::to_string(asks_.size() - 1) + " more";
+        std::string more = trf("+%1 more", asks_.size() - 1);
         ts_.drawIn(r, Regular, 10.5f, {P.x, P.bottom() - pad + 2, AW, 14}, more, fg(0.45f), 1);
     }
     r.setOpacity(1);
@@ -340,10 +345,10 @@ void Shell::mountDisk(void* p) {
         auto* c = static_cast<Ctx*>(d);
         GError* e = nullptr;
         if (g_volume_mount_finish(G_VOLUME(src), res, &e)) {
-            c->s->notify(c->name, "Connected. Its files are in Finder.", 108, "");
+            c->s->notify(c->name, tr("Connected. Its files are in Finder."), 108, "");
         } else {
             fprintf(stderr, "[shell] can't mount %s: %s\n", c->name.c_str(), e ? e->message : "?");
-            c->s->notify(c->name, std::string("Couldn't open the disk: ") + (e ? e->message : "unknown error"), 108, "");
+            c->s->notify(c->name, e ? trf("Couldn't open the disk: %1", e->message) : tr("Couldn't open the disk."), 108, "");
         }
         if (e) g_error_free(e);
         c->s->redrawAll();

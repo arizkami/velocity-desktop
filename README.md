@@ -308,6 +308,21 @@ follows the GNOME clock options. `sphere-settings <pane>` opens a pane directly 
 
 Careful with headless test scripts here: a scripted click on a switch really changes the machine.
 
+### Languages: English and ไทย
+
+Everything SphereOS draws (the shell, menu bar, Dock, Launchpad, Spotlight, Control Center, the apps,
+dialogs, the compositor's screenshot toolbar) is in English or Thai. Choose in **System Settings >
+General > Language & Region**: Automatic follows the session's locale (`LANG=th_TH.UTF-8` gives Thai),
+or pick English or ไทย. The change applies at once in every SphereOS window, without logging out.
+In Thai, dates use Thai month and day names and the Buddhist-era year (10 ธ.ค. 2569), as macOS does.
+Other apps' names come from their `.desktop` files (`Name[th]`) when they have one.
+
+- The translations are in `po/th/*.po` (gettext's PO format), built into the programs, so no locale has
+  to be generated on the machine. The API is `src/sphere/i18n.h` (`tr`, `trf`, `trn`, dates); the rules
+  and the Thai glossary are in `docs/i18n.md`.
+- `tools/i18n/extract.py` lists what is untranslated; `--add th FILE` appends it to `po/th/FILE.po`.
+- `SPHERE_LANG=th` (or `en`) overrides the setting, for tests and screenshots.
+
 ## Icon themes and photo wallpapers (optional, local testing only)
 
 If an `icons/` folder exists next to the build (or is passed with `--icons DIR`), dock, file-list,
@@ -605,7 +620,9 @@ themes/SphereOS/    window style for other apps: labwc theme (traffic-light SVGs
 src/apps/           sphere-files, sphere-terminal, sphere-settings, sphere-activity (Activity Monitor)
 scripts/            headless / nested / fullscreen runners, install.sh / uninstall.sh
 session/            login-session launcher (sphereos-session), Weston shell wrapper, session entry
-docs/               design notes (compositor plan)
+po/                 translations: po/th/*.po (Thai), built in (cmake/EmbedCatalogs.cmake)
+tools/i18n/         extract.py: finds untranslated text
+docs/               design notes (compositor plan, i18n.md: translation rules and Thai glossary)
 ```
 
 ## License

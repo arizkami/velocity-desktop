@@ -1,6 +1,7 @@
 [Desktop Entry]
 Name=SphereOS
 Comment=SphereOS desktop (Golden Gate)
+Comment[th]=เดสก์ท็อป SphereOS (Golden Gate)
 Exec=@PREFIX@/bin/sphereos-session
 TryExec=@PREFIX@/bin/sphereos-session
 Type=Application

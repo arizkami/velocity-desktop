@@ -1,0 +1,578 @@
+# SphereOS: th (files). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/apps/files/common.cpp:52
+msgid "Zero bytes"
+msgstr "0 ไบต์"
+
+#: src/apps/files/info.cpp:40
+msgid "General:"
+msgstr "ทั่วไป:"
+
+#: src/apps/files/info.cpp:40
+msgid "More Info:"
+msgstr "ข้อมูลเพิ่มเติม:"
+
+#: src/apps/files/info.cpp:40
+msgid "Name & Extension:"
+msgstr "ชื่อและนามสกุล:"
+
+#: src/apps/files/info.cpp:40
+msgid "Comments:"
+msgstr "หมายเหตุ:"
+
+#: src/apps/files/info.cpp:41
+msgid "Open with:"
+msgstr "เปิดด้วย:"
+
+#: src/apps/files/info.cpp:41
+msgid "Preview:"
+msgstr "แสดงตัวอย่าง:"
+
+#: src/apps/files/info.cpp:41
+msgid "Sharing & Permissions:"
+msgstr "การแชร์และสิทธิ์:"
+
+#: src/apps/files/info.cpp:50
+msgid "Read & Write"
+msgstr "อ่านและเขียน"
+
+#: src/apps/files/info.cpp:50
+msgid "Read only"
+msgstr "อ่านอย่างเดียว"
+
+#: src/apps/files/info.cpp:50
+msgid "Write only (Drop Box)"
+msgstr "เขียนอย่างเดียว (Drop Box)"
+
+#: src/apps/files/info.cpp:50
+msgid "No Access"
+msgstr "ไม่มีสิทธิ์เข้าถึง"
+
+#: src/apps/files/info.cpp:99
+msgid "%1 Info"
+msgstr "ข้อมูล %1"
+
+#: src/apps/files/info.cpp:172
+msgid "Comments can't be saved here (%1)."
+msgstr "ไม่สามารถบันทึกหมายเหตุที่นี่ได้ (%1)"
+
+#: src/apps/files/info.cpp:238
+msgid "The item couldn't be changed: %1"
+msgstr "ไม่สามารถเปลี่ยนรายการได้: %1"
+
+#: src/apps/files/info.cpp:246
+msgid "All documents of the kind “%1” now open with %2."
+msgstr "เอกสารประเภท “%1” ทั้งหมดจะเปิดด้วย %2"
+
+#: src/apps/files/info.cpp:249
+msgid "The default couldn't be changed."
+msgstr "ไม่สามารถเปลี่ยนค่าเริ่มต้นได้"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:350
+msgid "Kind:"
+msgstr "ประเภท:"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:355
+#: src/apps/files/info.cpp:360
+msgid "Size:"
+msgstr "ขนาด:"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:362
+msgid "Where:"
+msgstr "ตำแหน่ง:"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:363
+msgid "Created:"
+msgstr "สร้างเมื่อ:"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:364
+msgid "Modified:"
+msgstr "แก้ไขเมื่อ:"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:372
+msgid "Dimensions:"
+msgstr "ขนาดภาพ:"
+
+#: src/apps/files/info.cpp:306
+#: src/apps/files/info.cpp:373
+msgid "Last opened:"
+msgstr "เปิดล่าสุด:"
+
+#: src/apps/files/info.cpp:317
+#: src/apps/files/main.cpp:905
+msgid "Modified: %1"
+msgstr "แก้ไขเมื่อ: %1"
+
+#: src/apps/files/info.cpp:323
+msgid "Add Tags…"
+msgstr "เพิ่มแท็ก…"
+
+#: src/apps/files/info.cpp:349
+msgid "Volume"
+msgstr "ไดรฟ์ข้อมูล"
+
+#: src/apps/files/info.cpp:353
+msgid "%2 on disk for %1 item"
+msgstr "%2 บนดิสก์ สำหรับ %1 รายการ"
+
+#: src/apps/files/info.cpp:353
+msgid "%2 on disk for %1 items"
+msgstr "%2 บนดิสก์ สำหรับ %1 รายการ"
+
+#: src/apps/files/info.cpp:360
+msgid "%1 byte (%2 on disk)"
+msgstr "%1 ไบต์ (%2 บนดิสก์)"
+
+#: src/apps/files/info.cpp:360
+msgid "%1 bytes (%2 on disk)"
+msgstr "%1 ไบต์ (%2 บนดิสก์)"
+
+#: src/apps/files/info.cpp:366
+msgid "Stationery pad"
+msgstr "แม่แบบ"
+
+#: src/apps/files/info.cpp:368
+msgid "Locked"
+msgstr "ล็อก"
+
+#: src/apps/files/info.cpp:380
+msgid "Hide extension"
+msgstr "ซ่อนนามสกุล"
+
+#: src/apps/files/info.cpp:393
+#: src/apps/files/info.cpp:484
+#: src/apps/files/main.cpp:952
+msgid "%1 (default)"
+msgstr "%1 (ค่าเริ่มต้น)"
+
+#: src/apps/files/info.cpp:401
+msgid "Use this application to open all documents like this one."
+msgstr "ใช้แอปพลิเคชันนี้เพื่อเปิดเอกสารทั้งหมดที่เป็นแบบเดียวกับเอกสารนี้"
+
+#: src/apps/files/info.cpp:408
+msgid "Change All…"
+msgstr "เปลี่ยนทั้งหมด…"
+
+#: src/apps/files/info.cpp:420
+msgid "You can read and write"
+msgstr "คุณสามารถอ่านและเขียนได้"
+
+#: src/apps/files/info.cpp:420
+msgid "You can only read"
+msgstr "คุณสามารถอ่านได้อย่างเดียว"
+
+#: src/apps/files/info.cpp:420
+msgid "You have no access"
+msgstr "คุณไม่มีสิทธิ์เข้าถึง"
+
+#: src/apps/files/info.cpp:428
+msgid "Privilege"
+msgstr "สิทธิ์"
+
+#: src/apps/files/info.cpp:433
+msgid "%1 (Me)"
+msgstr "%1 (ฉัน)"
+
+#: src/apps/files/info.cpp:437
+msgid "everyone"
+msgstr "ทุกคน"
+
+#: src/apps/files/main.cpp:49
+msgid "Favorites"
+msgstr "รายการโปรด"
+
+#: src/apps/files/main.cpp:58
+msgid "Locations"
+msgstr "ตำแหน่งที่ตั้ง"
+
+#: src/apps/files/main.cpp:292
+msgid "Choose a Folder"
+msgstr "เลือกโฟลเดอร์"
+
+#: src/apps/files/main.cpp:444
+msgid "The name “%1” can't be used."
+msgstr "ไม่สามารถใช้ชื่อ “%1” ได้"
+
+#: src/apps/files/main.cpp:454
+msgid "“%1” already exists. Do you want to replace it?"
+msgstr "มี “%1” อยู่แล้ว คุณต้องการแทนที่หรือไม่"
+
+#: src/apps/files/main.cpp:455
+msgid "A file with the same name already exists in “%1”. Replacing it will overwrite its current contents."
+msgstr "มีไฟล์ชื่อเดียวกันอยู่แล้วใน “%1” การแทนที่จะเขียนทับเนื้อหาปัจจุบันของไฟล์นั้น"
+
+#: src/apps/files/main.cpp:492
+msgid "Save As:"
+msgstr "บันทึกเป็น:"
+
+#: src/apps/files/main.cpp:539
+msgid "Choose"
+msgstr "เลือก"
+
+#: src/apps/files/main.cpp:658
+msgid "The items couldn't be moved."
+msgstr "ไม่สามารถย้ายรายการได้"
+
+#: src/apps/files/main.cpp:658
+msgid "The items couldn't be copied."
+msgstr "ไม่สามารถคัดลอกรายการได้"
+
+#: src/apps/files/main.cpp:745
+msgid "“%1” can't be opened."
+msgstr "ไม่สามารถเปิด “%1” ได้"
+
+#: src/apps/files/main.cpp:752
+msgid "“%1” is in the Trash."
+msgstr "“%1” อยู่ในถังขยะ"
+
+#: src/apps/files/main.cpp:752
+msgid "To use this item, first drag it out of the Trash (or use Put Back)."
+msgstr "หากต้องการใช้รายการนี้ ให้ลากออกจากถังขยะก่อน (หรือใช้ นำกลับคืน)"
+
+#: src/apps/files/main.cpp:758
+msgid "The document “%1” couldn't be opened."
+msgstr "ไม่สามารถเปิดเอกสาร “%1” ได้"
+
+#: src/apps/files/main.cpp:796
+msgid "“%1” can't be renamed."
+msgstr "ไม่สามารถเปลี่ยนชื่อ “%1” ได้"
+
+#: src/apps/files/main.cpp:808
+#: src/apps/files/ops.cpp:87
+msgid "The folder couldn't be created."
+msgstr "ไม่สามารถสร้างโฟลเดอร์ได้"
+
+#: src/apps/files/main.cpp:821
+#: src/apps/files/main.cpp:1571
+msgid "The items couldn't be moved to the Trash."
+msgstr "ไม่สามารถย้ายรายการไปที่ถังขยะได้"
+
+#: src/apps/files/main.cpp:830
+msgid "The item couldn't be put back."
+msgstr "ไม่สามารถนำรายการกลับคืนได้"
+
+#: src/apps/files/main.cpp:879
+#: src/apps/files/main.cpp:886
+#: src/apps/files/main.cpp:891
+msgid "Kind: %1"
+msgstr "ประเภท: %1"
+
+#: src/apps/files/main.cpp:879
+#: src/apps/files/ops.cpp:189
+msgid "Folder"
+msgstr "โฟลเดอร์"
+
+#: src/apps/files/main.cpp:880
+#: src/apps/files/main.cpp:896
+msgid "Contains: %1"
+msgstr "มี: %1"
+
+#: src/apps/files/main.cpp:881
+#: src/apps/files/main.cpp:900
+msgid "Where: %1"
+msgstr "ตำแหน่ง: %1"
+
+#: src/apps/files/main.cpp:882
+msgid "Available: %1"
+msgstr "ใช้ได้: %1"
+
+#: src/apps/files/main.cpp:887
+msgid "ID: %1"
+msgstr "ID: %1"
+
+#: src/apps/files/main.cpp:898
+msgid "Size: %1"
+msgstr "ขนาด: %1"
+
+#: src/apps/files/main.cpp:903
+msgid "Originally in: %1"
+msgstr "ตำแหน่งเดิม: %1"
+
+#: src/apps/files/main.cpp:906
+msgid "(and %1 more selected)"
+msgstr "(และอีก %1 รายการที่เลือก)"
+
+#: src/apps/files/main.cpp:939
+#: src/apps/files/main.cpp:1018
+msgid "Paste Item"
+msgstr "วางรายการ"
+
+#: src/apps/files/main.cpp:939
+#: src/apps/files/main.cpp:1018
+msgid "Paste %1 Items"
+msgstr "วาง %1 รายการ"
+
+#: src/apps/files/main.cpp:950
+msgid "Open With"
+msgstr "เปิดด้วย"
+
+#: src/apps/files/main.cpp:957
+#: src/apps/files/main.cpp:1025
+msgid "Put Back"
+msgstr "นำกลับคืน"
+
+#: src/apps/files/main.cpp:958
+#: src/apps/files/main.cpp:1025
+msgid "Move to Trash"
+msgstr "ย้ายไปที่ถังขยะ"
+
+#: src/apps/files/main.cpp:960
+#: src/apps/files/main.cpp:978
+#: src/apps/files/main.cpp:1022
+msgid "Get Info"
+msgstr "ดูข้อมูล"
+
+#: src/apps/files/main.cpp:961
+msgid "Quick Look “%1”"
+msgstr "Quick Look “%1”"
+
+#: src/apps/files/main.cpp:961
+msgid "Quick Look %1 Items"
+msgstr "Quick Look %1 รายการ"
+
+#: src/apps/files/main.cpp:964
+#: src/apps/files/main.cpp:1024
+msgid "Duplicate"
+msgstr "ทำสำเนา"
+
+#: src/apps/files/main.cpp:966
+msgid "Copy “%1”"
+msgstr "คัดลอก “%1”"
+
+#: src/apps/files/main.cpp:966
+msgid "Copy %1 Items"
+msgstr "คัดลอก %1 รายการ"
+
+#: src/apps/files/main.cpp:967
+msgid "Cut “%1”"
+msgstr "ตัด “%1”"
+
+#: src/apps/files/main.cpp:967
+msgid "Cut %1 Items"
+msgstr "ตัด %1 รายการ"
+
+#: src/apps/files/main.cpp:971
+#: src/apps/files/main.cpp:991
+#: src/apps/files/main.cpp:1021
+msgid "New Terminal at Folder"
+msgstr "เทอร์มินัลใหม่ที่โฟลเดอร์"
+
+#: src/apps/files/main.cpp:975
+#: src/apps/files/main.cpp:1020
+msgid "New Folder"
+msgstr "โฟลเดอร์ใหม่"
+
+#: src/apps/files/main.cpp:984
+msgid "Sort By"
+msgstr "เรียงตาม"
+
+#: src/apps/files/main.cpp:990
+#: src/apps/files/main.cpp:1037
+msgid "Show Hidden Files"
+msgstr "แสดงไฟล์ที่ซ่อนอยู่"
+
+#: src/apps/files/main.cpp:1022
+msgid "Quick Look"
+msgstr "Quick Look"
+
+#: src/apps/files/main.cpp:1033
+msgid "Sort by Name"
+msgstr "เรียงตามชื่อ"
+
+#: src/apps/files/main.cpp:1034
+msgid "Sort by Date Modified"
+msgstr "เรียงตามวันที่แก้ไข"
+
+#: src/apps/files/main.cpp:1035
+msgid "Sort by Size"
+msgstr "เรียงตามขนาด"
+
+#: src/apps/files/main.cpp:1036
+msgid "Sort by Kind"
+msgstr "เรียงตามประเภท"
+
+#: src/apps/files/main.cpp:1038
+msgid "Back"
+msgstr "ย้อนกลับ"
+
+#: src/apps/files/main.cpp:1038
+msgid "Forward"
+msgstr "ไปข้างหน้า"
+
+#: src/apps/files/main.cpp:1039
+msgid "Enclosing Folder"
+msgstr "โฟลเดอร์ที่บรรจุ"
+
+#: src/apps/files/main.cpp:1064
+msgid "The document couldn't be opened."
+msgstr "ไม่สามารถเปิดเอกสารได้"
+
+#: src/apps/files/main.cpp:1106
+msgid "Are you sure you want to permanently erase the item in the Trash?"
+msgstr "คุณแน่ใจหรือไม่ว่าต้องการลบรายการในถังขยะอย่างถาวร"
+
+#: src/apps/files/main.cpp:1108
+msgid "You can't undo this action."
+msgstr "คุณไม่สามารถเลิกทำการกระทำนี้ได้"
+
+#: src/apps/files/main.cpp:1111
+msgid "Some items couldn't be erased."
+msgstr "ไม่สามารถลบบางรายการได้"
+
+#: src/apps/files/main.cpp:1581
+#: src/apps/files/ops.cpp:298
+msgid "“%1” can't be moved into itself."
+msgstr "ไม่สามารถย้าย “%1” เข้าไปในตัวเองได้"
+
+#: src/apps/files/main.cpp:1582
+#: src/apps/files/ops.cpp:298
+msgid "“%1” can't be copied into itself."
+msgstr "ไม่สามารถคัดลอก “%1” เข้าไปในตัวเองได้"
+
+#: src/apps/files/main.cpp:1731
+msgid "Empty"
+msgstr "ล้าง"
+
+#: src/apps/files/main.cpp:1816
+msgid "The Trash is empty"
+msgstr "ถังขยะว่างเปล่า"
+
+#: src/apps/files/main.cpp:1816
+msgid "This folder is empty"
+msgstr "โฟลเดอร์นี้ว่างเปล่า"
+
+#: src/apps/files/main.cpp:1868
+msgid "Moving %1 item…"
+msgstr "กำลังย้าย %1 รายการ…"
+
+#: src/apps/files/main.cpp:1868
+msgid "Moving %1 items…"
+msgstr "กำลังย้าย %1 รายการ…"
+
+#: src/apps/files/main.cpp:1868
+msgid "Copying %1 item…"
+msgstr "กำลังคัดลอก %1 รายการ…"
+
+#: src/apps/files/main.cpp:1868
+msgid "Copying %1 items…"
+msgstr "กำลังคัดลอก %1 รายการ…"
+
+#: src/apps/files/main.cpp:1872
+msgid "%1 item, %2 available"
+msgstr "%1 รายการ, ใช้ได้ %2"
+
+#: src/apps/files/main.cpp:1872
+msgid "%1 items, %2 available"
+msgstr "%1 รายการ, ใช้ได้ %2"
+
+#: src/apps/files/main.cpp:1874
+msgid "%1 of %2 selected, %3 available"
+msgstr "เลือก %1 จาก %2 รายการ, ใช้ได้ %3"
+
+#: src/apps/files/main.cpp:1874
+msgid "%1 of %2 selected"
+msgstr "เลือก %1 จาก %2 รายการ"
+
+#: src/apps/files/ops.cpp:57
+msgid "copy"
+msgstr "สำเนา"
+
+#: src/apps/files/ops.cpp:75
+msgid "A name can't be empty."
+msgstr "ชื่อต้องไม่ว่างเปล่า"
+
+#: src/apps/files/ops.cpp:76
+msgid "The name “%1” is reserved by the system."
+msgstr "ชื่อ “%1” ถูกสงวนไว้สำหรับระบบ"
+
+#: src/apps/files/ops.cpp:77
+msgid "A name can't contain “/”."
+msgstr "ชื่อต้องไม่มี “/”"
+
+#: src/apps/files/ops.cpp:78
+msgid "The name is too long."
+msgstr "ชื่อยาวเกินไป"
+
+#: src/apps/files/ops.cpp:85
+msgid "untitled folder"
+msgstr "โฟลเดอร์ไม่มีชื่อ"
+
+#: src/apps/files/ops.cpp:101
+msgid "The name “%1” is already taken. Please choose a different name."
+msgstr "มีการใช้ชื่อ “%1” แล้ว โปรดเลือกชื่ออื่น"
+
+#: src/apps/files/ops.cpp:122
+msgid "“%1” can't be moved to the Trash: %2"
+msgstr "ไม่สามารถย้าย “%1” ไปที่ถังขยะได้: %2"
+
+#: src/apps/files/ops.cpp:122
+msgid "unknown error"
+msgstr "ข้อผิดพลาดที่ไม่รู้จัก"
+
+#: src/apps/files/ops.cpp:143
+msgid "SphereOS doesn't know where “%1” came from."
+msgstr "SphereOS ไม่ทราบว่า “%1” มาจากที่ใด"
+
+#: src/apps/files/ops.cpp:144
+msgid "An item named “%1” already exists in “%2”."
+msgstr "มีรายการชื่อ “%1” อยู่แล้วใน “%2”"
+
+#: src/apps/files/ops.cpp:192
+#: src/apps/files/ops.cpp:198
+msgid "Document"
+msgstr "เอกสาร"
+
+#: src/apps/files/ops.cpp:223
+msgid "The application couldn't be opened."
+msgstr "ไม่สามารถเปิดแอปพลิเคชันได้"
+
+#: src/apps/files/ops.cpp:236
+msgid "There is no application set to open the document “%1”."
+msgstr "ไม่มีแอปพลิเคชันที่ตั้งไว้ให้เปิดเอกสาร “%1”"
+
+#: src/apps/files/ops.cpp:266
+msgid "The application isn't installed any more."
+msgstr "ไม่ได้ติดตั้งแอปพลิเคชันนี้แล้ว"
+
+#: src/apps/files/ops.cpp:308
+#: src/apps/files/ops.cpp:320
+msgid "“%1” couldn't be moved: %2"
+msgstr "ไม่สามารถย้าย “%1” ได้: %2"
+
+#: src/apps/files/ops.cpp:320
+msgid "“%1” couldn't be copied: %2"
+msgstr "ไม่สามารถคัดลอก “%1” ได้: %2"
+
+#: src/apps/files/quicklook.cpp:319
+msgid "(empty document)"
+msgstr "(เอกสารว่างเปล่า)"
+
+#: src/apps/files/quicklook.cpp:324
+msgid "Rendering the document…"
+msgstr "กำลังแสดงเอกสาร…"
+
+#: src/apps/files/quicklook.cpp:324
+msgid "Loading the movie…"
+msgstr "กำลังโหลดภาพยนตร์…"
+
+#: src/apps/files/quicklook.cpp:332
+msgid "Open in Finder"
+msgstr "เปิดใน Finder"
+
+#: src/apps/files/quicklook.cpp:332
+msgid "Open with %1"
+msgstr "เปิดด้วย %1"
+
+#: src/apps/files/quicklook.cpp:399
+msgid "Last modified %1"
+msgstr "แก้ไขล่าสุด %1"
+

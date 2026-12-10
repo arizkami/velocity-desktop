@@ -1,0 +1,318 @@
+# SphereOS: th (shell-extras). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/apps/activity/main.cpp:31
+#: src/apps/settings/main.cpp:234
+#: src/shell/spotlight.cpp:53
+msgid "Network"
+msgstr "เครือข่าย"
+
+#: src/apps/activity/main.cpp:821
+#: src/shell/launchpad.cpp:274
+#: src/shell/spotlight.cpp:618
+msgid "No Results"
+msgstr "ไม่มีผลลัพธ์"
+
+#: src/apps/settings/appaccess.cpp:84
+#: src/apps/settings/main.cpp:243
+#: src/shell/spotlight.cpp:62
+msgid "Notifications"
+msgstr "การแจ้งเตือน"
+
+#: src/apps/settings/main.cpp:232
+#: src/shell/spotlight.cpp:51
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#: src/apps/settings/main.cpp:233
+#: src/shell/spotlight.cpp:52
+#: src/shell/topbar.cpp:382
+msgid "Bluetooth"
+msgstr "บลูทูธ"
+
+#: src/apps/settings/main.cpp:235
+#: src/shell/spotlight.cpp:54
+#: src/shell/topbar.cpp:409
+msgid "Battery"
+msgstr "แบตเตอรี่"
+
+#: src/apps/settings/main.cpp:236
+#: src/shell/spotlight.cpp:55
+msgid "General"
+msgstr "ทั่วไป"
+
+#: src/apps/settings/main.cpp:237
+#: src/shell/spotlight.cpp:56
+msgid "Accessibility"
+msgstr "การช่วยการเข้าถึง"
+
+#: src/apps/settings/main.cpp:238
+#: src/shell/spotlight.cpp:57
+msgid "Appearance"
+msgstr "ลักษณะที่ปรากฏ"
+
+#: src/apps/settings/main.cpp:239
+#: src/shell/spotlight.cpp:58
+#: src/shell/spotlight.cpp:79
+msgid "Control Center"
+msgstr "ศูนย์ควบคุม"
+
+#: src/apps/settings/main.cpp:240
+#: src/shell/spotlight.cpp:59
+msgid "Desktop & Dock"
+msgstr "เดสก์ท็อปและ Dock"
+
+#: src/apps/settings/main.cpp:241
+#: src/shell/spotlight.cpp:60
+msgid "Displays"
+msgstr "จอภาพ"
+
+#: src/apps/settings/main.cpp:242
+#: src/shell/spotlight.cpp:61
+msgid "Wallpaper"
+msgstr "ภาพพื้นหลัง"
+
+#: src/apps/settings/main.cpp:244
+#: src/shell/shell.cpp:1551
+#: src/shell/shell.cpp:1706
+msgid "Sound"
+msgstr "เสียง"
+
+#: src/apps/settings/main.cpp:245
+#: src/shell/shell.cpp:1668
+#: src/shell/spotlight.cpp:64
+msgid "Focus"
+msgstr "โฟกัส"
+
+#: src/apps/settings/main.cpp:246
+#: src/shell/spotlight.cpp:65
+#: src/shell/topbar.cpp:130
+msgid "Lock Screen"
+msgstr "ล็อกหน้าจอ"
+
+#: src/apps/settings/main.cpp:247
+#: src/shell/spotlight.cpp:66
+msgid "Privacy & Security"
+msgstr "ความเป็นส่วนตัวและความปลอดภัย"
+
+#: src/apps/settings/main.cpp:248
+#: src/shell/spotlight.cpp:67
+msgid "Users & Groups"
+msgstr "ผู้ใช้และกลุ่ม"
+
+#: src/apps/settings/main.cpp:249
+#: src/shell/spotlight.cpp:68
+msgid "Keyboard"
+msgstr "แป้นพิมพ์"
+
+#: src/apps/settings/main.cpp:250
+#: src/shell/spotlight.cpp:69
+msgid "Mouse"
+msgstr "เมาส์"
+
+#: src/apps/settings/main.cpp:251
+#: src/shell/spotlight.cpp:70
+msgid "Trackpad"
+msgstr "แทร็คแพด"
+
+#: src/apps/settings/main.cpp:252
+#: src/shell/spotlight.cpp:71
+msgid "Printers & Scanners"
+msgstr "เครื่องพิมพ์และสแกนเนอร์"
+
+#: src/shell/access.cpp:101
+msgid "Allow “%1” to connect?"
+msgstr "อนุญาตให้ “%1” เชื่อมต่อหรือไม่"
+
+#: src/shell/access.cpp:103
+msgid "A disk was connected. Allow it to open its files in Finder and in your apps."
+msgstr "มีดิสก์เชื่อมต่ออยู่ อนุญาตให้เปิดไฟล์ในดิสก์นี้ใน Finder และในแอปของคุณหรือไม่"
+
+#: src/shell/access.cpp:104
+msgid "“%1” was connected. Allow it to open its files in Finder and in your apps."
+msgstr "“%1” เชื่อมต่ออยู่ อนุญาตให้เปิดไฟล์ในดิสก์นี้ใน Finder และในแอปของคุณหรือไม่"
+
+#: src/shell/access.cpp:105
+msgid "Only allow disks you know. It will open by itself next time."
+msgstr "อนุญาตเฉพาะดิสก์ที่คุณรู้จักเท่านั้น ครั้งต่อไปดิสก์นี้จะเปิดเองโดยอัตโนมัติ"
+
+#: src/shell/access.cpp:171
+#: src/shell/screenshare.cpp:148
+#: src/shell/screenshare.cpp:222
+msgid "An app"
+msgstr "แอป"
+
+#: src/shell/access.cpp:172
+msgid "Allow “%1” access?"
+msgstr "อนุญาตให้ “%1” เข้าถึงหรือไม่"
+
+#: src/shell/access.cpp:286
+msgid "+%1 more"
+msgstr "และอีก %1 รายการ"
+
+#: src/shell/access.cpp:348
+msgid "Connected. Its files are in Finder."
+msgstr "เชื่อมต่อแล้ว ไฟล์ในดิสก์อยู่ใน Finder"
+
+#: src/shell/access.cpp:351
+msgid "Couldn't open the disk: %1"
+msgstr "ไม่สามารถเปิดดิสก์ได้: %1"
+
+#: src/shell/access.cpp:351
+msgid "Couldn't open the disk."
+msgstr "ไม่สามารถเปิดดิสก์ได้"
+
+#: src/shell/appmenus.cpp:841
+#: src/shell/appmenus.cpp:873
+#: src/shell/spotlight.cpp:294
+msgid "Application"
+msgstr "แอปพลิเคชัน"
+
+#: src/shell/appmenus.cpp:1085
+#: src/shell/appmenus.cpp:1085
+msgid "Open…"
+msgstr "เปิด…"
+
+#: src/shell/appmenus.cpp:1088
+msgid "Save As…"
+msgstr "บันทึกเป็น…"
+
+#: src/shell/appmenus.cpp:1089
+msgid "Print…"
+msgstr "พิมพ์…"
+
+#: src/shell/appmenus.cpp:1122
+msgid "Find…"
+msgstr "ค้นหา…"
+
+#: src/shell/appmenus.cpp:1128
+msgid "Reload"
+msgstr "โหลดซ้ำ"
+
+#: src/shell/appmenus.cpp:1131
+msgid "Zoom In"
+msgstr "ซูมเข้า"
+
+#: src/shell/appmenus.cpp:1132
+msgid "Zoom Out"
+msgstr "ซูมออก"
+
+#: src/shell/appmenus.cpp:1133
+msgid "Actual Size"
+msgstr "ขนาดจริง"
+
+#: src/shell/appmenus.cpp:1144
+msgid "Unzoom"
+msgstr "เลิกซูม"
+
+#: src/shell/appmenus.cpp:1149
+msgid "Bring All to Front"
+msgstr "นำทั้งหมดมาไว้ด้านหน้า"
+
+#: src/shell/appmenus.cpp:1179
+#: src/shell/appmenus.cpp:1180
+msgid "Keyboard Shortcuts"
+msgstr "คำสั่งลัดแป้นพิมพ์"
+
+#: src/shell/auth.cpp:244
+msgid "Authentication Required"
+msgstr "ต้องมีการตรวจสอบสิทธิ์"
+
+#: src/shell/auth.cpp:245
+msgid "An application wants to make changes. Enter your password to allow this."
+msgstr "แอปพลิเคชันต้องการทำการเปลี่ยนแปลง ป้อนรหัสผ่านของคุณเพื่ออนุญาต"
+
+#: src/shell/auth.cpp:280
+msgid "Incorrect password. Try again."
+msgstr "รหัสผ่านไม่ถูกต้อง โปรดลองอีกครั้ง"
+
+#: src/shell/auth.cpp:346
+msgid "Administrator Password"
+msgstr "รหัสผ่านผู้ดูแลระบบ"
+
+#: src/shell/auth.cpp:349
+msgid "A command in Terminal needs your password to make changes."
+msgstr "คำสั่งในเทอร์มินัลต้องใช้รหัสผ่านของคุณเพื่อทำการเปลี่ยนแปลง"
+
+#: src/shell/screenshare.cpp:43
+msgid "Built-in Display"
+msgstr "จอภาพในตัว"
+
+#: src/shell/screenshare.cpp:44
+#: src/shell/shell.cpp:1705
+msgid "Display"
+msgstr "จอภาพ"
+
+#: src/shell/screenshare.cpp:56
+msgid "Untitled Window"
+msgstr "หน้าต่างไม่มีชื่อ"
+
+#: src/shell/screenshare.cpp:256
+msgid "Install xdg-desktop-portal-wlr, then log in again."
+msgstr "ติดตั้ง xdg-desktop-portal-wlr แล้วเข้าสู่ระบบอีกครั้ง"
+
+#: src/shell/spotlight.cpp:45
+#: src/shell/spotlight.cpp:335
+msgid "Actions"
+msgstr "การทำงาน"
+
+#: src/shell/spotlight.cpp:46
+#: src/shell/spotlight.cpp:274
+#: src/shell/spotlight.cpp:337
+msgid "Clipboard"
+msgstr "คลิปบอร์ด"
+
+#: src/shell/spotlight.cpp:76
+msgid "Mission Control"
+msgstr "Mission Control"
+
+#: src/shell/spotlight.cpp:77
+msgid "Apps (Launchpad)"
+msgstr "แอป (Launchpad)"
+
+#: src/shell/spotlight.cpp:78
+msgid "Notification Center"
+msgstr "ศูนย์การแจ้งเตือน"
+
+#: src/shell/spotlight.cpp:80
+msgid "New Finder Window"
+msgstr "หน้าต่าง Finder ใหม่"
+
+#: src/shell/spotlight.cpp:81
+msgid "New Terminal Window"
+msgstr "หน้าต่างเทอร์มินัลใหม่"
+
+#: src/shell/spotlight.cpp:82
+msgid "Take Screenshot"
+msgstr "ถ่ายภาพหน้าจอ"
+
+#: src/shell/spotlight.cpp:278
+msgid "Calculator · Return to copy"
+msgstr "เครื่องคิดเลข · กด Return เพื่อคัดลอก"
+
+#: src/shell/spotlight.cpp:321
+msgid "Action"
+msgstr "การทำงาน"
+
+#: src/shell/spotlight.cpp:332
+msgid "Calculator"
+msgstr "เครื่องคิดเลข"
+
+#: src/shell/spotlight.cpp:353
+msgid "Copied"
+msgstr "คัดลอกแล้ว"
+
+#: src/shell/spotlight.cpp:584
+msgid "Spotlight Search"
+msgstr "ค้นหาด้วย Spotlight"
+
+#: src/shell/spotlight.cpp:584
+msgid "Search Clipboard"
+msgstr "ค้นหาในคลิปบอร์ด"
+
+#: src/shell/spotlight.cpp:618
+msgid "The clipboard is empty"
+msgstr "คลิปบอร์ดว่างเปล่า"
+

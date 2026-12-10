@@ -29,7 +29,8 @@ using namespace sphere;
 
 namespace {
 
-// "Monitor: eDP-1 BOE 0x0A1F" / "Window: Title (identifier)"
+// "Monitor: eDP-1 BOE 0x0A1F" / "Window: Title (identifier)"; the captions in the user's language
+// (the sheet lasts a moment)
 SharePicker::Source parseSource(const std::string& line) {
     SharePicker::Source s;
     s.line = line;
@@ -39,8 +40,8 @@ SharePicker::Source parseSource(const std::string& line) {
         s.name = rest.substr(0, sp);
         std::string desc = sp == std::string::npos ? "" : rest.substr(sp + 1);
         auto starts = [&](const char* p) { return s.name.rfind(p, 0) == 0; };
-        if (starts("eDP") || starts("LVDS") || starts("DSI")) s.caption = "Built-in Display";
-        else if (starts("HEADLESS")) s.caption = "Display";
+        if (starts("eDP") || starts("LVDS") || starts("DSI")) s.caption = tr("Built-in Display");
+        else if (starts("HEADLESS")) s.caption = tr("Display");
         else {
             // "Dell Inc. DELL U2720Q 8LXMZ23 (DP-1)": the model, without the serial number
             s.caption = desc.empty() ? s.name : desc;
@@ -52,7 +53,7 @@ SharePicker::Source parseSource(const std::string& line) {
         size_t p = rest.rfind(" (");
         s.caption = p == std::string::npos ? rest : rest.substr(0, p);
         s.name = p == std::string::npos ? rest : rest.substr(p + 2, rest.size() - p - 3);
-        if (s.caption.empty()) s.caption = "Untitled Window";
+        if (s.caption.empty()) s.caption = tr("Untitled Window");
     } else {
         s.name = s.caption = line;
     }
@@ -144,7 +145,7 @@ void Shell::pickScreen(Client& c, const std::vector<std::string>& lines) {
         share_.app = inf.name.empty() ? t->appId : inf.name;
         share_.icon = inf.icon;
     }
-    if (share_.app.empty()) share_.app = "An app";
+    if (share_.app.empty()) share_.app = tr("An app");
     // a picture of the screens for the tiles, taken before the sheet covers them
     share_.thumb = thumbPath();
     auto done = std::make_shared<std::atomic<bool>>(false);
@@ -218,8 +219,9 @@ void Shell::shareKey(const platform::InputEvent& e) {
 void Shell::sharingState(const std::string& state) {
     if (state == "start") {
         sharing_.active = true;
-        sharing_.app = sharePending_[0].empty() ? "An app" : sharePending_[0];
+        sharing_.app = sharePending_[0].empty() ? tr("An app") : sharePending_[0];
         sharing_.icon = sharePending_[1];
+        // "Your screen" stays English: the menu bar's indicator compares it (and words it itself)
         sharing_.what = sharePending_[2].empty() ? "Your screen" : sharePending_[2];
         sharing_.checked = now();
     } else if (state == "stop") {
@@ -251,7 +253,7 @@ std::string screenCastProblem() {
         if (q == std::string::npos) break;
         p = q + 1;
     }
-    return "Install xdg-desktop-portal-wlr, then log in again.";   // apt install xdg-desktop-portal-wlr
+    return tr("Install xdg-desktop-portal-wlr, then log in again.");   // apt install xdg-desktop-portal-wlr
 }
 
 void Shell::checkSharing() {

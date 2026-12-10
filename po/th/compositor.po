@@ -1,0 +1,14 @@
+# SphereOS: th (compositor). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/compositor/screenshot.cpp:254
+#: src/tools/screenshot.cpp:154
+msgid "Screenshot %Y-%m-%d at %H.%M.%S"
+msgstr "ภาพหน้าจอ %Y-%m-%d เวลา %H.%M.%S"
+
+#: src/compositor/screenshot.cpp:480
+msgid "Capture"
+msgstr "จับภาพ"
+

@@ -145,6 +145,20 @@ std::string cap(std::string s) {
     for (auto& c : s) if (c == '-' || c == '_') c = ' ';
     return s;
 }
+// durations in pop-up menus
+std::string seconds(int n) { return trn("%1 second", "%1 seconds", n); }
+std::string minutes(int n) { return trn("%1 minute", "%1 minutes", n); }
+std::string hours(int n) { return trn("%1 hour", "%1 hours", n); }
+std::string days(int n) { return trn("%1 day", "%1 days", n); }
+// hostnamectl's chassis ("laptop") in words
+std::string chassisName(const std::string& c) {
+    static const std::map<std::string, const char*> names = {
+        {"desktop", N_("Desktop Computer")}, {"laptop", N_("Laptop")}, {"convertible", N_("Convertible")},
+        {"server", N_("Server")}, {"tablet", N_("Tablet")}, {"handset", N_("Handset")}, {"watch", N_("Watch")},
+        {"embedded", N_("Embedded")}, {"vm", N_("Virtual Machine")}, {"container", N_("Container")}};
+    auto it = names.find(c);
+    return it != names.end() ? tr(it->second) : cap(c);
+}
 bool serviceActive(const char* unit) {
     std::string r = sysinfo::runCommand("/", std::string("systemctl is-active ") + unit + " 2>/dev/null");
     return r.rfind("active", 0) == 0;
@@ -166,16 +180,19 @@ constexpr const char* WM = "org.gnome.desktop.wm.preferences";
 constexpr const char* LOCK = "org.gnome.desktop.lockdown";
 constexpr const char* SAVER = "org.gnome.desktop.screensaver";
 constexpr const char* SOUND = "org.gnome.desktop.sound";
+// the time of day as the clock shows it (12- or 24-hour, the "clock-format" setting)
+bool clock12() { return S::gsString(IFACE, "clock-format") == "12h"; }
+std::string clockTime(const std::tm& t) { return i18n::strftime(clock12() ? "%-I:%M %p" : "%H:%M", t); }
 
 // a GSettings switch row (dimmed when the key doesn't exist here)
-Row gsToggle(const char* l, const char* schema, const char* key, bool invert = false, std::string detail = "") {
+Row gsToggle(const std::string& l, const char* schema, const char* key, bool invert = false, std::string detail = "") {
     Row r = toggle(l, S::gsBool(schema, key) != invert, [schema, key, invert](bool v) { S::gsSetBool(schema, key, v != invert); },
                    std::move(detail));
     r.enabled = S::gsHas(schema, key);
     return r;
 }
 // pop-up over an enum/string key, with display names
-Row gsEnum(const char* l, const char* schema, const char* key, std::vector<std::pair<std::string, std::string>> vals) {
+Row gsEnum(const std::string& l, const char* schema, const char* key, std::vector<std::pair<std::string, std::string>> vals) {
     std::string cur = S::gsString(schema, key);
     std::vector<std::string> names;
     int sel = -1;
@@ -188,7 +205,7 @@ Row gsEnum(const char* l, const char* schema, const char* key, std::vector<std::
     return r;
 }
 // pop-up over an integer key (seconds, pixels...)
-Row gsIntChoice(const char* l, const char* schema, const char* key, std::vector<std::pair<int, std::string>> vals) {
+Row gsIntChoice(const std::string& l, const char* schema, const char* key, std::vector<std::pair<int, std::string>> vals) {
     const int none = -123456;
     int cur = S::gsInt(schema, key, none);
     std::vector<std::string> names;
@@ -208,30 +225,31 @@ Row gsIntChoice(const char* l, const char* schema, const char* key, std::vector<
 }
 
 // =============================================================== panes
+// name: English, translated where it is shown; key: the id for `sphere-settings <key>`
 struct Pane { const char* name; const char* key; const char* sym; Color tile; int group; };
 const std::vector<Pane>& panes() {
     static const std::vector<Pane> p = {
-        {"Wi-Fi", "wifi", "wifi", cBlue, 0},
-        {"Bluetooth", "bluetooth", "mb:bluetooth", cBlue, 0},
-        {"Network", "network", "network", cBlue, 0},
-        {"Battery", "battery", "battery.100percent", cGreen, 0},
-        {"General", "general", "gearshape.fill", cGray, 1},
-        {"Accessibility", "accessibility", "accessibility", cBlue, 1},
-        {"Appearance", "appearance", "circle.lefthalf.filled", cBlack, 1},
-        {"Control Center", "controlcenter", "switch.2", cGray, 1},
-        {"Desktop & Dock", "dock", "dock.rectangle", cBlack, 1},
-        {"Displays", "displays", "sun.max.fill", cBlue, 1},
-        {"Wallpaper", "wallpaper", "camera.macro", cTeal, 1},
-        {"Notifications", "notifications", "bell.badge.fill", cRed, 2},
-        {"Sound", "sound", "speaker.wave.3.fill", cPink, 2},
-        {"Focus", "focus", "moon.fill", cIndigo, 2},
-        {"Lock Screen", "lock", "lock.fill", cBlack, 3},
-        {"Privacy & Security", "privacy", "hand.raised.fill", cBlue, 3},
-        {"Users & Groups", "users", "person.2.fill", cBlue, 3},
-        {"Keyboard", "keyboard", "keyboard.fill", cGray, 4},
-        {"Mouse", "mouse", "computermouse.fill", cGray, 4},
-        {"Trackpad", "trackpad", "rectangle.and.hand.point.up.left.fill", cGray, 4},
-        {"Printers & Scanners", "printers", "printer.fill", cGray, 4},
+        {N_("Wi-Fi"), "wifi", "wifi", cBlue, 0},
+        {N_("Bluetooth"), "bluetooth", "mb:bluetooth", cBlue, 0},
+        {N_("Network"), "network", "network", cBlue, 0},
+        {N_("Battery"), "battery", "battery.100percent", cGreen, 0},
+        {N_("General"), "general", "gearshape.fill", cGray, 1},
+        {N_("Accessibility"), "accessibility", "accessibility", cBlue, 1},
+        {N_("Appearance"), "appearance", "circle.lefthalf.filled", cBlack, 1},
+        {N_("Control Center"), "controlcenter", "switch.2", cGray, 1},
+        {N_("Desktop & Dock"), "dock", "dock.rectangle", cBlack, 1},
+        {N_("Displays"), "displays", "sun.max.fill", cBlue, 1},
+        {N_("Wallpaper"), "wallpaper", "camera.macro", cTeal, 1},
+        {N_("Notifications"), "notifications", "bell.badge.fill", cRed, 2},
+        {N_("Sound"), "sound", "speaker.wave.3.fill", cPink, 2},
+        {N_("Focus"), "focus", "moon.fill", cIndigo, 2},
+        {N_("Lock Screen"), "lock", "lock.fill", cBlack, 3},
+        {N_("Privacy & Security"), "privacy", "hand.raised.fill", cBlue, 3},
+        {N_("Users & Groups"), "users", "person.2.fill", cBlue, 3},
+        {N_("Keyboard"), "keyboard", "keyboard.fill", cGray, 4},
+        {N_("Mouse"), "mouse", "computermouse.fill", cGray, 4},
+        {N_("Trackpad"), "trackpad", "rectangle.and.hand.point.up.left.fill", cGray, 4},
+        {N_("Printers & Scanners"), "printers", "printer.fill", cGray, 4},
     };
     return p;
 }
@@ -259,10 +277,10 @@ protected:
         std::vector<MenuEntry> view;
         for (size_t i = 0; i < panes().size(); i++) {
             if (i && panes()[i].group != panes()[i - 1].group) view.push_back(separator());
-            view.push_back({panes()[i].name, "", 100 + (int)i});
+            view.push_back({tr(panes()[i].name), "", 100 + (int)i});
         }
-        return {{"Edit", {{"Undo", "⌘Z", 0, false, true}, {"Copy", "⌘C", 0, false, true}, {"Paste", "⌘V", 0, false, true}}},
-                {"View", view}};
+        return {{tr("Edit"), {{tr("Undo"), "⌘Z", 0, false, true}, {tr("Copy"), "⌘C", 0, false, true}, {tr("Paste"), "⌘V", 0, false, true}}},
+                {trc("menu", "View"), view}};
     }
     void action(int id) override {
         if (id >= 100 && id < 100 + (int)panes().size()) openPane(id - 100);
@@ -286,13 +304,19 @@ protected:
     bool key(const platform::InputEvent& e) override;
     void tick() override;
     void settingsChanged() override { redraw(); }
+    // the page titles are kept in English (stack_): the window's title again in the new language
+    void languageChanged() override {
+        if (!stack_.empty()) setTitle(shown(stack_.back()));
+    }
     void build(ui::Node& root, bool focused) override;
 
 private:
     // ---- navigation
-    struct Level { std::string title; Builder build; float scroll = 0; };
+    // title: English, translated when shown; raw: a name as it is (a network's, a device's)
+    struct Level { std::string title; Builder build; float scroll = 0; bool raw = false; };
+    static std::string shown(const Level& l) { return l.raw ? l.title : tr(l.title); }
     void openPane(int i);
-    void push(const std::string& title, Builder b);
+    void push(const std::string& title, Builder b, bool raw = false);
     void back();
     void fwd();
     Page current() { return stack_.empty() ? Page{} : stack_.back().build(); }
@@ -302,7 +326,7 @@ private:
     // ---- sheets (text entry) and alerts
     struct Sheet {
         bool open = false, password = false, field = true, selected = false;
-        std::string title, message, text, ok = "OK";
+        std::string title, message, text, ok;
         std::function<void(const std::string&)> done;
     };
     void ask(std::string title, std::string msg, std::string ok, bool password, std::function<void(const std::string&)> done,
@@ -314,7 +338,7 @@ private:
     std::string pickResult_;   // zenity fallback: the file its answer lands in
     std::function<void(std::vector<std::string>)> pickTake_;
     void alert(std::string title, std::string msg) {
-        sheet_ = Sheet{true, false, false, false, std::move(title), std::move(msg), "", "OK", nullptr};
+        sheet_ = Sheet{true, false, false, false, std::move(title), std::move(msg), "", tr("OK"), nullptr};
         redraw();
     }
     void rename();
@@ -342,6 +366,7 @@ private:
     Page storage();
     Page loginItems();
     Page language();
+    void setLanguage(const std::string& code);
     Page dateTime();
     Page timezonePicker();
     Page sharing();
@@ -398,22 +423,22 @@ void SystemSettings::started(const std::vector<std::string>& args) {
         if (int i = paneIndex(args[0]); sub.empty() && i >= 0) p = i;
     }
     openPane(p);
-    if (sub == "about") push("About", [this] { return about(); });
-    else if (sub == "storage") push("Storage", [this] { return storage(); });
-    else if (sub == "datetime") push("Date & Time", [this] { return dateTime(); });
-    else if (sub == "login") push("Login Items", [this] { return loginItems(); });
-    else if (sub == "language") push("Language & Region", [this] { return language(); });
-    else if (sub == "sharing") push("Sharing", [this] { return sharing(); });
+    if (sub == "about") push(N_("About"), [this] { return about(); });
+    else if (sub == "storage") push(N_("Storage"), [this] { return storage(); });
+    else if (sub == "datetime") push(N_("Date & Time"), [this] { return dateTime(); });
+    else if (sub == "login") push(N_("Login Items"), [this] { return loginItems(); });
+    else if (sub == "language") push(N_("Language & Region"), [this] { return language(); });
+    else if (sub == "sharing") push(N_("Sharing"), [this] { return sharing(); });
     else if (sub == "softwareupdate") {
-        push("Software Update", [this] { return softwareUpdate(); });
+        push(N_("Software Update"), [this] { return softwareUpdate(); });
         upd::check(false);
         installWhenListed_ = args.size() > 1 && args[1] == "install";   // softwareupdate install: start installing (tests, faked)
     } else if (sub == "mirrors") {
-        push("Software Update", [this] { return softwareUpdate(); });
+        push(N_("Software Update"), [this] { return softwareUpdate(); });
         upd::check(false);
         openDownloadServer();
     } else if (args.size() > 1 && args[0] == "privacy") {   // privacy camera | microphone | ... | disks
-        if (args[1] == "disks") push("Disks", [this] { return disksPage(); });
+        if (args[1] == "disks") push(N_("Disks"), [this] { return disksPage(); });
         for (const auto& k : appaccess::kinds())
             if (args[1] == k.id) push(k.label, [this, k] { return accessPage(k); });
     }
@@ -424,7 +449,7 @@ void SystemSettings::openPane(int i) {
     if (pane_ == bt && i != bt) S::setBluetoothDiscovering(false);
     pane_ = std::clamp(i, 0, (int)panes().size() - 1);
     stack_.clear();
-    stack_.push_back({panes()[pane_].name, paneBuilder(pane_)});
+    stack_.push_back({panes()[pane_].name, paneBuilder(pane_)});   // English: shown()
     forward_.clear();
     scroll_ = 0;
     popup_.open = false;
@@ -433,15 +458,15 @@ void SystemSettings::openPane(int i) {
     if (k == "wifi") { S::wifiScan(); lastScan_ = now(); }
     if (k == "wallpaper") rescanWallpapers();
     if (k == "bluetooth" && S::bluetooth().powered) S::setBluetoothDiscovering(true);
-    setTitle(panes()[pane_].name);
+    setTitle(tr(panes()[pane_].name));
     redraw();
 }
-void SystemSettings::push(const std::string& title, Builder b) {
+void SystemSettings::push(const std::string& title, Builder b, bool raw) {
     stack_.back().scroll = scroll_;
-    stack_.push_back({title, std::move(b)});
+    stack_.push_back({title, std::move(b), 0, raw});
     forward_.clear();
     scroll_ = 0;
-    setTitle(title);
+    setTitle(shown(stack_.back()));
     redraw();
 }
 void SystemSettings::back() {
@@ -449,7 +474,7 @@ void SystemSettings::back() {
     forward_.push_back(stack_.back());
     stack_.pop_back();
     scroll_ = stack_.back().scroll;
-    setTitle(stack_.back().title);
+    setTitle(shown(stack_.back()));
     redraw();
 }
 void SystemSettings::fwd() {
@@ -458,7 +483,7 @@ void SystemSettings::fwd() {
     stack_.push_back(forward_.back());
     forward_.pop_back();
     scroll_ = 0;
-    setTitle(stack_.back().title);
+    setTitle(shown(stack_.back()));
     redraw();
 }
 Row* SystemSettings::findRow(const std::string& id) {
@@ -501,57 +526,57 @@ Builder SystemSettings::paneBuilder(int i) {
 void SystemSettings::joinWifi(const S::WifiNet& n) {
     std::string ssid = n.ssid;
     auto done = [this, ssid](bool ok, const std::string& err) {
-        if (!ok) alert("Could not join \"" + ssid + "\"", err.empty() ? "The network didn't accept the connection." : err);
+        if (!ok) alert(trf("Could not join “%1”", ssid), err.empty() ? tr("The network didn't accept the connection.") : err);
         redraw();
     };
     if (n.known || !n.secure) {
         S::wifiConnect(ssid, "", done);
         return;
     }
-    ask("The Wi-Fi network \"" + ssid + "\" requires a password.", "Enter the password to join the network.", "Join", true,
+    ask(trf("The Wi-Fi network “%1” requires a password.", ssid), tr("Enter the password to join the network."), tr("Join"), true,
         [ssid, done](const std::string& pw) { S::wifiConnect(ssid, pw, done); });
 }
 
 Page SystemSettings::wifiPage() {
     const S::Wifi& w = S::wifi();
     Page p;
-    p.heroTitle = "Wi-Fi";
-    p.heroText = "Set up Wi-Fi to wirelessly connect this computer to the internet. Turn on Wi-Fi, then choose a network to join.";
+    p.heroTitle = tr("Wi-Fi");
+    p.heroText = tr("Set up Wi-Fi to wirelessly connect this computer to the internet. Turn on Wi-Fi, then choose a network to join.");
     p.heroIcon = "wifi";
     p.heroTile = cBlue;
     if (!w.present) {
-        p.groups.push_back({"", "", {value("Wi-Fi", "No Wi-Fi hardware installed")}});
+        p.groups.push_back({"", "", {value(tr("Wi-Fi"), tr("No Wi-Fi hardware installed"))}});
         return p;
     }
     Group g;
-    g.rows.push_back(withIcon(toggle("Wi-Fi", w.enabled, [](bool v) { S::setWifiEnabled(v); }), "wifi", cBlue));
+    g.rows.push_back(withIcon(toggle(tr("Wi-Fi"), w.enabled, [](bool v) { S::setWifiEnabled(v); }), "wifi", cBlue));
     if (w.enabled) {
         for (auto& n : w.nets)
             if (n.active) {
-                Row r = link(n.ssid, [this, s = n.ssid] { push(s, [this, s] { return wifiDetail(s); }); });
-                r.detail = "Connected";
+                Row r = link(n.ssid, [this, s = n.ssid] { push(s, [this, s] { return wifiDetail(s); }, true); });
+                r.detail = tr("Connected");
                 if (n.secure) r.trail.push_back("lock.fill");
                 r.trail.push_back(sys::wifiSymbol(n.strength));
                 g.rows.push_back(r);
             }
-        if (w.connecting && w.current.empty()) g.rows.push_back(value("Connecting…", ""));
+        if (w.connecting && w.current.empty()) g.rows.push_back(value(tr("Connecting…"), ""));
     }
     p.groups.push_back(g);
     if (!w.enabled) return p;
 
-    Group known{"Known Networks"}, other{"Other Networks"};
+    Group known{tr("Known Networks")}, other{tr("Other Networks")};
     for (auto& n : w.nets) {
         if (n.active) continue;
         Row r = link(n.ssid, [this, n] { joinWifi(n); });
         if (n.secure) r.trail.push_back("lock.fill");
         r.trail.push_back(sys::wifiSymbol(n.strength));
-        r.value = n.strength >= 70 ? "" : n.strength >= 40 ? "Fair" : "Weak";
+        r.value = n.strength >= 70 ? "" : n.strength >= 40 ? tr("Fair") : tr("Weak");
         (n.known ? known : other).rows.push_back(r);
     }
     if (!known.rows.empty()) p.groups.push_back(known);
-    if (other.rows.empty()) other.rows.push_back(value("No other networks found", ""));
-    other.rows.push_back(button("Join a hidden network", "Other…", [this] {
-        ask("Find and join a Wi-Fi network.", "Enter the name of the network you want to join.", "Next", false,
+    if (other.rows.empty()) other.rows.push_back(value(tr("No other networks found"), ""));
+    other.rows.push_back(button(tr("Join a hidden network"), tr("Other…"), [this] {
+        ask(tr("Find and join a Wi-Fi network."), tr("Enter the name of the network you want to join."), tr("Next"), false,
             [this](const std::string& ssid) {
                 if (ssid.empty()) return;
                 S::WifiNet n;
@@ -571,16 +596,16 @@ Page SystemSettings::wifiDetail(const std::string& ssid) {
         if (d.iface == S::wifi().device) dev = &d;
     bool active = S::wifi().current == ssid;
     Group g;
-    g.rows.push_back(withIcon(value(ssid, active ? "Connected" : "Not Connected"), "wifi", cBlue));
+    g.rows.push_back(withIcon(value(ssid, active ? tr("Connected") : tr("Not Connected")), "wifi", cBlue));
     if (active && dev) {
-        g.rows.push_back(value("IP address", dev->ip4.empty() ? "—" : dev->ip4));
-        g.rows.push_back(value("Wi-Fi address", dev->mac));
-        g.rows.push_back(value("Interface", dev->iface));
+        g.rows.push_back(value(tr("IP address"), dev->ip4.empty() ? "—" : dev->ip4));
+        g.rows.push_back(value(tr("Wi-Fi address"), dev->mac));
+        g.rows.push_back(value(tr("Interface"), dev->iface));
     }
     p.groups.push_back(g);
     Group a;
-    if (active) a.rows.push_back(button("Disconnect from this network", "Disconnect", [this] { S::wifiDisconnect(); back(); }));
-    Row forget = button("Remove the saved password and settings", "Forget This Network…", [this, ssid] {
+    if (active) a.rows.push_back(button(tr("Disconnect from this network"), tr("Disconnect"), [this] { S::wifiDisconnect(); back(); }));
+    Row forget = button(tr("Remove the saved password and settings"), tr("Forget This Network…"), [this, ssid] {
         S::wifiForget(ssid);
         back();
     });
@@ -604,25 +629,25 @@ std::string btSym(const std::string& icon) {
 Page SystemSettings::bluetoothPage() {
     const S::Bluetooth& b = S::bluetooth();
     Page p;
-    p.heroTitle = "Bluetooth";
-    p.heroText = "Connect to accessories you can use for activities such as streaming music, typing, and gaming.";
+    p.heroTitle = tr("Bluetooth");
+    p.heroText = tr("Connect to accessories you can use for activities such as streaming music, typing, and gaming.");
     p.heroIcon = "mb:bluetooth";
     p.heroTile = cBlue;
     if (!b.present) {
-        p.groups.push_back({"", "", {value("Bluetooth", "No Bluetooth adapter found")}});
+        p.groups.push_back({"", "", {value(tr("Bluetooth"), tr("No Bluetooth adapter found"))}});
         return p;
     }
     Group g;
-    g.rows.push_back(withIcon(toggle("Bluetooth", b.powered, [](bool v) {
+    g.rows.push_back(withIcon(toggle(tr("Bluetooth"), b.powered, [](bool v) {
         S::setBluetoothPowered(v);
         if (v) S::setBluetoothDiscovering(true);
-    }, b.powered ? "Discoverable as \"" + b.alias + "\" while Bluetooth settings are open" : ""), "mb:bluetooth", cBlue));
+    }, b.powered ? trf("Discoverable as “%1” while Bluetooth settings are open", b.alias) : ""), "mb:bluetooth", cBlue));
     p.groups.push_back(g);
     if (!b.powered) return p;
-    Group mine{"My Devices"}, near{"Nearby Devices"};
-    auto failed = [this](const char* what) {
+    Group mine{tr("My Devices")}, near{tr("Nearby Devices")};
+    auto failed = [this](const char* what) {   // what: English
         return [this, what](bool ok, const std::string& e) {
-            if (!ok) alert(what, e);
+            if (!ok) alert(tr(what), e);
             redraw();
         };
     };
@@ -635,26 +660,26 @@ Page SystemSettings::bluetoothPage() {
         r.enabled = !d.busy;
         std::string path = d.path;
         if (d.paired) {
-            r.detail = d.busy ? "Connecting…" : d.connected ? (d.battery >= 0 ? "Connected · " + std::to_string(d.battery) + "%" : "Connected")
-                                                           : "Not Connected";
-            r.button = d.connected ? "Disconnect" : "Connect";
+            r.detail = d.busy ? tr("Connecting…") : d.connected ? (d.battery >= 0 ? trf("Connected · %1%%", d.battery) : tr("Connected"))
+                                                               : tr("Not Connected");
+            r.button = d.connected ? tr("Disconnect") : tr("Connect");
             bool c = d.connected;
             r.act = [this, path, c, failed] {
-                S::btConnect(path, !c, failed(c ? "Could not disconnect" : "Connection failed"));
+                S::btConnect(path, !c, failed(c ? N_("Could not disconnect") : N_("Connection failed")));
                 redraw();
             };
             mine.rows.push_back(r);
         } else {
-            r.button = d.busy ? "Connecting…" : "Connect";
+            r.button = d.busy ? tr("Connecting…") : tr("Connect");
             r.act = [this, path, failed] {
-                S::btPair(path, failed("Pairing failed"));
+                S::btPair(path, failed(N_("Pairing failed")));
                 redraw();
             };
             near.rows.push_back(r);
         }
     }
     if (!mine.rows.empty()) p.groups.push_back(mine);
-    if (near.rows.empty()) near.rows.push_back(value(b.discovering ? "Searching…" : "No devices found", ""));
+    if (near.rows.empty()) near.rows.push_back(value(b.discovering ? tr("Searching…") : tr("No devices found"), ""));
     p.groups.push_back(near);
     return p;
 }
@@ -665,30 +690,30 @@ Page SystemSettings::networkPage() {
     Group g;
     for (auto& d : S::netDevices()) {
         std::string sym = d.kind == "Wi-Fi" ? "wifi" : d.kind == "Bluetooth" ? "mb:bluetooth" : d.kind == "Ethernet" ? "network" : "globe";
-        Row r = link(d.kind == "Wi-Fi" || d.kind == "Ethernet" ? d.kind : d.kind + " (" + d.iface + ")", [this, d] {
-            push(d.kind, [d] {
+        Row r = link(d.kind == "Wi-Fi" || d.kind == "Ethernet" ? tr(d.kind) : trf("%1 (%2)", tr(d.kind), d.iface), [this, d] {
+            push(d.kind, [d] {   // d.kind: English (sphere/system.h), translated when shown
                 Page q;
                 Group g;
-                g.rows.push_back(value("Status", d.state));
-                if (!d.connection.empty()) g.rows.push_back(value("Connection", d.connection));
-                g.rows.push_back(value("Interface", d.iface));
-                if (!d.ip4.empty()) g.rows.push_back(value("IP address", d.ip4));
-                if (!d.mac.empty()) g.rows.push_back(value("Hardware address", d.mac));
+                g.rows.push_back(value(tr("Status"), tr(d.state)));
+                if (!d.connection.empty()) g.rows.push_back(value(tr("Connection"), d.connection));
+                g.rows.push_back(value(tr("Interface"), d.iface));
+                if (!d.ip4.empty()) g.rows.push_back(value(tr("IP address"), d.ip4));
+                if (!d.mac.empty()) g.rows.push_back(value(tr("Hardware address"), d.mac));
                 q.groups.push_back(g);
                 return q;
             });
         });
-        r.detail = d.connected ? (d.connection.empty() ? "Connected" : "Connected · " + d.connection) : d.state;
+        r.detail = d.connected ? (d.connection.empty() ? tr("Connected") : trf("Connected · %1", d.connection)) : tr(d.state);
         r.icon = sym;
         r.tile = d.connected ? (d.kind == "Wi-Fi" ? cBlue : cGreen) : cGray;
         g.rows.push_back(r);
     }
-    if (g.rows.empty()) g.rows.push_back(value("No network interfaces", ""));
+    if (g.rows.empty()) g.rows.push_back(value(tr("No network interfaces"), ""));
     p.groups.push_back(g);
     Group f;
     static const bool fw = serviceActive("ufw") || serviceActive("firewalld");
-    f.rows.push_back(withIcon(value("Firewall", fw ? "Active" : "Inactive"), "shield.lefthalf.filled", cGray));
-    f.rows.push_back(withIcon(value("Local hostname", S::machine().hostname + ".local"), "desktopcomputer", cGray));
+    f.rows.push_back(withIcon(value(tr("Firewall"), fw ? tr("Active") : tr("Inactive")), "shield.lefthalf.filled", cGray));
+    f.rows.push_back(withIcon(value(tr("Local hostname"), S::machine().hostname + ".local"), "desktopcomputer", cGray));
     p.groups.push_back(f);
     return p;
 }
@@ -699,50 +724,50 @@ Page SystemSettings::batteryPage() {
     Page p;
     Group g;
     if (pw.hasBattery) {
-        Row lvl = value("Battery Level", pct(pw.percent));
+        Row lvl = value(tr("Battery Level"), pct(pw.percent));
         lvl.icon = pw.percent > 80 ? "battery.100percent" : "battery.75percent";
         lvl.tile = pw.charging || pw.onAC ? cGreen : cGray;
-        lvl.detail = pw.charging ? "Charging" : pw.onAC ? "Power Adapter" : "Battery";
+        lvl.detail = pw.charging ? tr("Charging") : pw.onAC ? tr("Power Adapter") : tr("Battery");
         g.rows.push_back(lvl);
         std::string left = duration(pw.secondsLeft);
-        if (!left.empty() && (pw.charging || !pw.onAC)) g.rows.push_back(value(pw.charging ? "Until full" : "Remaining", left));
+        if (!left.empty() && (pw.charging || !pw.onAC)) g.rows.push_back(value(pw.charging ? tr("Until full") : tr("Remaining"), left));
         if (pw.health >= 0) {
-            g.rows.push_back(value("Battery Health", pw.health >= 80 ? "Normal" : "Service Recommended"));
-            g.rows.push_back(value("Maximum Capacity", pct(pw.health)));
+            g.rows.push_back(value(tr("Battery Health"), pw.health >= 80 ? tr("Normal") : tr("Service Recommended")));
+            g.rows.push_back(value(tr("Maximum Capacity"), pct(pw.health)));
         }
-        if (pw.cycles > 0) g.rows.push_back(value("Cycle Count", std::to_string(pw.cycles)));
+        if (pw.cycles > 0) g.rows.push_back(value(tr("Cycle Count"), std::to_string(pw.cycles)));
     } else {
-        g.rows.push_back(value("Power Source", "Power Adapter"));
+        g.rows.push_back(value(tr("Power Source"), tr("Power Adapter")));
     }
     p.groups.push_back(g);
     if (!pw.profiles.empty()) {
         static const std::map<std::string, std::string> names = {
-            {"power-saver", "Low Power"}, {"balanced", "Automatic"}, {"performance", "High Power"}};
+            {"power-saver", N_("Low Power")}, {"balanced", N_("Automatic")}, {"performance", N_("High Power")}};
         std::vector<std::string> opts;
         int sel = -1;
         for (size_t i = 0; i < pw.profiles.size(); i++) {
             auto it = names.find(pw.profiles[i]);
-            opts.push_back(it != names.end() ? it->second : cap(pw.profiles[i]));
+            opts.push_back(it != names.end() ? tr(it->second) : cap(pw.profiles[i]));
             if (pw.profiles[i] == pw.profile) sel = (int)i;
         }
         auto profs = pw.profiles;
         Group e;
-        e.rows.push_back(withDetail(popup("Energy Mode", opts, sel, [profs](int i) { S::setPowerProfile(profs[i]); }),
-                                    "Low Power saves energy; High Power may run the fans louder"));
+        e.rows.push_back(withDetail(popup(tr("Energy Mode"), opts, sel, [profs](int i) { S::setPowerProfile(profs[i]); }),
+                                    tr("Low Power saves energy; High Power may run the fans louder")));
         p.groups.push_back(e);
     }
-    Group o{"Options"};
-    o.rows.push_back(gsToggle("Show battery percentage in the menu bar", IFACE, "show-battery-percentage"));
-    o.rows.push_back(gsToggle("Slightly dim the display when idle", POWER, "idle-dim"));
+    Group o{tr("Options")};
+    o.rows.push_back(gsToggle(tr("Show battery percentage in the menu bar"), IFACE, "show-battery-percentage"));
+    o.rows.push_back(gsToggle(tr("Slightly dim the display when idle"), POWER, "idle-dim"));
     const std::vector<std::pair<std::string, std::string>> idle = {
-        {"suspend", "Sleep"}, {"hibernate", "Hibernate"}, {"blank", "Turn Display Off"}, {"nothing", "Do Nothing"}};
-    o.rows.push_back(gsEnum("When idle on battery", POWER, "sleep-inactive-battery-type", idle));
-    o.rows.push_back(gsIntChoice("Sleep on battery after", POWER, "sleep-inactive-battery-timeout",
-                                 {{300, "5 minutes"}, {600, "10 minutes"}, {900, "15 minutes"}, {1200, "20 minutes"},
-                                  {1800, "30 minutes"}, {3600, "1 hour"}}));
-    o.rows.push_back(gsEnum("When idle on power adapter", POWER, "sleep-inactive-ac-type", idle));
-    o.rows.push_back(gsEnum("Power button", POWER, "power-button-action",
-                            {{"suspend", "Sleep"}, {"hibernate", "Hibernate"}, {"interactive", "Ask"}, {"nothing", "Do Nothing"}}));
+        {"suspend", tr("Sleep")}, {"hibernate", tr("Hibernate")}, {"blank", tr("Turn Display Off")}, {"nothing", tr("Do Nothing")}};
+    o.rows.push_back(gsEnum(tr("When idle on battery"), POWER, "sleep-inactive-battery-type", idle));
+    o.rows.push_back(gsIntChoice(tr("Sleep on battery after"), POWER, "sleep-inactive-battery-timeout",
+                                 {{300, minutes(5)}, {600, minutes(10)}, {900, minutes(15)}, {1200, minutes(20)},
+                                  {1800, minutes(30)}, {3600, hours(1)}}));
+    o.rows.push_back(gsEnum(tr("When idle on power adapter"), POWER, "sleep-inactive-ac-type", idle));
+    o.rows.push_back(gsEnum(tr("Power button"), POWER, "power-button-action",
+                            {{"suspend", tr("Sleep")}, {"hibernate", tr("Hibernate")}, {"interactive", tr("Ask")}, {"nothing", tr("Do Nothing")}}));
     p.groups.push_back(o);
     return p;
 }
@@ -750,38 +775,38 @@ Page SystemSettings::batteryPage() {
 // ------------------------------------------------------------- General
 Page SystemSettings::generalPage() {
     Page p;
-    p.heroTitle = "General";
-    p.heroText = "Manage your overall setup and preferences for this computer, such as storage, login items and the date.";
+    p.heroTitle = tr("General");
+    p.heroText = tr("Manage your overall setup and preferences for this computer, such as storage, login items and the date.");
     p.heroIcon = "gearshape.fill";
     p.heroTile = cGray;
     Group a, b, c;
-    a.rows.push_back(withIcon(link("About", [this] { push("About", [this] { return about(); }); }), "desktopcomputer", cGray));
+    a.rows.push_back(withIcon(link(tr("About"), [this] { push(N_("About"), [this] { return about(); }); }), "desktopcomputer", cGray));
     {
         const upd::Status& u = upd::status();
-        std::string v = u.state == upd::State::Ready && !u.pkgs.empty() ? std::to_string(u.pkgs.size()) + " available"
-                      : u.state == upd::State::Installing ? "Installing…" : "";
+        std::string v = u.state == upd::State::Ready && !u.pkgs.empty() ? trf("%1 available", u.pkgs.size())
+                      : u.state == upd::State::Installing ? tr("Installing…") : "";
         if (upd::detect() != upd::Pm::None)
-            a.rows.push_back(withIcon(link("Software Update", [this] {
-                push("Software Update", [this] { return softwareUpdate(); });
+            a.rows.push_back(withIcon(link(tr("Software Update"), [this] {
+                push(N_("Software Update"), [this] { return softwareUpdate(); });
                 if (upd::status().state == upd::State::Idle) upd::check(false);
             }, v), "gearshape.fill", cGray));
     }
-    a.rows.push_back(withIcon(link("Storage", [this] { push("Storage", [this] { return storage(); }); }), "internaldrive.fill", cGray));
-    b.rows.push_back(withIcon(link("Login Items", [this] { push("Login Items", [this] { return loginItems(); }); }), "list.bullet", cGray));
-    b.rows.push_back(withIcon(link("Language & Region", [this] { push("Language & Region", [this] { return language(); }); }), "globe", cBlue));
-    b.rows.push_back(withIcon(link("Date & Time", [this] { push("Date & Time", [this] { return dateTime(); }); }), "calendar.badge.clock", cBlue));
-    c.rows.push_back(withIcon(link("Sharing", [this] { push("Sharing", [this] { return sharing(); }); }), "square.and.arrow.up.fill", cGray));
+    a.rows.push_back(withIcon(link(tr("Storage"), [this] { push(N_("Storage"), [this] { return storage(); }); }), "internaldrive.fill", cGray));
+    b.rows.push_back(withIcon(link(tr("Login Items"), [this] { push(N_("Login Items"), [this] { return loginItems(); }); }), "list.bullet", cGray));
+    b.rows.push_back(withIcon(link(tr("Language & Region"), [this] { push(N_("Language & Region"), [this] { return language(); }); }), "globe", cBlue));
+    b.rows.push_back(withIcon(link(tr("Date & Time"), [this] { push(N_("Date & Time"), [this] { return dateTime(); }); }), "calendar.badge.clock", cBlue));
+    c.rows.push_back(withIcon(link(tr("Sharing"), [this] { push(N_("Sharing"), [this] { return sharing(); }); }), "square.and.arrow.up.fill", cGray));
     p.groups = {a, b, c};
     return p;
 }
 
 void SystemSettings::rename() {
     const S::Machine& m = S::machine();
-    ask("Computer name", "Other computers on your local network see this computer by this name.", "Rename", false,
+    ask(tr("Computer name"), tr("Other computers on your local network see this computer by this name."), tr("Rename"), false,
         [this](const std::string& s) {
             if (s.empty()) return;
             S::setHostname(s, [this](bool ok, const std::string& e) {
-                if (!ok) alert("Could not rename this computer", e);
+                if (!ok) alert(tr("Could not rename this computer"), e);
                 redraw();
             });
         },
@@ -790,19 +815,15 @@ void SystemSettings::rename() {
 
 // ------------------------------------------------------- Software Update
 static std::string whenText(time_t t) {
-    if (!t) return "never";
+    if (!t) return trc("last checked", "never");
     time_t now = time(nullptr);
     tm a{}, b{};
     localtime_r(&t, &a);
     localtime_r(&now, &b);
-    char hm[16];
-    strftime(hm, sizeof hm, "%H:%M", &a);
-    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return std::string("Today at ") + hm;
-    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday - 1) return std::string("Yesterday at ") + hm;
-    char d[32];
-    strftime(d, sizeof d, "%e %b %Y", &a);
-    std::string s = d;
-    return s.substr(s.find_first_not_of(' '));
+    std::string hm = clockTime(a);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return trf("Today at %1", hm);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday - 1) return trf("Yesterday at %1", hm);
+    return i18n::strftime(tr("%b %-d, %Y"), a);
 }
 
 Page SystemSettings::softwareUpdate() {
@@ -816,22 +837,22 @@ Page SystemSettings::softwareUpdate() {
     std::string title, sub;
     switch (u.state) {
     case State::Idle:
-    case State::Checking: title = "Checking for updates…"; break;
+    case State::Checking: title = tr("Checking for updates…"); break;
     case State::Ready:
-        title = n ? (n == 1 ? "1 update is available" : std::to_string(n) + " updates are available") : "Your system is up to date";
+        title = n ? trn("%1 update is available", "%1 updates are available", n) : tr("Your system is up to date");
         break;
-    case State::Installing: title = "Installing updates…"; break;
+    case State::Installing: title = tr("Installing updates…"); break;
     case State::Done:
-        title = u.rebootRequired ? "Restart to finish installing updates"
-                                 : u.installed == 1 ? "1 update installed" : std::to_string(u.installed) + " updates installed";
+        title = u.rebootRequired ? tr("Restart to finish installing updates")
+                                 : trn("%1 update installed", "%1 updates installed", u.installed);
         break;
-    case State::Failed: title = "Couldn't update the system"; break;
+    case State::Failed: title = tr("Couldn't update the system"); break;
     }
     std::string os = m.os.empty() ? "SphereOS" : m.os;
     sub = os + " · " + upd::pmName(u.pm);
-    if (u.state == State::Installing) sub = u.stage.empty() ? "Preparing…" : u.stage;
-    else if (u.state == State::Failed) sub = u.error;
-    else if (u.state == State::Ready && n && security) sub = std::to_string(security) + (security == 1 ? " security update" : " security updates") + " · " + sub;
+    if (u.state == State::Installing) sub = u.stage.empty() ? tr("Preparing…") : u.stage.str();
+    else if (u.state == State::Failed) sub = u.error.str();
+    else if (u.state == State::Ready && n && security) sub = trn("%1 security update", "%1 security updates", security) + " · " + sub;
 
     Group g;
     Row hero;
@@ -888,25 +909,25 @@ Page SystemSettings::softwareUpdate() {
     };
     g.rows.push_back(hero);
     if (st == State::Ready && n) {
-        Row b = button("Install all updates now", "Update Now", [] { upd::install(); });
+        Row b = button(tr("Install all updates now"), tr("Update Now"), [] { upd::install(); });
         b.primary = true;
-        b.detail = "You'll be asked for your password.";
+        b.detail = tr("You'll be asked for your password.");
         g.rows.push_back(b);
     }
     if (st == State::Done && u.rebootRequired) {
-        Row b = button("Some updates need a restart", "Restart Now", [this] {
-            sheet_ = Sheet{true, false, false, false, "Restart now?", "Open apps will be closed.", "", "Restart",
+        Row b = button(tr("Some updates need a restart"), tr("Restart Now"), [this] {
+            sheet_ = Sheet{true, false, false, false, tr("Restart now?"), tr("Open apps will be closed."), "", tr("Restart"),
                            [](const std::string&) { S::sessionAction(S::SessionAction::Restart); }};
             redraw();
         });
         b.primary = true;
         g.rows.push_back(b);
     }
-    if (st == State::Failed) g.rows.push_back(button("Try again", "Try Again", [] { upd::check(false); }));
+    if (st == State::Failed) g.rows.push_back(button(tr("Try again"), tr("Try Again"), [] { upd::check(false); }));
     if (st == State::Ready || st == State::Done || st == State::Failed) {
-        Row c = button("Last checked: " + whenText(u.lastCheck), "Check Now", [] { upd::check(true); });
+        Row c = button(trf("Last checked: %1", whenText(u.lastCheck)), tr("Check Now"), [] { upd::check(true); });
         c.enabled = u.refreshable;
-        if (!u.refreshable) c.detail = "Install pacman-contrib to check for new updates.";
+        if (!u.refreshable) c.detail = tr("Install pacman-contrib to check for new updates.");
         g.rows.push_back(c);
     }
     p.groups.push_back(g);
@@ -920,23 +941,23 @@ Page SystemSettings::softwareUpdate() {
             if (!use.empty()) where = mir::host(ms.pac[(size_t)use[0]].url) + (use.size() > 1 ? " +" + std::to_string(use.size() - 1) : "");
         }
         Group sv;
-        sv.rows.push_back(withIcon(link("Download Server", [this] { openDownloadServer(); }, where), "globe", cBlue));
+        sv.rows.push_back(withIcon(link(tr("Download Server"), [this] { openDownloadServer(); }, where), "globe", cBlue));
         p.groups.push_back(sv);
     }
 
     if (!u.pkgs.empty()) {
         // the first five (security first); the rest on their own page
         constexpr int kShown = 5;
-        Group l{n == 1 ? "1 Update" : std::to_string(n) + " Updates"};
+        Group l{trn("%1 Update", "%1 Updates", n)};
         for (int i = 0; i < std::min(n, kShown); i++) l.rows.push_back(updateRow(u.pkgs[(size_t)i]));
         if (n > kShown)
-            l.rows.push_back(link("See More", [this] { push("All Updates", [this] { return allUpdates(); }); },
-                                  std::to_string(n - kShown) + " more"));
+            l.rows.push_back(link(tr("See More"), [this] { push(N_("All Updates"), [this] { return allUpdates(); }); },
+                                  trf("%1 more", n - kShown)));
         p.groups.push_back(l);
     }
     if (!u.log.empty() && st != State::Checking) {
         Group d;
-        d.rows.push_back(link("Show Details", [this] { push("Details", [this] { return updateLog(); }); }));
+        d.rows.push_back(link(tr("Show Details"), [this] { push(N_("Details"), [this] { return updateLog(); }); }));
         p.groups.push_back(d);
     }
     return p;
@@ -945,11 +966,18 @@ Page SystemSettings::softwareUpdate() {
 // ------------------------------------------------------- Download Server (mirrors)
 void SystemSettings::openDownloadServer() {
     if (!mir::busy()) mir::load();
-    push("Download Server", [this] { return downloadServer(); });
+    push(N_("Download Server"), [this] { return downloadServer(); });
+}
+
+// a country of the mirror list as shown: its English name, but the two made-up groups in words
+static std::string countryName(const std::string& c) {
+    if (c == "Other") return trc("mirror country", "Other");
+    if (c == "Added") return trc("mirror country", "Added");
+    return c;
 }
 
 static std::string msText(int ms) {
-    return ms == -2 ? "" : ms < 0 ? "No answer" : std::to_string(ms) + " ms";
+    return ms == -2 ? "" : ms < 0 ? tr("No answer") : std::to_string(ms) + " ms";
 }
 
 Page SystemSettings::downloadServer() {
@@ -957,9 +985,12 @@ Page SystemSettings::downloadServer() {
     const bool busy = mir::busy();
     Page p;
     auto ordinal = [](int i) {
+        int n = i + 1;
+        if (n == 1) return tr("First");
+        if (i18n::thai()) return trf("No. %1", n);   // ลำดับที่ 2
         static const char* sfx[] = {"th", "st", "nd", "rd"};
-        int n = i + 1, k = n % 100 >= 11 && n % 100 <= 13 ? 0 : n % 10 <= 3 ? n % 10 : 0;
-        return n == 1 ? std::string("First") : std::to_string(n) + sfx[k];
+        int k = n % 100 >= 11 && n % 100 <= 13 ? 0 : n % 10 <= 3 ? n % 10 : 0;
+        return std::to_string(n) + sfx[k];
     };
 
     if (m.pm == upd::Pm::Apt) {
@@ -973,22 +1004,23 @@ Page SystemSettings::downloadServer() {
             while (!a.empty() && a.back() == '/') a.pop_back();
             if (a == b) sel = (int)i;
         }
-        opts.push_back("Other…");
+        opts.push_back(tr("Other…"));
         std::string distro = m.distro == "ubuntu" ? "Ubuntu" : m.distro == "debian" ? "Debian" : m.distro;
-        Group g{"Download From", "Where " + distro + "'s software and updates are downloaded from."};
-        Row srv = popup("Server", opts, sel, [this, presets](int i) {
+        Group g{tr("Download From"), trf("Where %1's software and updates are downloaded from.", distro)};
+        Row srv = popup(tr("Server"), opts, sel, [this, presets](int i) {
             if (i < (int)presets.size()) { mir::setPrimary(presets[(size_t)i].uri); return; }
-            ask("Use a Different Server", "Enter the address of a mirror, for example https://mirror.example.org/ubuntu", "Use", false,
-                [](const std::string& s) { mir::setPrimary(s); }, mir::state().primary);
+            ask(tr("Use a Different Server"), trf("Enter the address of a mirror, for example %1", "https://mirror.example.org/ubuntu"),
+                tr("Use"), false, [](const std::string& s) { mir::setPrimary(s); }, mir::state().primary);
         });
-        srv.detail = m.primary.empty() ? "No server found in the software sources" : m.primary;
+        srv.detail = m.primary.empty() ? tr("No server found in the software sources") : m.primary;
         srv.enabled = !busy;
         g.rows.push_back(withIcon(srv, "globe", cBlue));
 
         // ---- speed test
-        Row t = button(m.running == mir::Op::Probe ? "Testing servers…" : "Find the fastest server", "Test Speed", [] { mir::probe(); });
+        Row t = button(m.running == mir::Op::Probe ? tr("Testing servers…") : tr("Find the fastest server"), tr("Test Speed"),
+                       [] { mir::probe(); });
         t.enabled = !busy;
-        t.detail = "Times the servers near you; this takes a few seconds.";
+        t.detail = tr("Times the servers near you; this takes a few seconds.");
         g.rows.push_back(t);
         int shown = 0;
         for (auto& pr : m.probes) {
@@ -1002,26 +1034,26 @@ Page SystemSettings::downloadServer() {
         p.groups.push_back(g);
 
         // ---- components
-        static const std::map<std::string, std::string> what = {
-            {"main", m.distro == "ubuntu" ? "Free software supported by Canonical" : "Free software"},
-            {"restricted", "Proprietary drivers for devices"},
-            {"universe", "Free software maintained by the community"},
-            {"multiverse", "Software restricted by copyright or legal issues"},
-            {"contrib", "Free software that depends on non-free software"},
-            {"non-free", "Software with restrictive licences"},
-            {"non-free-firmware", "Firmware for devices"}};
-        Group c{"Software from " + distro};
+        const std::map<std::string, const char*> what = {
+            {"main", m.distro == "ubuntu" ? N_("Free software supported by Canonical") : N_("Free software")},
+            {"restricted", N_("Proprietary drivers for devices")},
+            {"universe", N_("Free software maintained by the community")},
+            {"multiverse", N_("Software restricted by copyright or legal issues")},
+            {"contrib", N_("Free software that depends on non-free software")},
+            {"non-free", N_("Software with restrictive licences")},
+            {"non-free-firmware", N_("Firmware for devices")}};
+        Group c{trf("Software from %1", distro)};
         for (auto& comp : mir::aptComponents()) {
             auto it = what.find(comp);
             Row r = toggle(comp, mir::compOn(comp), [comp](bool on) { mir::setComp(comp, on); },
-                           it == what.end() ? "" : it->second);
+                           it == what.end() ? "" : tr(it->second));
             r.enabled = !busy && !(comp == "main");
             c.rows.push_back(r);
         }
         p.groups.push_back(c);
 
         // ---- everything else: PPAs, vendors
-        Group o{"Other Software"};
+        Group o{tr("Other Software")};
         for (int i = 0; i < (int)m.entries.size(); i++) {
             const mir::AptEntry& e = m.entries[(size_t)i];
             if (mir::isPrimary(e) || e.uris.empty()) continue;
@@ -1031,22 +1063,26 @@ Page SystemSettings::downloadServer() {
             Row r = toggle(mir::host(e.uris[0]) + (suite.empty() || suite == "/" || suite == "./" ? "" : "  " + suite), e.enabled,
                            [i](bool on) { mir::setEntryEnabled(i, on); });
             std::string types;
-            for (auto& ty : e.types) types += (types.empty() ? "" : ", ") + std::string(ty == "deb-src" ? "Source" : "Binary");
+            bool binaryOnly = true;
+            for (auto& ty : e.types) {
+                types += (types.empty() ? "" : ", ") + (ty == "deb-src" ? tr("Source") : tr("Binary"));
+                binaryOnly = binaryOnly && ty != "deb-src";
+            }
             std::string comps;
             for (auto& x : e.comps) comps += (comps.empty() ? "" : " ") + x;
-            r.detail = file + (comps.empty() ? "" : " · " + comps) + (types == "Binary" ? "" : " · " + types);
+            r.detail = file + (comps.empty() ? "" : " · " + comps) + (binaryOnly && e.types.size() == 1 ? "" : " · " + types);
             r.enabled = !busy;
             o.rows.push_back(r);
         }
-        if (o.rows.empty()) o.rows.push_back(value("No other software sources", ""));
+        if (o.rows.empty()) o.rows.push_back(value(tr("No other software sources"), ""));
         p.groups.push_back(o);
     } else if (m.pm == upd::Pm::Pacman) {
         // ---- in use, in order
         auto use = mir::pacInUse();
-        Group g{"Mirrors in Use", "pacman tries them in this order and moves on when one fails."};
+        Group g{tr("Mirrors in Use"), tr("pacman tries them in this order and moves on when one fails.")};
         std::vector<std::string> order;
         for (size_t i = 0; i < use.size(); i++) order.push_back(ordinal((int)i));
-        order.push_back("Don't Use");
+        order.push_back(tr("Don't Use"));
         for (size_t i = 0; i < use.size(); i++) {
             const mir::PacMirror& pm = m.pac[(size_t)use[i]];
             std::string url = pm.url;
@@ -1056,13 +1092,13 @@ Page SystemSettings::downloadServer() {
                 else mir::moveTo(url, k);
             });
             std::string ms = msText(mir::probeMs(url));
-            r.detail = pm.country + (ms.empty() ? "" : " · " + ms);
+            r.detail = countryName(pm.country) + (ms.empty() ? "" : " · " + ms);
             r.enabled = !busy && !(n == 1);
             g.rows.push_back(r);
         }
-        if (use.empty()) g.rows.push_back(value("No mirror is in use", "pacman can't download anything"));
-        Row add = button("Add a mirror by its address", "Add…", [this] {
-            ask("Add a Mirror", "Enter the mirror's address, for example https://mirror.example.org/archlinux", "Add", false,
+        if (use.empty()) g.rows.push_back(value(tr("No mirror is in use"), tr("pacman can't download anything")));
+        Row add = button(tr("Add a mirror by its address"), tr("Add…"), [this] {
+            ask(tr("Add a Mirror"), trf("Enter the mirror's address, for example %1", "https://mirror.example.org/archlinux"), tr("Add"), false,
                 [](const std::string& s) { mir::addMirror(s); });
         });
         add.enabled = !busy;
@@ -1070,28 +1106,31 @@ Page SystemSettings::downloadServer() {
         p.groups.push_back(g);
 
         // ---- the others, by country
-        Group c{"More Mirrors"};
+        Group c{tr("More Mirrors")};
         int sel = -1;
-        for (size_t i = 0; i < m.countries.size(); i++)
+        std::vector<std::string> countries;
+        for (size_t i = 0; i < m.countries.size(); i++) {
+            countries.push_back(countryName(m.countries[i]));
             if (m.countries[i] == m.country) sel = (int)i;
-        Row cr = popup("Country", m.countries, sel, [](int i) {
+        }
+        Row cr = popup(tr("Country"), countries, sel, [](int i) {
             const auto& cs = mir::state().countries;
             if (i >= 0 && i < (int)cs.size()) mir::setCountry(cs[(size_t)i]);
         });
         cr.enabled = !busy;
         c.rows.push_back(withIcon(cr, "globe", cBlue));
-        Row f = button(m.running == mir::Op::Fetch ? "Downloading the mirror list…" : "Latest mirrors from archlinux.org", "Update List",
-                       [] { mir::fetchCountry(); });
+        Row f = button(m.running == mir::Op::Fetch ? tr("Downloading the mirror list…") : tr("Latest mirrors from archlinux.org"),
+                       tr("Update List"), [] { mir::fetchCountry(); });
         f.enabled = !busy;
         c.rows.push_back(f);
-        Row t = button(m.running == mir::Op::Probe ? "Testing mirrors…" : "Test the mirrors in use and in " + m.country, "Test Speed",
-                       [] { mir::probe(); });
+        Row t = button(m.running == mir::Op::Probe ? tr("Testing mirrors…") : trf("Test the mirrors in use and in %1", countryName(m.country)),
+                       tr("Test Speed"), [] { mir::probe(); });
         t.enabled = !busy;
         c.rows.push_back(t);
         int ok = 0;
         for (auto& pr : m.probes) ok += pr.ms >= 0;
         if (ok) {
-            Row u = button("Use the " + std::to_string(std::min(ok, 3)) + " fastest, in order", "Use Fastest", [] { mir::useFastest(3); });
+            Row u = button(trf("Use the %1 fastest, in order", std::min(ok, 3)), tr("Use Fastest"), [] { mir::useFastest(3); });
             u.enabled = !busy;
             c.rows.push_back(u);
         }
@@ -1113,30 +1152,31 @@ Page SystemSettings::downloadServer() {
             r.enabled = !busy;
             c.rows.push_back(r);
         }
-        if (rest.empty()) c.rows.push_back(value("No other mirrors in " + (m.country.empty() ? std::string("this list") : m.country), ""));
+        if (rest.empty())
+            c.rows.push_back(value(m.country.empty() ? tr("No other mirrors in this list") : trf("No other mirrors in %1", countryName(m.country)), ""));
         p.groups.push_back(c);
     } else {
         Group g;
-        g.rows.push_back(value("No supported package manager", "apt or pacman"));
+        g.rows.push_back(value(tr("No supported package manager"), tr("apt or pacman")));
         p.groups.push_back(g);
         return p;
     }
 
     // ---- saving
     Group s;
-    if (!m.error.empty()) s.rows.push_back(withIcon(value(m.error, ""), "exclamationmark.triangle.fill", cOrange));
-    else if (!m.info.empty() && !busy) s.rows.push_back(withIcon(value(m.info, ""), "checkmark", cGreen));
+    if (!m.error.empty()) s.rows.push_back(withIcon(value(m.error.str(), ""), "exclamationmark.triangle.fill", cOrange));
+    else if (!m.info.empty() && !busy) s.rows.push_back(withIcon(value(m.info.str(), ""), "checkmark", cGreen));
     const bool dirty = mir::dirty();
     if (m.running == mir::Op::Apply) {
-        s.rows.push_back(value("Saving and reloading the package lists…", ""));
+        s.rows.push_back(value(tr("Saving and reloading the package lists…"), ""));
     } else {
-        Row rv = button(dirty ? "You have changes that aren't saved yet" : "No changes", "Revert", [] { mir::load(); });
+        Row rv = button(dirty ? tr("You have changes that aren't saved yet") : tr("No changes"), tr("Revert"), [] { mir::load(); });
         rv.enabled = dirty && !busy;
         s.rows.push_back(rv);
-        Row ap = button("Save the changes and reload the package lists", "Apply", [] { mir::apply(); });
+        Row ap = button(tr("Save the changes and reload the package lists"), tr("Apply"), [] { mir::apply(); });
         ap.primary = true;
         ap.enabled = dirty && !busy;
-        ap.detail = "You'll be asked for your password. A copy of each file is kept as .sphere-bak.";
+        ap.detail = trf("You'll be asked for your password. A copy of each file is kept as %1.", ".sphere-bak");
         s.rows.push_back(ap);
     }
     p.groups.push_back(s);
@@ -1145,7 +1185,7 @@ Page SystemSettings::downloadServer() {
 
 Row SystemSettings::updateRow(const upd::Pkg& k) {
     Row r = value(k.name, k.from.empty() ? k.to : k.from + "  →  " + k.to);
-    if (k.security) r.detail = "Security · " + k.repo;
+    if (k.security) r.detail = trf("Security · %1", k.repo);
     else if (!k.repo.empty()) r.detail = k.repo;
     if (k.security) r.trail = {"lock.fill"};
     return r;
@@ -1155,14 +1195,14 @@ Page SystemSettings::allUpdates() {
     const auto& pkgs = upd::status().pkgs;
     const int n = (int)pkgs.size();
     Page p;
-    Group sec{"Security Updates"}, other{"Other Updates"};
+    Group sec{tr("Security Updates")}, other{tr("Other Updates")};
     for (auto& k : pkgs) (k.security ? sec : other).rows.push_back(updateRow(k));
-    if (sec.rows.empty()) other.title = n == 1 ? "1 Update" : std::to_string(n) + " Updates";
+    if (sec.rows.empty()) other.title = trn("%1 Update", "%1 Updates", n);
     if (!sec.rows.empty()) p.groups.push_back(sec);
     if (!other.rows.empty()) p.groups.push_back(other);
     if (n == 0) {   // installed meanwhile
         Group g;
-        g.rows.push_back(value("No updates", ""));
+        g.rows.push_back(value(tr("No updates"), ""));
         p.groups.push_back(g);
     }
     return p;
@@ -1171,7 +1211,7 @@ Page SystemSettings::allUpdates() {
 Page SystemSettings::updateLog() {
     const auto& log = upd::status().log;
     Page p;
-    Group g{"Package manager output"};
+    Group g{tr("Package manager output")};
     Row out;
     out.kind = Kind::Custom;
     size_t first = log.size() > 200 ? log.size() - 200 : 0;
@@ -1199,37 +1239,40 @@ Page SystemSettings::about() {
     Page p;
     p.heroIcon = "sphere";
     p.heroTitle = !m.model.empty() ? m.model : "SphereOS";
-    p.heroText = "SphereOS Golden Gate · Version 0.2";
-    static const std::string cpu = sysinfo::cpuModel(), mem = sysinfo::memoryTotal();
+    p.heroText = trf("SphereOS %1 · Version %2", "Golden Gate", "0.2");
+    // read once per language (the CPU line is translated: "(8 threads)")
+    static i18n::Lang cachedFor = (i18n::Lang)-1;
+    static std::string cpu, mem;
+    if (cachedFor != i18n::lang()) cachedFor = i18n::lang(), cpu = sysinfo::cpuModel(), mem = sysinfo::memoryTotal();
     static const std::string gpu = r().glRendererName();
     Group g;
-    g.rows.push_back(link("Name", [this] { rename(); }, m.prettyName.empty() ? m.hostname : m.prettyName));
-    if (!m.vendor.empty()) g.rows.push_back(value("Manufacturer", m.vendor));
-    if (!m.chassis.empty()) g.rows.push_back(value("Chassis", cap(m.chassis)));
-    g.rows.push_back(value("Processor", cpu));
-    g.rows.push_back(value("Memory", mem));
-    g.rows.push_back(value("Graphics", gpu));
+    g.rows.push_back(link(tr("Name"), [this] { rename(); }, m.prettyName.empty() ? m.hostname : m.prettyName));
+    if (!m.vendor.empty()) g.rows.push_back(value(tr("Manufacturer"), m.vendor));
+    if (!m.chassis.empty()) g.rows.push_back(value(tr("Chassis"), chassisName(m.chassis)));
+    g.rows.push_back(value(tr("Processor"), cpu));
+    g.rows.push_back(value(tr("Memory"), mem));
+    g.rows.push_back(value(tr("Graphics"), gpu));
     p.groups.push_back(g);
-    Group os{"Operating System"};
+    Group os{tr("Operating System")};
     os.rows.push_back(value("SphereOS", "Golden Gate 0.2"));
-    if (!m.os.empty()) os.rows.push_back(value("Distribution", m.os));
-    os.rows.push_back(value("Kernel", m.kernel));
+    if (!m.os.empty()) os.rows.push_back(value(tr("Distribution"), m.os));
+    os.rows.push_back(value(tr("Kernel"), m.kernel));
     const char* wd = getenv("WAYLAND_DISPLAY");
     const char* cur = getenv("XDG_CURRENT_DESKTOP");
-    os.rows.push_back(value("Session", std::string(cur && *cur ? cur : "Wayland").substr(0, std::string(cur && *cur ? cur : "Wayland").find(':')) + " · " + (wd ? wd : "wayland-0")));
+    os.rows.push_back(value(tr("Session"), std::string(cur && *cur ? cur : "Wayland").substr(0, std::string(cur && *cur ? cur : "Wayland").find(':')) + " · " + (wd ? wd : "wayland-0")));
     p.groups.push_back(os);
-    Group d{"Displays"};
+    Group d{tr("Displays")};
     for (auto& mo : S::monitors()) {
         char s[96];
         snprintf(s, sizeof s, "%d × %d · %.0f Hz", mo.width, mo.height, mo.refresh);
-        d.rows.push_back(withIcon(value(mo.builtin ? "Built-in Display" : mo.product, s), "display", cBlue));
+        d.rows.push_back(withIcon(value(mo.builtin ? tr("Built-in Display") : mo.product, s), "display", cBlue));
     }
     if (!d.rows.empty()) p.groups.push_back(d);
-    Group st{"Storage"};
+    Group st{tr("Storage")};
     for (auto& v : S::volumes())
         st.rows.push_back(withIcon(value(v.mount == "/" ? "Sphere HD" : v.mount.substr(v.mount.rfind('/') + 1),
-                                         bytes(v.free) + " available of " + bytes(v.total)), "internaldrive.fill", cGray));
-    st.rows.push_back(link("Storage Settings…", [this] { push("Storage", [this] { return storage(); }); }));
+                                         trf("%1 available of %2", bytes(v.free), bytes(v.total))), "internaldrive.fill", cGray));
+    st.rows.push_back(link(tr("Storage Settings…"), [this] { push(N_("Storage"), [this] { return storage(); }); }));
     p.groups.push_back(st);
     return p;
 }
@@ -1244,7 +1287,7 @@ Page SystemSettings::storage() {
         bar.height = 70;
         uint64_t used = v.total - v.free;
         float frac = v.total ? (float)used / v.total : 0;
-        std::string txt = bytes(used) + " of " + bytes(v.total) + " used";
+        std::string txt = trf("%1 of %2 used", bytes(used), bytes(v.total));
         bar.custom = [this, frac, txt](ui::Node& n) {
             auto& L = layout();
             auto& R = r();
@@ -1260,54 +1303,72 @@ Page SystemSettings::storage() {
             n.add(b);
         };
         g.rows.push_back(bar);
-        g.rows.push_back(value("Device", v.device));
-        g.rows.push_back(value("Format", v.fs));
-        g.rows.push_back(value("Available", bytes(v.free)));
+        g.rows.push_back(value(tr("Device"), v.device));
+        g.rows.push_back(value(tr("Format"), v.fs));
+        g.rows.push_back(value(tr("Available"), bytes(v.free)));
         p.groups.push_back(g);
     }
-    Group t{"Recommendations"};
-    t.rows.push_back(gsToggle("Empty Trash automatically", PRIV, "remove-old-trash-files", false,
-                              "Delete items that have been in the Trash for a while"));
-    t.rows.push_back(gsToggle("Remove old temporary files", PRIV, "remove-old-temp-files"));
+    Group t{tr("Recommendations")};
+    t.rows.push_back(gsToggle(tr("Empty Trash automatically"), PRIV, "remove-old-trash-files", false,
+                              tr("Delete items that have been in the Trash for a while")));
+    t.rows.push_back(gsToggle(tr("Remove old temporary files"), PRIV, "remove-old-temp-files"));
     p.groups.push_back(t);
     return p;
 }
 
 Page SystemSettings::loginItems() {
     Page p;
-    Group g{"Open at Login", "These items open automatically when you log in."};
+    Group g{tr("Open at Login"), tr("These items open automatically when you log in.")};
     for (auto& li : S::loginItems()) {
         std::string id = li.id;
         Row r = toggle(li.name, li.enabled, [id](bool v) { S::setLoginItemEnabled(id, v); });
         r.detail = li.exec.size() > 60 ? li.exec.substr(0, 57) + "…" : li.exec;
         g.rows.push_back(r);
     }
-    if (g.rows.empty()) g.rows.push_back(value("No login items", ""));
+    if (g.rows.empty()) g.rows.push_back(value(tr("No login items"), ""));
     p.groups.push_back(g);
     return p;
+}
+
+void SystemSettings::setLanguage(const std::string& code) {
+    settings().setStr("language", code);   // "" (follow the system), "en", "th"
+    saveSettings();                        // the shell tells the other apps; not this one
+    if (i18n::reload()) languageChanged();
+    redraw();
 }
 
 Page SystemSettings::language() {
     const S::Machine& m = S::machine();
     Page p;
-    Group g{"Preferred Languages"};
+    Group g{tr("Preferred Languages"), tr("The language of menus, dialogs and apps.")};
+    // each language by its own name, whatever the language of the moment
+    static const char* codes[] = {"", "en", "th"};
+    std::string cur = i18n::setting();
+    int sel = cur == "en" ? 1 : cur == "th" ? 2 : 0;
+    Row lr = withIcon(popup(tr("Language"), {tr("Automatic"), "English", "ไทย"}, sel,
+                            [this](int i) { setLanguage(codes[std::clamp(i, 0, 2)]); }),
+                      "globe", cBlue);
+    lr.detail = sel == 0 ? trf("Automatic: the system's language (%1)", i18n::thai() ? "ไทย" : "English") : "";
+    g.rows.push_back(lr);
     const char* lang = getenv("LANG");
-    g.rows.push_back(withIcon(value("System language", m.locale.empty() ? (lang ? lang : "C") : m.locale), "globe", cBlue));
+    g.rows.push_back(value(tr("System language"), m.locale.empty() ? (lang ? lang : "C") : m.locale));
     p.groups.push_back(g);
-    Group r;
+    Group r{tr("Region")};
     std::string region = S::gsString("org.gnome.system.locale", "region");
-    r.rows.push_back(value("Region formats", region.empty() ? (m.locale.empty() ? "Default" : m.locale) : region));
-    r.rows.push_back(link("Time zone", [this] { push("Time Zone", [this] { return timezonePicker(); }); }, m.timezone));
-    r.rows.push_back(gsEnum("Time format", IFACE, "clock-format", {{"24h", "24-Hour"}, {"12h", "12-Hour"}}));
-    char buf[64];
+    r.rows.push_back(value(tr("Region formats"), region.empty() ? (m.locale.empty() ? tr("Default") : m.locale) : region));
+    r.rows.push_back(link(tr("Time zone"), [this] { push(N_("Time Zone"), [this] { return timezonePicker(); }); }, m.timezone));
+    r.rows.push_back(gsEnum(tr("Time format"), IFACE, "clock-format", {{"24h", tr("24-Hour")}, {"12h", tr("12-Hour")}}));
     time_t t = time(nullptr);
-    strftime(buf, sizeof buf, "%A, %d %B %Y", localtime(&t));
-    r.rows.push_back(value("Date format", buf));
+    tm now{};
+    localtime_r(&t, &now);
+    Row df = value(tr("Date format"), i18n::strftime(tr("%A, %B %-d, %Y"), now));
+    df.detail = i18n::strftime(tr("%b %-d, %Y"), now) + "  " + clockTime(now);
+    r.rows.push_back(df);
     p.groups.push_back(r);
-    Group k{"Input Sources"};
+    Group k{tr("Input Sources")};
     for (auto& [type, id] : S::inputSources())
-        k.rows.push_back(withIcon(value(id, type == "xkb" ? "Keyboard layout" : cap(type)), "keyboard.fill", cGray));
-    if (k.rows.empty() && !m.keymap.empty()) k.rows.push_back(value("Keyboard layout", m.keymap));
+        k.rows.push_back(withIcon(value(id, type == "xkb" ? tr("Keyboard layout") : cap(type)), "keyboard.fill", cGray));
+    if (k.rows.empty() && !m.keymap.empty()) k.rows.push_back(value(tr("Keyboard layout"), m.keymap));
     if (!k.rows.empty()) p.groups.push_back(k);
     return p;
 }
@@ -1316,24 +1377,25 @@ Page SystemSettings::dateTime() {
     const S::Machine& m = S::machine();
     Page p;
     Group g;
-    char buf[64];
     time_t t = time(nullptr);
-    strftime(buf, sizeof buf, S::gsString(IFACE, "clock-format") == "12h" ? "%d %b %Y  %I:%M %p" : "%d %b %Y  %H:%M", localtime(&t));
-    Row ntp = toggle("Set time and date automatically", m.ntp, [](bool v) { S::setNtp(v); }, "Synchronized with network time (NTP)");
+    tm now{};
+    localtime_r(&t, &now);
+    std::string when = i18n::strftime(clock12() ? tr("%b %-d, %Y at %-I:%M %p") : tr("%b %-d, %Y at %H:%M"), now);
+    Row ntp = toggle(tr("Set time and date automatically"), m.ntp, [](bool v) { S::setNtp(v); }, tr("Synchronized with network time (NTP)"));
     ntp.enabled = m.canNtp;
     g.rows.push_back(ntp);
-    g.rows.push_back(value("Date and time", buf));
+    g.rows.push_back(value(tr("Date and time"), when));
     p.groups.push_back(g);
     Group z;
-    z.rows.push_back(gsToggle("Set time zone automatically", "org.gnome.desktop.datetime", "automatic-timezone", false,
-                              "Uses your current location"));
-    z.rows.push_back(link("Time zone", [this] { push("Time Zone", [this] { return timezonePicker(); }); }, m.timezone));
+    z.rows.push_back(gsToggle(tr("Set time zone automatically"), "org.gnome.desktop.datetime", "automatic-timezone", false,
+                              tr("Uses your current location")));
+    z.rows.push_back(link(tr("Time zone"), [this] { push(N_("Time Zone"), [this] { return timezonePicker(); }); }, m.timezone));
     p.groups.push_back(z);
-    Group c{"Clock"};
-    c.rows.push_back(gsEnum("Time format", IFACE, "clock-format", {{"24h", "24-Hour"}, {"12h", "12-Hour"}}));
-    c.rows.push_back(gsToggle("Show the day of the week", IFACE, "clock-show-weekday"));
-    c.rows.push_back(gsToggle("Show the date", IFACE, "clock-show-date"));
-    c.rows.push_back(gsToggle("Display the time with seconds", IFACE, "clock-show-seconds"));
+    Group c{tr("Clock")};
+    c.rows.push_back(gsEnum(tr("Time format"), IFACE, "clock-format", {{"24h", tr("24-Hour")}, {"12h", tr("12-Hour")}}));
+    c.rows.push_back(gsToggle(tr("Show the day of the week"), IFACE, "clock-show-weekday"));
+    c.rows.push_back(gsToggle(tr("Show the date"), IFACE, "clock-show-date"));
+    c.rows.push_back(gsToggle(tr("Display the time with seconds"), IFACE, "clock-show-seconds"));
     p.groups.push_back(c);
     return p;
 }
@@ -1345,11 +1407,11 @@ Page SystemSettings::timezonePicker() {
     std::map<std::string, Group> regions;
     for (auto& tz : all) {
         auto slash = tz.find('/');
-        std::string region = slash == std::string::npos ? "Other" : tz.substr(0, slash);
+        std::string region = slash == std::string::npos ? "" : tz.substr(0, slash);   // "": UTC, GMT... last
         std::string city = slash == std::string::npos ? tz : tz.substr(slash + 1);
         for (auto& ch : city) if (ch == '_') ch = ' ';
         Group& g = regions[region];
-        g.title = region;
+        g.title = region.empty() ? trc("time zones", "Other") : region;
         g.rows.push_back(check(city, tz == cur, [this, tz] {
             S::setTimezone(tz);
             back();
@@ -1358,22 +1420,23 @@ Page SystemSettings::timezonePicker() {
     std::string curRegion = cur.substr(0, cur.find('/'));
     if (regions.count(curRegion)) p.groups.push_back(regions[curRegion]);   // current region first
     for (auto& [k, g] : regions)
-        if (k != curRegion) p.groups.push_back(g);
+        if (k != curRegion && !k.empty()) p.groups.push_back(g);
+    if (regions.count("") && !curRegion.empty()) p.groups.push_back(regions[""]);
     return p;
 }
 
 Page SystemSettings::sharing() {
     Page p;
     Group g;
-    g.rows.push_back(withIcon(link("Local hostname", [this] { rename(); }, S::machine().hostname + ".local"), "desktopcomputer", cGray));
+    g.rows.push_back(withIcon(link(tr("Local hostname"), [this] { rename(); }, S::machine().hostname + ".local"), "desktopcomputer", cGray));
     p.groups.push_back(g);
-    Group s{"Services", "Running system services (systemd). Start or stop them with administrator rights."};
+    Group s{tr("Services"), tr("Running system services (systemd). Start or stop them with administrator rights.")};
     static const std::tuple<const char*, const char*, const char*> svcs[] = {
-        {"Remote Login (SSH)", "ssh", "terminal.fill"}, {"File Sharing (Samba)", "smbd", "folder.fill"},
-        {"Printer Sharing (CUPS)", "cups", "printer.fill"}, {"Local Network Discovery (Avahi)", "avahi-daemon", "network"},
-        {"Remote Desktop", "gnome-remote-desktop", "display"}};
+        {N_("Remote Login (SSH)"), "ssh", "terminal.fill"}, {N_("File Sharing (Samba)"), "smbd", "folder.fill"},
+        {N_("Printer Sharing (CUPS)"), "cups", "printer.fill"}, {N_("Local Network Discovery (Avahi)"), "avahi-daemon", "network"},
+        {N_("Remote Desktop"), "gnome-remote-desktop", "display"}};
     for (auto& [label, unit, sym] : svcs)
-        s.rows.push_back(withIcon(value(label, serviceActive(unit) ? "On" : "Off"), sym, cGray));
+        s.rows.push_back(withIcon(value(tr(label), serviceActive(unit) ? tr("On") : tr("Off")), sym, cGray));
     p.groups.push_back(s);
     return p;
 }
@@ -1381,43 +1444,43 @@ Page SystemSettings::sharing() {
 // ------------------------------------------------------- Accessibility
 Page SystemSettings::accessibility() {
     Page p;
-    p.heroTitle = "Accessibility";
-    p.heroText = "Personalize this computer in ways that work best for you with accessibility features.";
+    p.heroTitle = tr("Accessibility");
+    p.heroText = tr("Personalize this computer in ways that work best for you with accessibility features.");
     p.heroIcon = "accessibility";
     p.heroTile = cBlue;
-    Group v{"Vision"};
-    v.rows.push_back(withIcon(gsToggle("Screen Reader", A11Y, "screen-reader-enabled", false, "Describes items on the screen aloud"),
+    Group v{tr("Vision")};
+    v.rows.push_back(withIcon(gsToggle(tr("Screen Reader"), A11Y, "screen-reader-enabled", false, tr("Describes items on the screen aloud")),
                               "person.wave.2.fill", cBlue));
-    v.rows.push_back(withIcon(gsToggle("Zoom", A11Y, "screen-magnifier-enabled", false, "Magnify the screen"), "plus.magnifyingglass", cBlue));
-    v.rows.push_back(withIcon(gsToggle("Increase contrast", "org.gnome.desktop.a11y.interface", "high-contrast"), "circle.lefthalf.filled", cBlue));
-    v.rows.push_back(withIcon(gsToggle("Reduce motion", IFACE, "enable-animations", true), "display", cBlue));
+    v.rows.push_back(withIcon(gsToggle(tr("Zoom"), A11Y, "screen-magnifier-enabled", false, tr("Magnify the screen")), "plus.magnifyingglass", cBlue));
+    v.rows.push_back(withIcon(gsToggle(tr("Increase contrast"), "org.gnome.desktop.a11y.interface", "high-contrast"), "circle.lefthalf.filled", cBlue));
+    v.rows.push_back(withIcon(gsToggle(tr("Reduce motion"), IFACE, "enable-animations", true), "display", cBlue));
     {
         double f = S::gsDouble(IFACE, "text-scaling-factor", 1);
         std::vector<double> vals = {0.9, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0};
-        std::vector<std::string> names = {"Small", "Default", "Medium", "Large", "Larger", "Extra Large", "Largest"};
+        std::vector<std::string> names = {tr("Small"), tr("Default"), tr("Medium"), tr("Large"), tr("Larger"), tr("Extra Large"), tr("Largest")};
         int sel = -1;
         for (size_t i = 0; i < vals.size(); i++)
             if (std::fabs(vals[i] - f) < 0.01) sel = (int)i;
-        Row r = withIcon(popup("Text size", names, sel, [vals](int i) { S::gsSetDouble(IFACE, "text-scaling-factor", vals[i]); }),
+        Row r = withIcon(popup(tr("Text size"), names, sel, [vals](int i) { S::gsSetDouble(IFACE, "text-scaling-factor", vals[i]); }),
                          "textformat.size", cBlue);
         r.enabled = S::gsHas(IFACE, "text-scaling-factor");
         v.rows.push_back(r);
     }
-    v.rows.push_back(withIcon(gsIntChoice("Pointer size", IFACE, "cursor-size",
-                                          {{24, "Default"}, {32, "Medium"}, {48, "Large"}, {64, "Larger"}, {96, "Largest"}}),
+    v.rows.push_back(withIcon(gsIntChoice(tr("Pointer size"), IFACE, "cursor-size",
+                                          {{24, tr("Default")}, {32, tr("Medium")}, {48, tr("Large")}, {64, tr("Larger")}, {96, tr("Largest")}}),
                               "cursorarrow", cBlue));
     p.groups.push_back(v);
-    Group h{"Hearing"};
-    h.rows.push_back(withIcon(gsToggle("Flash the screen", WM, "visual-bell", false, "Flash the screen when an alert sound occurs"),
+    Group h{tr("Hearing")};
+    h.rows.push_back(withIcon(gsToggle(tr("Flash the screen"), WM, "visual-bell", false, tr("Flash the screen when an alert sound occurs")),
                               "ear", cBlue));
     p.groups.push_back(h);
-    Group m{"Motor"};
-    m.rows.push_back(withIcon(gsToggle("On-screen keyboard", A11Y, "screen-keyboard-enabled"), "keyboard.fill", cBlue));
-    m.rows.push_back(withIcon(gsToggle("Sticky keys", A11YK, "stickykeys-enable", false, "Press modifier keys one at a time"),
+    Group m{tr("Motor")};
+    m.rows.push_back(withIcon(gsToggle(tr("On-screen keyboard"), A11Y, "screen-keyboard-enabled"), "keyboard.fill", cBlue));
+    m.rows.push_back(withIcon(gsToggle(tr("Sticky keys"), A11YK, "stickykeys-enable", false, tr("Press modifier keys one at a time")),
                               "keyboard.fill", cBlue));
-    m.rows.push_back(withIcon(gsToggle("Slow keys", A11YK, "slowkeys-enable", false, "Delay between a key press and its acceptance"),
+    m.rows.push_back(withIcon(gsToggle(tr("Slow keys"), A11YK, "slowkeys-enable", false, tr("Delay between a key press and its acceptance")),
                               "keyboard.fill", cBlue));
-    m.rows.push_back(withIcon(gsToggle("Mouse keys", A11YK, "mousekeys-enable", false, "Move the pointer with the numeric keypad"),
+    m.rows.push_back(withIcon(gsToggle(tr("Mouse keys"), A11YK, "mousekeys-enable", false, tr("Move the pointer with the numeric keypad")),
                               "computermouse.fill", cBlue));
     p.groups.push_back(m);
     return p;
@@ -1436,8 +1499,8 @@ Page SystemSettings::appearance() {
         auto& L = layout();
         auto& R = r();
         n.row().align(YGAlignCenter).pad(14, 0).gap(6);
-        n.add(L.label("Appearance", Regular, 13, kInk).grow());
-        const char* names[3] = {"Light", "Dark", "Auto"};
+        n.add(L.label(tr("Appearance"), Regular, 13, kInk).grow());
+        const char* names[3] = {N_("Light"), N_("Dark"), N_("Auto")};
         const char* vals[3] = {"prefer-light", "prefer-dark", "default"};
         for (int k = 0; k < 3; k++) {
             bool sel = k == cur;
@@ -1460,7 +1523,7 @@ Page SystemSettings::appearance() {
                 else R.rectBorder(f, 7, Color::black(0), 0.5f, fg(0.15f));
             });
             opt.add(th);
-            opt.add(L.label(names[k], sel ? Semibold : Regular, 11.5f, sel ? kInk : kInk2));
+            opt.add(L.label(tr(names[k]), sel ? Semibold : Regular, 11.5f, sel ? kInk : kInk2));
             n.add(opt);
         }
     };
@@ -1474,7 +1537,7 @@ Page SystemSettings::appearance() {
             auto& L = layout();
             auto& R = r();
             n.row().align(YGAlignCenter).pad(14, 0).gap(9);
-            n.add(L.label("Accent color", Regular, 13, kInk).grow());
+            n.add(L.label(tr("Accent color"), Regular, 13, kInk).grow());
             static const std::pair<const char*, Color> cols[] = {
                 {"blue", cBlue}, {"purple", cPurple}, {"pink", cPink}, {"red", cRed}, {"orange", cOrange},
                 {"yellow", Color::rgb(255, 204, 0)}, {"green", cGreen}, {"teal", cTeal}, {"slate", cGray}};
@@ -1494,11 +1557,13 @@ Page SystemSettings::appearance() {
     }
     p.groups.push_back(g);
     Group s;
-    s.rows.push_back(gsToggle("Always show scroll bars", IFACE, "overlay-scrolling", true));
-    s.rows.push_back(gsEnum("Font smoothing", IFACE, "font-antialiasing", {{"grayscale", "Standard"}, {"rgba", "Subpixel (LCD)"}, {"none", "Off"}}));
-    s.rows.push_back(gsEnum("Font hinting", IFACE, "font-hinting", {{"none", "None"}, {"slight", "Slight"}, {"medium", "Medium"}, {"full", "Full"}}));
-    s.rows.push_back(value("Interface font", S::gsString(IFACE, "font-name", "—")));
-    s.rows.push_back(value("Icon theme", S::gsString(IFACE, "icon-theme", "—")));
+    s.rows.push_back(gsToggle(tr("Always show scroll bars"), IFACE, "overlay-scrolling", true));
+    s.rows.push_back(gsEnum(tr("Font smoothing"), IFACE, "font-antialiasing",
+                            {{"grayscale", tr("Standard")}, {"rgba", tr("Subpixel (LCD)")}, {"none", tr("Off")}}));
+    s.rows.push_back(gsEnum(tr("Font hinting"), IFACE, "font-hinting",
+                            {{"none", tr("None")}, {"slight", tr("Slight")}, {"medium", tr("Medium")}, {"full", tr("Full")}}));
+    s.rows.push_back(value(tr("Interface font"), S::gsString(IFACE, "font-name", "—")));
+    s.rows.push_back(value(tr("Icon theme"), S::gsString(IFACE, "icon-theme", "—")));
     p.groups.push_back(s);
     return p;
 }
@@ -1506,24 +1571,24 @@ Page SystemSettings::appearance() {
 // ------------------------------------------------------ Control Center
 Page SystemSettings::controlCenter() {
     Page p;
-    Group cc{"Control Center Modules", "These modules always appear in Control Center."};
-    for (auto [label, sym, col] : {std::tuple{"Wi-Fi", "wifi", cBlue}, {"Bluetooth", "mb:bluetooth", cBlue},
-                                   {"Focus", "moon.fill", cIndigo}, {"Display", "sun.max.fill", cBlue},
-                                   {"Sound", "speaker.wave.3.fill", cPink}, {"Now Playing", "play.fill", cPink}})
-        cc.rows.push_back(withIcon(value(label, "Show in Control Center"), sym, col));
+    Group cc{tr("Control Center Modules"), tr("These modules always appear in Control Center.")};
+    for (auto [label, sym, col] : {std::tuple{N_("Wi-Fi"), "wifi", cBlue}, {N_("Bluetooth"), "mb:bluetooth", cBlue},
+                                   {N_("Focus"), "moon.fill", cIndigo}, {N_("Display"), "sun.max.fill", cBlue},
+                                   {N_("Sound"), "speaker.wave.3.fill", cPink}, {N_("Now Playing"), "play.fill", cPink}})
+        cc.rows.push_back(withIcon(value(tr(label), tr("Show in Control Center")), sym, col));
     p.groups.push_back(cc);
-    Group mb{"Menu Bar"};
-    mb.rows.push_back(withIcon(gsToggle("Battery percentage", IFACE, "show-battery-percentage"), "battery.100percent", cGreen));
-    mb.rows.push_back(withIcon(toggle("Spotlight", settings().flag("menubar.spotlight"), [this](bool v) {
+    Group mb{tr("Menu Bar")};
+    mb.rows.push_back(withIcon(gsToggle(tr("Battery percentage"), IFACE, "show-battery-percentage"), "battery.100percent", cGreen));
+    mb.rows.push_back(withIcon(toggle(tr("Spotlight"), settings().flag("menubar.spotlight"), [this](bool v) {
         settings().set("menubar.spotlight", v ? 1 : 0);
         saveSettings();
     }), "magnifyingglass", cGray));
     p.groups.push_back(mb);
-    Group clk{"Clock"};
-    clk.rows.push_back(gsEnum("Time format", IFACE, "clock-format", {{"24h", "24-Hour"}, {"12h", "12-Hour"}}));
-    clk.rows.push_back(gsToggle("Show the day of the week", IFACE, "clock-show-weekday"));
-    clk.rows.push_back(gsToggle("Show the date", IFACE, "clock-show-date"));
-    clk.rows.push_back(gsToggle("Display the time with seconds", IFACE, "clock-show-seconds"));
+    Group clk{tr("Clock")};
+    clk.rows.push_back(gsEnum(tr("Time format"), IFACE, "clock-format", {{"24h", tr("24-Hour")}, {"12h", tr("12-Hour")}}));
+    clk.rows.push_back(gsToggle(tr("Show the day of the week"), IFACE, "clock-show-weekday"));
+    clk.rows.push_back(gsToggle(tr("Show the date"), IFACE, "clock-show-date"));
+    clk.rows.push_back(gsToggle(tr("Display the time with seconds"), IFACE, "clock-show-seconds"));
     p.groups.push_back(clk);
     return p;
 }
@@ -1531,35 +1596,35 @@ Page SystemSettings::controlCenter() {
 // ------------------------------------------------------ Desktop & Dock
 Page SystemSettings::dock() {
     Page p;
-    Group g{"Dock"};
+    Group g{tr("Dock")};
     float sz = settings().num("dock.size");
     if (sz <= 0) sz = 56;
-    g.rows.push_back(slider("Size", (sz - 32) / 40, [this](float v) {
+    g.rows.push_back(slider(tr("Size"), (sz - 32) / 40, [this](float v) {
         settings().set("dock.size", std::round(32 + v * 40));
         saveSettings();
     }, "dock.rectangle", "dock.rectangle"));
-    g.rows.push_back(toggle("Magnification", settings().flag("dock.magnify"), [this](bool v) {
+    g.rows.push_back(toggle(tr("Magnification"), settings().flag("dock.magnify"), [this](bool v) {
         settings().set("dock.magnify", v ? 1 : 0);
         saveSettings();
-    }, "Enlarge icons under the pointer"));
-    g.rows.push_back(toggle("Show indicators for open applications", settings().flag("dock.indicators"), [this](bool v) {
+    }, tr("Enlarge icons under the pointer")));
+    g.rows.push_back(toggle(tr("Show indicators for open applications"), settings().flag("dock.indicators"), [this](bool v) {
         settings().set("dock.indicators", v ? 1 : 0);
         saveSettings();
     }));
-    g.rows.push_back(toggle("Minimize windows into application icon", settings().flag("dock.minimizeToApp"), [this](bool v) {
+    g.rows.push_back(toggle(tr("Minimize windows into application icon"), settings().flag("dock.minimizeToApp"), [this](bool v) {
         settings().set("dock.minimizeToApp", v ? 1 : 0);
         saveSettings();
-    }, "Off: each minimized window gets its own tile next to the Trash"));
+    }, tr("Off: each minimized window gets its own tile next to the Trash")));
     p.groups.push_back(g);
-    Group w{"Windows"};
-    w.rows.push_back(gsEnum("Double-click a window's title bar to", WM, "action-double-click-titlebar",
-                            {{"toggle-maximize", "Zoom"}, {"minimize", "Minimize"}, {"none", "Do Nothing"}}));
-    w.rows.push_back(gsToggle("Drag windows to screen edges to tile", "org.gnome.mutter", "edge-tiling"));
-    Row ff = toggle("Focus follows the pointer", S::gsString(WM, "focus-mode", "click") != "click",
+    Group w{tr("Windows")};
+    w.rows.push_back(gsEnum(tr("Double-click a window's title bar to"), WM, "action-double-click-titlebar",
+                            {{"toggle-maximize", tr("Zoom")}, {"minimize", tr("Minimize")}, {"none", tr("Do Nothing")}}));
+    w.rows.push_back(gsToggle(tr("Drag windows to screen edges to tile"), "org.gnome.mutter", "edge-tiling"));
+    Row ff = toggle(tr("Focus follows the pointer"), S::gsString(WM, "focus-mode", "click") != "click",
                     [](bool v) { S::gsSetString(WM, "focus-mode", v ? "sloppy" : "click"); });
     ff.enabled = S::gsHas(WM, "focus-mode");
     w.rows.push_back(ff);
-    w.rows.push_back(gsToggle("Hot corner shows all windows", IFACE, "enable-hot-corners"));
+    w.rows.push_back(gsToggle(tr("Hot corner shows all windows"), IFACE, "enable-hot-corners"));
     p.groups.push_back(w);
     return p;
 }
@@ -1568,13 +1633,13 @@ Page SystemSettings::dock() {
 void SystemSettings::changeDisplay(const S::DisplayChange& c) {
     std::string err;
     if (!S::applyDisplay(c, true, &err)) {   // ask Mutter first; nothing changes yet
-        alert("This display setting isn't supported", err);
+        alert(tr("This display setting isn't supported"), err);
         return;
     }
-    if (!S::applyDisplay(c, false, &err)) alert("Could not change the display", err);
+    if (!S::applyDisplay(c, false, &err)) alert(tr("Could not change the display"), err);
     else if (S::displaysApplyAtLogin())
-        alert("Log out to use the new setting", "SphereOS sets up displays when you log in. The change is saved and "
-                                                 "takes effect the next time you log in.");
+        alert(tr("Log out to use the new setting"), tr("SphereOS sets up displays when you log in. The change is saved and "
+                                                       "takes effect the next time you log in."));
     redraw();
 }
 
@@ -1586,29 +1651,29 @@ Page SystemSettings::displays() {
     for (auto& mo : S::monitors()) {
         if (!mo.active) continue;
         Group g;
-        if (active > 1) g.title = mo.builtin ? "Built-in Display" : mo.product;
+        if (active > 1) g.title = mo.builtin ? tr("Built-in Display") : mo.product;
         std::string con = mo.connector;
-        g.rows.push_back(withIcon(withDetail(value(mo.builtin ? "Built-in Display" : mo.product, mo.connector),
-                                             mo.vendor + (mo.primary && active > 1 ? " · Main display" : "")), "display", cBlue));
+        g.rows.push_back(withIcon(withDetail(value(mo.builtin ? tr("Built-in Display") : mo.product, mo.connector),
+                                             mo.primary && active > 1 ? trf("%1 · Main display", mo.vendor) : mo.vendor), "display", cBlue));
         if (mo.builtin && S::hasBacklight() && !brightnessShown) {
             brightnessShown = true;
-            g.rows.push_back(slider("Brightness", S::brightness(), [](float v) { S::setBrightness(v); }, "sun.min", "sun.max.fill"));
+            g.rows.push_back(slider(tr("Brightness"), S::brightness(), [](float v) { S::setBrightness(v); }, "sun.min", "sun.max.fill"));
             if (!S::displaysApplyAtLogin() && !S::displaysLive())   // (GNOME's settings daemon; not in the SphereOS session)
-                g.rows.push_back(gsToggle("Automatically adjust brightness", POWER, "ambient-enabled"));
+                g.rows.push_back(gsToggle(tr("Automatically adjust brightness"), POWER, "ambient-enabled"));
         }
         if (!canSet) {
             char res[64], hz[32], sc[32];
             snprintf(res, sizeof res, "%d × %d", mo.width, mo.height);
             snprintf(hz, sizeof hz, "%.0f Hz", mo.refresh);
             snprintf(sc, sizeof sc, "%.0f%%", mo.scale * 100);
-            g.rows.push_back(value("Resolution", res));
-            g.rows.push_back(value("Refresh rate", hz));
-            g.rows.push_back(value("Scale", sc));
+            g.rows.push_back(value(tr("Resolution"), res));
+            g.rows.push_back(value(tr("Refresh rate"), hz));
+            g.rows.push_back(value(tr("Scale"), sc));
             p.groups.push_back(g);
             continue;
         }
         if (active > 1)
-            g.rows.push_back(popup("Use as", {"Main display", "Extended display"}, mo.primary ? 0 : 1, [this, con](int i) {
+            g.rows.push_back(popup(tr("Use as"), {tr("Main display"), tr("Extended display")}, mo.primary ? 0 : 1, [this, con](int i) {
                 if (i == 0) changeDisplay({con, "", 0, -1, true});
             }));
         // resolutions: unique sizes, largest first
@@ -1626,14 +1691,14 @@ Page SystemSettings::displays() {
         int resSel = -1;
         for (size_t i = 0; i < sizes.size(); i++) {
             char b[64];
-            snprintf(b, sizeof b, "%d × %d%s", sizes[i].first, sizes[i].second, sizes[i] == prefSize ? " (Default)" : "");
-            resNames.push_back(b);
+            snprintf(b, sizeof b, "%d × %d", sizes[i].first, sizes[i].second);
+            resNames.push_back(sizes[i] == prefSize ? trf("%1 (Default)", b) : std::string(b));
             if (sizes[i] == std::pair{mo.width, mo.height}) resSel = (int)i;
         }
         auto modes = mo.modes;
         double curRate = mo.refresh;
         bool curVar = cur && cur->variable;
-        g.rows.push_back(popup("Resolution", resNames, resSel, [this, con, sizes, modes, curRate, curVar](int i) {
+        g.rows.push_back(popup(tr("Resolution"), resNames, resSel, [this, con, sizes, modes, curRate, curVar](int i) {
             // keep the refresh rate (and VRR) as close as the new size allows
             const S::DisplayMode* best = nullptr;
             for (auto& m : modes) {
@@ -1648,10 +1713,10 @@ Page SystemSettings::displays() {
         int rateSel = -1;
         for (auto& m : mo.modes) {
             if (m.width != mo.width || m.height != mo.height) continue;
-            char b[64];
-            if (m.variable) snprintf(b, sizeof b, "Variable (up to %.0f Hz)", m.refresh);
-            else snprintf(b, sizeof b, "%.0f Hz", m.refresh);
-            auto it = std::find(rateNames.begin(), rateNames.end(), std::string(b));
+            char hz[32];
+            snprintf(hz, sizeof hz, "%.0f Hz", m.refresh);
+            std::string b = m.variable ? trf("Variable (up to %1)", hz) : std::string(hz);
+            auto it = std::find(rateNames.begin(), rateNames.end(), b);
             if (it == rateNames.end()) {
                 rateNames.push_back(b);
                 rateIds.push_back(m.id);
@@ -1662,9 +1727,9 @@ Page SystemSettings::displays() {
             }
         }
         if (rateNames.size() > 1)
-            g.rows.push_back(popup("Refresh rate", rateNames, rateSel, [this, con, rateIds](int i) { changeDisplay({con, rateIds[i]}); }));
+            g.rows.push_back(popup(tr("Refresh rate"), rateNames, rateSel, [this, con, rateIds](int i) { changeDisplay({con, rateIds[i]}); }));
         else if (!rateNames.empty())
-            g.rows.push_back(value("Refresh rate", rateNames[0]));
+            g.rows.push_back(value(tr("Refresh rate"), rateNames[0]));
         // scales the current mode supports, with the size the desktop then looks like
         if (cur && !cur->scales.empty()) {
             std::vector<std::string> scNames;
@@ -1673,42 +1738,43 @@ Page SystemSettings::displays() {
             bool rot = mo.transform % 2 == 1;
             int w = rot ? mo.height : mo.width, h = rot ? mo.width : mo.height;
             for (size_t i = 0; i < scales.size(); i++) {
-                char b[64];
-                snprintf(b, sizeof b, "%.0f%%  ·  looks like %d × %d%s", scales[i] * 100, (int)std::lround(w / scales[i]),
-                         (int)std::lround(h / scales[i]), std::fabs(scales[i] - cur->preferredScale) < 0.01 ? " (Default)" : "");
-                scNames.push_back(b);
+                char pc[16], sz[48];
+                snprintf(pc, sizeof pc, "%.0f%%", scales[i] * 100);
+                snprintf(sz, sizeof sz, "%d × %d", (int)std::lround(w / scales[i]), (int)std::lround(h / scales[i]));
+                std::string b = trf("%1  ·  looks like %2", pc, sz);
+                scNames.push_back(std::fabs(scales[i] - cur->preferredScale) < 0.01 ? trf("%1 (Default)", b) : b);
                 if (std::fabs(scales[i] - mo.scale) < 0.01) scSel = (int)i;
             }
-            Row sr = popup("Scale", scNames, scSel, [this, con, scales](int i) { changeDisplay({con, "", scales[i]}); });
+            Row sr = popup(tr("Scale"), scNames, scSel, [this, con, scales](int i) { changeDisplay({con, "", scales[i]}); });
             g.rows.push_back(sr);
         }
-        g.rows.push_back(popup("Rotation", {"Standard", "90°", "180°", "270°"}, (int)(mo.transform & 3),
+        g.rows.push_back(popup(tr("Rotation"), {tr("Standard"), "90°", "180°", "270°"}, (int)(mo.transform & 3),
                                [this, con](int i) { changeDisplay({con, "", 0, i}); }));
         p.groups.push_back(g);
     }
     if (!brightnessShown && S::hasBacklight()) {
         Group g;
-        g.rows.push_back(slider("Brightness", S::brightness(), [](float v) { S::setBrightness(v); }, "sun.min", "sun.max.fill"));
+        g.rows.push_back(slider(tr("Brightness"), S::brightness(), [](float v) { S::setBrightness(v); }, "sun.min", "sun.max.fill"));
         p.groups.insert(p.groups.begin(), g);
     }
     if (canSet)
         for (auto& g : p.groups)
             if (!g.rows.empty() && g.rows[0].icon == "display") {
-                g.subtitle = S::displaysApplyAtLogin() ? "Changes take effect the next time you log in."
+                g.subtitle = S::displaysApplyAtLogin() ? tr("Changes take effect the next time you log in.")
                              : S::displaysLive()          ? ""
-                                                          : "You'll be asked to keep a new setting; otherwise it reverts after 20 seconds.";
+                                                          : tr("You'll be asked to keep a new setting; otherwise it reverts after 20 seconds.");
                 break;
             }
     if (S::displaysApplyAtLogin() || S::displaysLive()) return p;   // Night Shift is GNOME's settings daemon: not here
-    Group n{"Night Shift", "Shifts the colors of the display to the warmer end of the spectrum after dark."};
-    n.rows.push_back(gsToggle("Night Shift", COLOR, "night-light-enabled"));
-    Row sch = toggle("Sunset to sunrise", S::gsBool(COLOR, "night-light-schedule-automatic", true),
-                     [](bool v) { S::gsSetBool(COLOR, "night-light-schedule-automatic", v); }, "Follows your location's sunset");
+    Group n{tr("Night Shift"), tr("Shifts the colors of the display to the warmer end of the spectrum after dark.")};
+    n.rows.push_back(gsToggle(tr("Night Shift"), COLOR, "night-light-enabled"));
+    Row sch = toggle(tr("Sunset to sunrise"), S::gsBool(COLOR, "night-light-schedule-automatic", true),
+                     [](bool v) { S::gsSetBool(COLOR, "night-light-schedule-automatic", v); }, tr("Follows your location's sunset"));
     sch.enabled = S::gsHas(COLOR, "night-light-schedule-automatic");
     n.rows.push_back(sch);
     if (S::gsHas(COLOR, "night-light-temperature")) {
         int t = S::gsInt(COLOR, "night-light-temperature", 2700);   // 1700 K (more warm) .. 4700 K (less warm)
-        n.rows.push_back(slider("Color temperature", 1 - (t - 1700) / 3000.f,
+        n.rows.push_back(slider(tr("Color temperature"), 1 - (t - 1700) / 3000.f,
                                 [](float v) { S::gsSetInt(COLOR, "night-light-temperature", (int)std::lround(4700 - v * 3000)); },
                                 "sun.min", "sun.max.fill"));
     }
@@ -1753,21 +1819,21 @@ Page SystemSettings::wallpaper() {
         ui::Node& col = L.box().column().grow().shrink(1).gap(4);
         std::string name = shown.empty() ? "Golden Gate" : shown.substr(shown.rfind('/') + 1);
         col.add(L.label(name, Semibold, 13, kInk));
-        col.add(L.label(shown.empty() ? "SphereOS built-in scene" : shown.substr(0, shown.rfind('/')), Regular, 11, kInk2));
+        col.add(L.label(shown.empty() ? tr("SphereOS built-in scene") : shown.substr(0, shown.rfind('/')), Regular, 11, kInk2));
         n.add(col);
     };
     g.rows.push_back(hero);
-    g.rows.push_back(gsEnum("Fit", BG, "picture-options",
-                            {{"zoom", "Fill Screen"}, {"scaled", "Fit to Screen"}, {"stretched", "Stretch to Fill Screen"},
-                             {"centered", "Center"}, {"wallpaper", "Tile"}, {"spanned", "Span Displays"}}));
-    g.rows.push_back(button("Use a picture of your own", "Choose…", [this] { chooseWallpaper(); }));
+    g.rows.push_back(gsEnum(tr("Fit"), BG, "picture-options",
+                            {{"zoom", tr("Fill Screen")}, {"scaled", tr("Fit to Screen")}, {"stretched", tr("Stretch to Fill Screen")},
+                             {"centered", tr("Center")}, {"wallpaper", tr("Tile")}, {"spanned", tr("Span Displays")}}));
+    g.rows.push_back(button(tr("Use a picture of your own"), tr("Choose…"), [this] { chooseWallpaper(); }));
     if (!own.empty())
-        g.rows.push_back(button("SphereOS shows its own wallpaper", "Use Desktop Wallpaper", [this] {
+        g.rows.push_back(button(tr("SphereOS shows its own wallpaper"), tr("Use Desktop Wallpaper"), [this] {
             settings().setStr("wallpaper", "");
             saveSettings();
         }));
     p.groups.push_back(g);
-    Group pics{"Pictures"};
+    Group pics{tr("Pictures")};
     Row grid;
     grid.kind = Kind::Custom;
     size_t n = wallpapers().size() + 1;
@@ -1821,12 +1887,12 @@ void SystemSettings::chooseWallpaper() {
     auto take = [this](std::vector<std::string> paths) {
         if (paths.empty()) return;   // cancelled
         if (!S::isPicture(paths[0])) {
-            alert("This file isn't a picture", "Choose a JPEG, PNG, WebP, HEIC or similar image.");
+            alert(tr("This file isn't a picture"), tr("Choose a JPEG, PNG, WebP, HEIC or similar image."));
             return;
         }
         useWallpaper(paths[0]);
     };
-    if (S::pickFiles("Choose a Wallpaper", {"image/*"}, pics, false, take)) return;
+    if (S::pickFiles(tr("Choose a Wallpaper"), {"image/*"}, pics, false, take)) return;
     // no desktop portal: zenity, without blocking the window
     if (system("command -v zenity >/dev/null 2>&1") == 0) {
         std::string out = "/tmp/sphere-settings-pick-" + std::to_string(getpid());
@@ -1842,22 +1908,22 @@ void SystemSettings::chooseWallpaper() {
         pickTake_ = take;
         return;
     }
-    alert("No file chooser", "Install xdg-desktop-portal-gtk (or zenity), or put pictures in ~/Pictures/Wallpapers.");
+    alert(tr("No file chooser"), tr("Install xdg-desktop-portal-gtk (or zenity), or put pictures in ~/Pictures/Wallpapers."));
 }
 
 // -------------------------------------------------------- Notifications
 Page SystemSettings::notifications() {
     Page p;
-    Group g{"Notification Center"};
-    g.rows.push_back(gsToggle("Show notification banners", NOTIF, "show-banners"));
-    g.rows.push_back(gsToggle("Show previews on the lock screen", NOTIF, "show-in-lock-screen"));
+    Group g{tr("Notification Center")};
+    g.rows.push_back(gsToggle(tr("Show notification banners"), NOTIF, "show-banners"));
+    g.rows.push_back(gsToggle(tr("Show previews on the lock screen"), NOTIF, "show-in-lock-screen"));
     p.groups.push_back(g);
-    Group a{"Application Notifications"};
+    Group a{tr("Application Notifications")};
     for (auto& id : S::notificationApps()) {
         std::string i = id;
         a.rows.push_back(toggle(S::appDisplayName(id), S::notificationsEnabled(id), [i](bool v) { S::setNotificationsEnabled(i, v); }));
     }
-    if (a.rows.empty()) a.rows.push_back(value("No applications have sent notifications", ""));
+    if (a.rows.empty()) a.rows.push_back(value(tr("No applications have sent notifications"), ""));
     p.groups.push_back(a);
     return p;
 }
@@ -1869,15 +1935,15 @@ Page SystemSettings::sound() {
     static std::string outputError, inputError;   // the last pick that failed (a device in use...)
 
     // Audio Output: what the hardware has (ALSA), whether or not the sound server opened it
-    Group o{"Audio Output"};
+    Group o{tr("Audio Output")};
     o.subtitle = outputError;
     if (a.ok) {
-        o.rows.push_back(slider("Output volume", a.volume, [](float v) { S::setVolume(v); }, "speaker.fill", "speaker.wave.3.fill"));
-        o.rows.push_back(toggle("Mute", a.muted, [](bool v) { S::setMuted(v); }));
+        o.rows.push_back(slider(tr("Output volume"), a.volume, [](float v) { S::setVolume(v); }, "speaker.fill", "speaker.wave.3.fill"));
+        o.rows.push_back(toggle(tr("Mute"), a.muted, [](bool v) { S::setMuted(v); }));
     }
     for (auto& d : a.alsa) {
         S::AlsaOutput copy = d;
-        Row r = check(d.name, d.active, [this, copy] {
+        Row r = check(tr(d.name), d.active, [this, copy] {
             std::string err;
             if (S::setAlsaOutput(copy, &err)) {
                 outputError.clear();
@@ -1887,7 +1953,7 @@ Page SystemSettings::sound() {
                 outputError = err;
             }
         });
-        r.detail = !d.plugged ? "Not connected" : !d.detail.empty() ? d.detail : d.sink.empty() ? d.pcm : "";
+        r.detail = !d.plugged ? tr("Not connected") : !d.detail.empty() ? d.detail : d.sink.empty() ? d.pcm : "";
         r.enabled = d.plugged && a.ok;
         r.icon = d.kind == S::AlsaOutput::Headphones ? "headphones" : d.kind == S::AlsaOutput::Hdmi ? "tv"
                : d.kind == S::AlsaOutput::Usb ? "hifispeaker.fill" : "speaker.wave.3.fill";
@@ -1911,20 +1977,20 @@ Page SystemSettings::sound() {
         r.tile = d.isDefault ? cPink : cGray;
         o.rows.push_back(r);
     }
-    if (a.alsa.empty() && o.rows.size() <= 2) o.rows.push_back(value("Output", "No sound cards found (ALSA)"));
-    if (!a.ok) o.rows.push_back(value("Sound server", "Not running (PipeWire or PulseAudio): outputs can't be switched"));
+    if (a.alsa.empty() && o.rows.size() <= 2) o.rows.push_back(value(tr("Output"), tr("No sound cards found (ALSA)")));
+    if (!a.ok) o.rows.push_back(value(tr("Sound server"), tr("Not running (PipeWire or PulseAudio): outputs can't be switched")));
     p.groups.push_back(o);
 
     // Audio Input: the microphones ALSA has (built-in, the mic / headset jack, USB), then the server's others
-    Group i{"Audio Input"};
+    Group i{tr("Audio Input")};
     i.subtitle = inputError;
     if (a.ok) {
-        i.rows.push_back(slider("Input volume", a.inputVolume, [](float v) { S::setInputVolume(v); }, "microphone.fill", "microphone.fill"));
-        i.rows.push_back(toggle("Mute input", a.inputMuted, [](bool v) { S::setInputMuted(v); }));
+        i.rows.push_back(slider(tr("Input volume"), a.inputVolume, [](float v) { S::setInputVolume(v); }, "microphone.fill", "microphone.fill"));
+        i.rows.push_back(toggle(tr("Mute input"), a.inputMuted, [](bool v) { S::setInputMuted(v); }));
     }
     for (auto& d : a.alsaIn) {
         S::AlsaInput copy = d;
-        Row r = check(d.name, d.active, [this, copy] {
+        Row r = check(tr(d.name), d.active, [this, copy] {
             std::string err;
             if (S::setAlsaInput(copy, &err)) {
                 inputError.clear();
@@ -1934,7 +2000,7 @@ Page SystemSettings::sound() {
                 inputError = err;
             }
         });
-        r.detail = !d.plugged ? "Not connected" : !d.detail.empty() ? d.detail : d.sink.empty() ? d.pcm : "";
+        r.detail = !d.plugged ? tr("Not connected") : !d.detail.empty() ? d.detail : d.sink.empty() ? d.pcm : "";
         r.enabled = d.plugged && a.ok;
         r.icon = d.kind == S::AlsaOutput::MicJack ? "headset" : "microphone.fill";
         r.tile = d.active ? cOrange : cGray;
@@ -1956,14 +2022,14 @@ Page SystemSettings::sound() {
         r.tile = d.isDefault ? cOrange : cGray;
         i.rows.push_back(r);
     }
-    if (a.alsaIn.empty() && i.rows.size() <= 2) i.rows.push_back(value("Input", "No microphones found (ALSA)"));
+    if (a.alsaIn.empty() && i.rows.size() <= 2) i.rows.push_back(value(tr("Input"), tr("No microphones found (ALSA)")));
     p.groups.push_back(i);
     if (!a.ok) return p;
 
-    Group s{"Sound Effects"};
-    s.rows.push_back(gsToggle("Play user interface sound effects", SOUND, "event-sounds"));
-    s.rows.push_back(gsToggle("Play feedback when volume is changed", SOUND, "input-feedback-sounds"));
-    s.rows.push_back(gsToggle("Allow volume above 100%", SOUND, "allow-volume-above-100-percent"));
+    Group s{tr("Sound Effects")};
+    s.rows.push_back(gsToggle(tr("Play user interface sound effects"), SOUND, "event-sounds"));
+    s.rows.push_back(gsToggle(tr("Play feedback when volume is changed"), SOUND, "input-feedback-sounds"));
+    s.rows.push_back(gsToggle(tr("Allow volume above 100%"), SOUND, "allow-volume-above-100-percent"));
     p.groups.push_back(s);
     return p;
 }
@@ -1971,20 +2037,20 @@ Page SystemSettings::sound() {
 // --------------------------------------------------------------- Focus
 Page SystemSettings::focus() {
     Page p;
-    p.heroTitle = "Focus";
-    p.heroText = "Focus lets you silence notifications. Turn it on when you need to concentrate or step away.";
+    p.heroTitle = tr("Focus");
+    p.heroText = tr("Focus lets you silence notifications. Turn it on when you need to concentrate or step away.");
     p.heroIcon = "moon.fill";
     p.heroTile = cIndigo;
     bool dnd = !S::gsBool(NOTIF, "show-banners", true);
     Group g;
-    g.rows.push_back(withIcon(toggle("Do Not Disturb", dnd, [this](bool v) {
+    g.rows.push_back(withIcon(toggle(tr("Do Not Disturb"), dnd, [this](bool v) {
         S::gsSetBool(NOTIF, "show-banners", !v);
         settings().set("focus", v ? 1 : 0);   // the shell's Control Center
         saveSettings();
-    }, "Silences notification banners on this computer"), "moon.fill", cIndigo));
+    }, tr("Silences notification banners on this computer")), "moon.fill", cIndigo));
     p.groups.push_back(g);
     Group o;
-    o.rows.push_back(gsToggle("Show notifications on the lock screen", NOTIF, "show-in-lock-screen"));
+    o.rows.push_back(gsToggle(tr("Show notifications on the lock screen"), NOTIF, "show-in-lock-screen"));
     p.groups.push_back(o);
     return p;
 }
@@ -1993,24 +2059,24 @@ Page SystemSettings::focus() {
 Page SystemSettings::lockScreen() {
     Page p;
     Group g;
-    g.rows.push_back(gsIntChoice("Turn display off when inactive", "org.gnome.desktop.session", "idle-delay",
-                                 {{60, "1 minute"}, {120, "2 minutes"}, {300, "5 minutes"}, {600, "10 minutes"},
-                                  {900, "15 minutes"}, {1800, "30 minutes"}, {3600, "1 hour"}, {0, "Never"}}));
-    g.rows.push_back(gsIntChoice("Sleep on power adapter when inactive", POWER, "sleep-inactive-ac-timeout",
-                                 {{900, "15 minutes"}, {1200, "20 minutes"}, {1800, "30 minutes"}, {3600, "1 hour"},
-                                  {7200, "2 hours"}, {0, "Never"}}));
+    g.rows.push_back(gsIntChoice(tr("Turn display off when inactive"), "org.gnome.desktop.session", "idle-delay",
+                                 {{60, minutes(1)}, {120, minutes(2)}, {300, minutes(5)}, {600, minutes(10)},
+                                  {900, minutes(15)}, {1800, minutes(30)}, {3600, hours(1)}, {0, tr("Never")}}));
+    g.rows.push_back(gsIntChoice(tr("Sleep on power adapter when inactive"), POWER, "sleep-inactive-ac-timeout",
+                                 {{900, minutes(15)}, {1200, minutes(20)}, {1800, minutes(30)}, {3600, hours(1)},
+                                  {7200, hours(2)}, {0, tr("Never")}}));
     p.groups.push_back(g);
     Group l;
-    l.rows.push_back(gsToggle("Lock the screen when the display turns off", SAVER, "lock-enabled"));
-    l.rows.push_back(gsIntChoice("Require password after the display turns off", SAVER, "lock-delay",
-                                 {{0, "Immediately"}, {30, "30 seconds"}, {60, "1 minute"}, {300, "5 minutes"},
-                                  {900, "15 minutes"}, {3600, "1 hour"}}));
-    l.rows.push_back(gsToggle("Show notifications on the lock screen", NOTIF, "show-in-lock-screen"));
+    l.rows.push_back(gsToggle(tr("Lock the screen when the display turns off"), SAVER, "lock-enabled"));
+    l.rows.push_back(gsIntChoice(tr("Require password after the display turns off"), SAVER, "lock-delay",
+                                 {{0, tr("Immediately")}, {30, seconds(30)}, {60, minutes(1)}, {300, minutes(5)},
+                                  {900, minutes(15)}, {3600, hours(1)}}));
+    l.rows.push_back(gsToggle(tr("Show notifications on the lock screen"), NOTIF, "show-in-lock-screen"));
     p.groups.push_back(l);
-    Group u{"Login Window"};
-    u.rows.push_back(gsToggle("Allow switching users", LOCK, "disable-user-switching", true));
-    u.rows.push_back(gsToggle("Allow logging out", LOCK, "disable-log-out", true));
-    u.rows.push_back(gsToggle("Allow locking the screen", LOCK, "disable-lock-screen", true));
+    Group u{tr("Login Window")};
+    u.rows.push_back(gsToggle(tr("Allow switching users"), LOCK, "disable-user-switching", true));
+    u.rows.push_back(gsToggle(tr("Allow logging out"), LOCK, "disable-log-out", true));
+    u.rows.push_back(gsToggle(tr("Allow locking the screen"), LOCK, "disable-lock-screen", true));
     p.groups.push_back(u);
     return p;
 }
@@ -2018,47 +2084,47 @@ Page SystemSettings::lockScreen() {
 // ---------------------------------------------------- Privacy & Security
 Page SystemSettings::privacy() {
     Page p;
-    Group g{"Privacy"};
-    g.rows.push_back(withIcon(gsToggle("Location Services", "org.gnome.system.location", "enabled", false,
-                                       "Apps may use your approximate location"), "location.fill", cBlue));
-    g.rows.push_back(withIcon(gsToggle("Camera", PRIV, "disable-camera", true, "Allow apps to use the camera"), "camera.fill", cGray));
-    g.rows.push_back(withIcon(gsToggle("Microphone", PRIV, "disable-microphone", true, "Allow apps to use the microphone"),
+    Group g{tr("Privacy")};
+    g.rows.push_back(withIcon(gsToggle(tr("Location Services"), "org.gnome.system.location", "enabled", false,
+                                       tr("Apps may use your approximate location")), "location.fill", cBlue));
+    g.rows.push_back(withIcon(gsToggle(tr("Camera"), PRIV, "disable-camera", true, tr("Allow apps to use the camera")), "camera.fill", cGray));
+    g.rows.push_back(withIcon(gsToggle(tr("Microphone"), PRIV, "disable-microphone", true, tr("Allow apps to use the microphone")),
                               "microphone.fill", cOrange));
-    g.rows.push_back(withIcon(gsToggle("Recent files", PRIV, "remember-recent-files", false, "Remember recently used files"),
+    g.rows.push_back(withIcon(gsToggle(tr("Recent files"), PRIV, "remember-recent-files", false, tr("Remember recently used files")),
                               "clock.fill", cBlue));
-    g.rows.push_back(withIcon(gsToggle("Report technical problems", PRIV, "report-technical-problems"),
+    g.rows.push_back(withIcon(gsToggle(tr("Report technical problems"), PRIV, "report-technical-problems"),
                               "exclamationmark.bubble.fill", cGray));
     p.groups.push_back(g);
 
     // what was allowed in the "Allow … ?" dialogs
-    Group a{"Allowed Access", "Apps ask before they use these. Change your answers here."};
+    Group a{tr("Allowed Access"), tr("Apps ask before they use these. Change your answers here.")};
     for (const auto& k : appaccess::kinds()) {
         auto gs = appaccess::grantsFor(k);
         int on = 0;
         for (auto& x : gs) on += x.allowed();
-        std::string v = gs.empty() ? "None" : std::to_string(on) + " of " + std::to_string(gs.size());
-        a.rows.push_back(withIcon(link(k.label, [this, k] { push(k.label, [this, k] { return accessPage(k); }); }, v), k.symbol, accessTint(k.id)));
+        std::string v = gs.empty() ? tr("None") : trf("%1 of %2", on, gs.size());
+        a.rows.push_back(withIcon(link(tr(k.label), [this, k] { push(k.label, [this, k] { return accessPage(k); }); }, v), k.symbol, accessTint(k.id)));
     }
     int disks = 0;
     for (auto& e : sphere::perms::load()) disks += e.kind == "disk" && e.allow;
-    a.rows.push_back(withIcon(link("Disks", [this] { push("Disks", [this] { return disksPage(); }); },
-                                   settings().flag("disks.allowAll") ? "Always allowed" : disks ? std::to_string(disks) + " allowed" : "Ask"),
+    a.rows.push_back(withIcon(link(tr("Disks"), [this] { push(N_("Disks"), [this] { return disksPage(); }); },
+                                   settings().flag("disks.allowAll") ? tr("Always allowed") : disks ? trf("%1 allowed", disks) : tr("Ask")),
                               "externaldrive", cGray));
     p.groups.push_back(a);
-    Group s{"Security"};
-    s.rows.push_back(gsToggle("Protect against unknown USB devices", PRIV, "usb-protection", false,
-                              "Block new USB devices while the screen is locked"));
-    s.rows.push_back(gsToggle("Hide identity on the lock screen", PRIV, "hide-identity"));
+    Group s{tr("Security")};
+    s.rows.push_back(gsToggle(tr("Protect against unknown USB devices"), PRIV, "usb-protection", false,
+                              tr("Block new USB devices while the screen is locked")));
+    s.rows.push_back(gsToggle(tr("Hide identity on the lock screen"), PRIV, "hide-identity"));
     static const std::string sb = sysinfo::runCommand("/", "mokutil --sb-state 2>/dev/null");
-    s.rows.push_back(value("Secure Boot", sb.find("enabled") != std::string::npos ? "On"
-                                        : sb.find("disabled") != std::string::npos ? "Off" : "Unknown"));
+    s.rows.push_back(value(tr("Secure Boot"), sb.find("enabled") != std::string::npos ? tr("On")
+                                            : sb.find("disabled") != std::string::npos ? tr("Off") : tr("Unknown")));
     static const bool fw = serviceActive("ufw") || serviceActive("firewalld");
-    s.rows.push_back(value("Firewall", fw ? "Active" : "Inactive"));
+    s.rows.push_back(value(tr("Firewall"), fw ? tr("Active") : tr("Inactive")));
     p.groups.push_back(s);
-    Group t{"Trash and Temporary Files"};
-    t.rows.push_back(gsToggle("Empty Trash automatically", PRIV, "remove-old-trash-files"));
-    t.rows.push_back(gsToggle("Remove old temporary files", PRIV, "remove-old-temp-files"));
-    t.rows.push_back(gsIntChoice("Remove files older than", PRIV, "old-files-age", {{1, "1 day"}, {7, "7 days"}, {14, "14 days"}, {30, "30 days"}}));
+    Group t{tr("Trash and Temporary Files")};
+    t.rows.push_back(gsToggle(tr("Empty Trash automatically"), PRIV, "remove-old-trash-files"));
+    t.rows.push_back(gsToggle(tr("Remove old temporary files"), PRIV, "remove-old-temp-files"));
+    t.rows.push_back(gsIntChoice(tr("Remove files older than"), PRIV, "old-files-age", {{1, days(1)}, {7, days(7)}, {14, days(14)}, {30, days(30)}}));
     p.groups.push_back(t);
     return p;
 }
@@ -2087,10 +2153,10 @@ static std::pair<std::string, std::string> appLook(const std::string& id) {
 // one kind of access: every app that asked, on or off
 Page SystemSettings::accessPage(const appaccess::Kind& k) {
     Page p;
-    p.heroTitle = k.label;
+    p.heroTitle = tr(k.label);
     p.heroIcon = k.symbol;
     p.heroTile = accessTint(k.id);
-    p.heroText = "Apps that asked to use this. An app that is switched off is told no without asking again.";
+    p.heroText = tr("Apps that asked to use this. An app that is switched off is told no without asking again.");
     Group g;
     auto gs = appaccess::grantsFor(k);
     std::string err = appaccess::error();
@@ -2102,14 +2168,14 @@ Page SystemSettings::accessPage(const appaccess::Kind& k) {
         r.icon = "@app";
         g.rows.push_back(r);
     }
-    if (gs.empty()) g.rows.push_back(value(err.empty() ? "No apps have asked yet" : err, ""));
+    if (gs.empty()) g.rows.push_back(value(err.empty() ? tr("No apps have asked yet") : err, ""));
     p.groups.push_back(g);
     if (!gs.empty()) {
         Group r;
-        r.rows.push_back(button("Ask again", "Reset", [k] {
+        r.rows.push_back(button(tr("Ask again"), tr("Reset"), [k] {
             for (auto& x : appaccess::grantsFor(k)) appaccess::remove(x);
         }));
-        r.rows.back().detail = "Forget every answer: apps ask the next time they need it";
+        r.rows.back().detail = tr("Forget every answer: apps ask the next time they need it");
         p.groups.push_back(r);
     }
     return p;
@@ -2119,22 +2185,22 @@ Page SystemSettings::accessPage(const appaccess::Kind& k) {
 Page SystemSettings::disksPage() {
     Page p;
     Group g;
-    g.rows.push_back(toggle("Ask before opening new disks", !settings().flag("disks.allowAll"), [this](bool v) {
+    g.rows.push_back(toggle(tr("Ask before opening new disks"), !settings().flag("disks.allowAll"), [this](bool v) {
         settings().set("disks.allowAll", v ? 0 : 1);
         saveSettings();
-    }, "A disk you plug in opens only after you allow it"));
+    }, tr("A disk you plug in opens only after you allow it")));
     p.groups.push_back(g);
-    Group d{"Allowed Disks"};
+    Group d{tr("Allowed Disks")};
     for (auto& e : sphere::perms::load()) {
         if (e.kind != "disk" || !e.allow) continue;
         std::string id = e.id;
-        Row r = button(e.label.empty() ? id : e.label, "Forget", [id] { sphere::perms::forget("disk", id); });
+        Row r = button(e.label.empty() ? id : e.label, tr("Forget"), [id] { sphere::perms::forget("disk", id); });
         r.detail = id;
         r.icon = "externaldrive";
         r.tile = cGray;
         d.rows.push_back(r);
     }
-    if (d.rows.empty()) d.rows.push_back(value("No disks yet", ""));
+    if (d.rows.empty()) d.rows.push_back(value(tr("No disks yet"), ""));
     p.groups.push_back(d);
     return p;
 }
@@ -2144,15 +2210,15 @@ Page SystemSettings::usersPage() {
     Page p;
     Group g;
     for (auto& u : S::users()) {
-        Row r = value(u.name.empty() ? u.login : u.name, u.admin ? "Admin" : "Standard");
-        r.detail = u.current ? u.login + " · Current user" : u.login;
+        Row r = value(u.name.empty() ? u.login : u.name, u.admin ? tr("Admin") : trc("account", "Standard"));
+        r.detail = u.current ? trf("%1 · Current user", u.login) : u.login;
         r.image = u.icon.empty() ? "@person" : u.icon;
         g.rows.push_back(r);
     }
     if (g.rows.empty()) g.rows.push_back(value(sysinfo::username(), ""));
     p.groups.push_back(g);
     Group o;
-    o.rows.push_back(gsToggle("Show the user list at login", "org.gnome.login-screen", "disable-user-list", true));
+    o.rows.push_back(gsToggle(tr("Show the user list at login"), "org.gnome.login-screen", "disable-user-list", true));
     p.groups.push_back(o);
     return p;
 }
@@ -2161,22 +2227,22 @@ Page SystemSettings::usersPage() {
 Page SystemSettings::keyboard() {
     Page p;
     Group g;
-    g.rows.push_back(gsToggle("Key repeat", KBD, "repeat"));
+    g.rows.push_back(gsToggle(tr("Key repeat"), KBD, "repeat"));
     int iv = S::gsInt(KBD, "repeat-interval", 30), dl = S::gsInt(KBD, "delay", 500);
     // macOS: "Key repeat rate" slow..fast, "Delay until repeat" long..short
-    Row rate = slider("Key repeat rate", 1 - std::clamp((iv - 10) / 140.f, 0.f, 1.f),
+    Row rate = slider(tr("Key repeat rate"), 1 - std::clamp((iv - 10) / 140.f, 0.f, 1.f),
                       [](float v) { S::gsSetInt(KBD, "repeat-interval", (int)std::lround(150 - v * 140)); }, "tortoise.fill", "hare.fill");
     rate.enabled = S::gsHas(KBD, "repeat-interval");
     g.rows.push_back(rate);
-    Row delay = slider("Delay until repeat", 1 - std::clamp((dl - 150) / 1850.f, 0.f, 1.f),
+    Row delay = slider(tr("Delay until repeat"), 1 - std::clamp((dl - 150) / 1850.f, 0.f, 1.f),
                        [](float v) { S::gsSetInt(KBD, "delay", (int)std::lround(2000 - v * 1850)); }, "tortoise.fill", "hare.fill");
     delay.enabled = S::gsHas(KBD, "delay");
     g.rows.push_back(delay);
     p.groups.push_back(g);
-    Group k{"Text Input"};
+    Group k{tr("Text Input")};
     for (auto& [type, id] : S::inputSources())
-        k.rows.push_back(withIcon(value(id, type == "xkb" ? "Keyboard layout" : cap(type)), "keyboard.fill", cGray));
-    k.rows.push_back(gsToggle("Use a different input source for each window", "org.gnome.desktop.input-sources", "per-window"));
+        k.rows.push_back(withIcon(value(id, type == "xkb" ? tr("Keyboard layout") : cap(type)), "keyboard.fill", cGray));
+    k.rows.push_back(gsToggle(tr("Use a different input source for each window"), "org.gnome.desktop.input-sources", "per-window"));
     p.groups.push_back(k);
     return p;
 }
@@ -2184,21 +2250,21 @@ Page SystemSettings::keyboard() {
 Page SystemSettings::mouse() {
     Page p;
     Group g;
-    Row tr = slider("Tracking speed", (float)(S::gsDouble(MOUSE, "speed", 0) + 1) / 2,
-                    [](float v) { S::gsSetDouble(MOUSE, "speed", v * 2 - 1); }, "tortoise.fill", "hare.fill");
-    tr.enabled = S::gsHas(MOUSE, "speed");
-    g.rows.push_back(tr);
-    g.rows.push_back(gsToggle("Natural scrolling", MOUSE, "natural-scroll", false, "Content tracks finger movement"));
-    Row prim = popup("Primary mouse button", {"Left", "Right"}, S::gsBool(MOUSE, "left-handed") ? 1 : 0,
+    Row speed = slider(tr("Tracking speed"), (float)(S::gsDouble(MOUSE, "speed", 0) + 1) / 2,
+                       [](float v) { S::gsSetDouble(MOUSE, "speed", v * 2 - 1); }, "tortoise.fill", "hare.fill");
+    speed.enabled = S::gsHas(MOUSE, "speed");
+    g.rows.push_back(speed);
+    g.rows.push_back(gsToggle(tr("Natural scrolling"), MOUSE, "natural-scroll", false, tr("Content tracks finger movement")));
+    Row prim = popup(tr("Primary mouse button"), {tr("Left"), tr("Right")}, S::gsBool(MOUSE, "left-handed") ? 1 : 0,
                      [](int i) { S::gsSetBool(MOUSE, "left-handed", i == 1); });
     prim.enabled = S::gsHas(MOUSE, "left-handed");
     g.rows.push_back(prim);
-    g.rows.push_back(gsEnum("Pointer acceleration", MOUSE, "accel-profile", {{"default", "Default"}, {"adaptive", "On"}, {"flat", "Off"}}));
+    g.rows.push_back(gsEnum(tr("Pointer acceleration"), MOUSE, "accel-profile", {{"default", tr("Default")}, {"adaptive", tr("On")}, {"flat", tr("Off")}}));
     p.groups.push_back(g);
     if (S::gsHas(MOUSE, "double-click")) {
         int dc = S::gsInt(MOUSE, "double-click", 400);
         Group d;
-        d.rows.push_back(slider("Double-click speed", 1 - std::clamp((dc - 100) / 900.f, 0.f, 1.f),
+        d.rows.push_back(slider(tr("Double-click speed"), 1 - std::clamp((dc - 100) / 900.f, 0.f, 1.f),
                                 [](float v) { S::gsSetInt(MOUSE, "double-click", (int)std::lround(1000 - v * 900)); },
                                 "tortoise.fill", "hare.fill"));
         p.groups.push_back(d);
@@ -2209,25 +2275,25 @@ Page SystemSettings::mouse() {
 Page SystemSettings::trackpad() {
     Page p;
     if (!S::gsHas(TOUCH, "speed")) {
-        p.groups.push_back({"", "", {value("Trackpad", "No trackpad settings on this system")}});
+        p.groups.push_back({"", "", {value(tr("Trackpad"), tr("No trackpad settings on this system"))}});
         return p;
     }
-    Group g{"Point & Click"};
-    g.rows.push_back(slider("Tracking speed", (float)(S::gsDouble(TOUCH, "speed", 0) + 1) / 2,
+    Group g{tr("Point & Click")};
+    g.rows.push_back(slider(tr("Tracking speed"), (float)(S::gsDouble(TOUCH, "speed", 0) + 1) / 2,
                             [](float v) { S::gsSetDouble(TOUCH, "speed", v * 2 - 1); }, "tortoise.fill", "hare.fill"));
-    g.rows.push_back(gsToggle("Tap to click", TOUCH, "tap-to-click", false, "Tap with one finger"));
-    g.rows.push_back(gsEnum("Secondary click", TOUCH, "click-method",
-                            {{"fingers", "Click with Two Fingers"}, {"areas", "Click in Bottom Right Corner"}, {"default", "Default"}}));
-    g.rows.push_back(gsToggle("Disable while typing", TOUCH, "disable-while-typing"));
+    g.rows.push_back(gsToggle(tr("Tap to click"), TOUCH, "tap-to-click", false, tr("Tap with one finger")));
+    g.rows.push_back(gsEnum(tr("Secondary click"), TOUCH, "click-method",
+                            {{"fingers", tr("Click with Two Fingers")}, {"areas", tr("Click in Bottom Right Corner")}, {"default", tr("Default")}}));
+    g.rows.push_back(gsToggle(tr("Disable while typing"), TOUCH, "disable-while-typing"));
     p.groups.push_back(g);
-    Group s{"Scroll & Zoom"};
-    s.rows.push_back(gsToggle("Natural scrolling", TOUCH, "natural-scroll", false, "Content tracks finger movement"));
-    s.rows.push_back(gsToggle("Two-finger scrolling", TOUCH, "two-finger-scrolling-enabled"));
-    s.rows.push_back(gsToggle("Edge scrolling", TOUCH, "edge-scrolling-enabled"));
+    Group s{tr("Scroll & Zoom")};
+    s.rows.push_back(gsToggle(tr("Natural scrolling"), TOUCH, "natural-scroll", false, tr("Content tracks finger movement")));
+    s.rows.push_back(gsToggle(tr("Two-finger scrolling"), TOUCH, "two-finger-scrolling-enabled"));
+    s.rows.push_back(gsToggle(tr("Edge scrolling"), TOUCH, "edge-scrolling-enabled"));
     p.groups.push_back(s);
     Group o;
-    o.rows.push_back(gsEnum("Trackpad", TOUCH, "send-events",
-                            {{"enabled", "On"}, {"disabled-on-external-mouse", "Off with an External Mouse"}, {"disabled", "Off"}}));
+    o.rows.push_back(gsEnum(tr("Trackpad"), TOUCH, "send-events",
+                            {{"enabled", tr("On")}, {"disabled-on-external-mouse", tr("Off with an External Mouse")}, {"disabled", tr("Off")}}));
     p.groups.push_back(o);
     return p;
 }
@@ -2238,12 +2304,12 @@ Page SystemSettings::printersPage() {
     for (auto& pr : S::printers()) {
         std::string n = pr.name;
         Row r = check(pr.name, pr.isDefault, [n] { S::setDefaultPrinter(n); });
-        r.detail = pr.state + (pr.isDefault ? " · Default" : "");
+        r.detail = pr.isDefault ? trf("%1 · Default", tr(pr.state)) : tr(pr.state);
         r.icon = "printer.fill";
         r.tile = cGray;
         g.rows.push_back(r);
     }
-    if (g.rows.empty()) g.rows.push_back(withIcon(value("No printers", "Add one in CUPS: localhost:631"), "printer.fill", cGray));
+    if (g.rows.empty()) g.rows.push_back(withIcon(value(tr("No printers"), trf("Add one in CUPS: %1", "localhost:631")), "printer.fill", cGray));
     p.groups.push_back(g);
     return p;
 }
@@ -2512,9 +2578,9 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
             il.onPaint([this, s, alpha](const Rect& f) { symbol(f.inset(1), s, fg(0.55f * alpha), 0); });
             row.add(il);
         }
-        ui::Node& tr = L.box().h(22).grow().hit(rw.enabled ? "sld:" + id : "");
+        ui::Node& track = L.box().h(22).grow().hit(rw.enabled ? "sld:" + id : "");
         float v = rw.f;
-        tr.onPaint([this, &R, id, v, alpha](const Rect& f) {
+        track.onPaint([this, &R, id, v, alpha](const Rect& f) {
             sliderRects_[id] = f;
             Rect t{f.x, f.cy() - 2.5f, f.w, 5};
             R.rect(t, 2.5f, fg(0.15f));
@@ -2523,7 +2589,7 @@ void SystemSettings::drawRow(ui::Node& box, const Row& rw, const std::string& id
             R.shadow(knob.offset(0, 1), 8, 4, Color::black(0.35f));
             R.rect(knob, 8, Color::white(alpha));
         });
-        row.add(tr);
+        row.add(track);
         if (!rw.symR.empty()) {
             ui::Node& ir = L.box().size(16, 16);
             std::string s = rw.symR;
@@ -2595,7 +2661,7 @@ void SystemSettings::build(ui::Node& root, bool focused) {
     ui::Node& mag = L.box().size(12, 12);
     mag.onPaint([this](const Rect& f) { symbol(f, "magnifyingglass", fg(0.45f), 103); });
     search.add(mag);
-    search.add(L.label("Search", Regular, 13, fg(0.35f)));
+    search.add(L.label(tr("Search"), Regular, 13, fg(0.35f)));
     list.add(search);
 
     const S::User* me = nullptr;
@@ -2617,7 +2683,7 @@ void SystemSettings::build(ui::Node& root, bool focused) {
     acct.add(av);
     ui::Node& who = L.box().column().shrink(1);
     who.add(L.label(fullName, Semibold, 13, kInk));
-    who.add(L.label("Sphere Account", Regular, 11, kInk2));
+    who.add(L.label(tr("Sphere Account"), Regular, 11, kInk2));
     acct.add(who);
     list.add(acct);
 
@@ -2636,7 +2702,7 @@ void SystemSettings::build(ui::Node& root, bool focused) {
         Pane pp = p;
         ic.onPaint([this, pp](const Rect& f) { tile(f, 5.5f, pp.tile, pp.sym, 0.19f); });   // WacOS: 19 % margin
         row.add(ic);
-        row.add(L.label(p.name, Regular, 13, sel ? Color::white() : kInk).shrink(1));
+        row.add(L.label(ts().ellipsize(Regular, 13, tr(p.name), sideW - 2 * kSideInset - 18 - 12 - 22 - 9), Regular, 13, sel ? Color::white() : kInk).shrink(1));
         list.add(row);
     }
     list.add(L.box().h(12).shrink(0));
@@ -2675,7 +2741,7 @@ void SystemSettings::build(ui::Node& root, bool focused) {
         nav.add(b);
     }
     tb.add(nav);
-    tb.add(L.label(stack_.empty() ? "" : stack_.back().title, Bold, 15, kInk).shrink(1));
+    tb.add(L.label(stack_.empty() ? "" : shown(stack_.back()), Bold, 15, kInk).shrink(1));
 
     ui::Node& view = L.box().absolute(0, 0).wPct(100).hPct(100).column().clip().hit("content");
     ui::Node& col = L.box().column().shrink(0).pad(20, 0).padEdge(YGEdgeTop, toolbarH).padEdge(YGEdgeBottom, 24).gap(18).margin(YGEdgeTop, -scroll_);
@@ -2843,7 +2909,7 @@ void SystemSettings::buildSheet(ui::Node& root) {
         b.add(L.label(label, primary ? Semibold : Regular, 13, primary ? Color::white() : kInk));
         btns.add(b);
     };
-    if (sheet_.field) btn("Cancel", "sheet:cancel", false);
+    if (sheet_.field) btn(tr("Cancel"), "sheet:cancel", false);
     btn(sheet_.ok, "sheet:ok", true);
     sh.add(btns);
     root.add(sh);

@@ -15,6 +15,7 @@
 // picture and title. Tab / Shift-Tab / arrows step, the pointer picks too, letting go of Alt (or
 // Return, or a click) brings the picked window forward (minimised ones come back), Esc leaves.
 #include "server.h"
+#include "../sphere/i18n.h"
 #include "../sphere/motion.h"
 #include <cairo.h>
 #include <pango/pangocairo.h>
@@ -112,7 +113,7 @@ PangoLayout* textLayout(cairo_t* cr, const std::string& text, double px, bool bo
 std::string titleOf(View* v) {
     std::string t = v->title();
     if (t.empty()) t = v->appId();
-    if (t.empty()) t = "Window";
+    if (t.empty()) t = tr("Window");
     return t;
 }
 
@@ -307,6 +308,7 @@ static void setHover(Server* s, Overview* o, int idx) {
 }
 
 static void openMission(Server* s) {
+    i18n::reload();   // no "settings" message here: the language as it is set now
     auto* o = new Overview;
     o->mode = Overview::Mission;
     o->before = s->focused;
@@ -543,6 +545,7 @@ void Server::switcher(bool backward) {
     for (View* v : views)
         if (v->mapped) list.push_back(v);
     if (list.empty()) return;
+    i18n::reload();
     auto* o = new Overview;
     o->mode = Overview::Switch;
     o->before = focused;

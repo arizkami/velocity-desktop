@@ -239,8 +239,10 @@ void Shell::startPolkitAgent() {
             a.uid = uid;
             fprintf(stderr, "[shell] polkit: %s\n", action);
             AuthPrompt pr;
-            pr.title = "Authentication Required";
-            pr.message = *message ? message : "An application wants to make changes. Enter your password to allow this.";
+            // (the dialog lasts a moment: its text is taken in the language of the moment it opens;
+            // polkit's message comes translated by polkit, for the locale we registered with)
+            pr.title = tr("Authentication Required");
+            pr.message = *message ? std::string(message) : tr("An application wants to make changes. Enter your password to allow this.");
             pr.user = personName((uid_t)uid);
             pr.icon = *icon ? apps::findIcon(icon) : "";
             pr.cancel = [sh] { if (sh->polkit_) sh->polkit_->finish(false); };
@@ -275,7 +277,7 @@ void Shell::startPolkitAgent() {
                             if (s) s->closeAuth();
                         } else {
                             a->endSession();
-                            if (s) s->authFailed("Incorrect password. Try again.");
+                            if (s) s->authFailed(tr("Incorrect password. Try again."));
                         }
                     }
                 };
@@ -318,7 +320,10 @@ void Shell::startPolkitAgent() {
         g_variant_builder_add(&d, "{sv}", "pid", g_variant_new_uint32((guint32)getpid()));
         g_variant_builder_add(&d, "{sv}", "start-time", g_variant_new_uint64(start));
     }
+    // polkit translates the actions' messages for this locale: the user-interface language's
     const char* locale = getenv("LANG");
+    if (i18n::thai()) locale = "th_TH.UTF-8";
+    else if (locale && !strncmp(locale, "th", 2)) locale = "C";
     GVariant* r = g_dbus_connection_call_sync(
         bus, "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority", "org.freedesktop.PolicyKit1.Authority",
         "RegisterAuthenticationAgent", g_variant_new("((sa{sv})ss)", kind, &d, locale && *locale ? locale : "C", kAgentPath),
@@ -338,10 +343,10 @@ void Shell::startPolkitAgent() {
 void Shell::askpass(Client& c, const std::string& prompt) {
     int fd = c.fd;
     AuthPrompt pr;
-    pr.title = "Administrator Password";
+    pr.title = tr("Administrator Password");
     std::string p = prompt;
     while (!p.empty() && (p.back() == ' ' || p.back() == ':')) p.pop_back();
-    pr.message = p.empty() || p.rfind("[sudo]", 0) == 0 ? "A command in Terminal needs your password to make changes." : p + ".";
+    pr.message = p.empty() || p.rfind("[sudo]", 0) == 0 ? tr("A command in Terminal needs your password to make changes.") : p + ".";
     pr.user = personName(getuid());
     auto reply = [this, fd](Msg m) {
         for (auto& x : clients_)

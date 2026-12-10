@@ -1,6 +1,8 @@
 // Download servers for apt / pacman behind System Settings (see mirrors.h).
 #include "mirrors.h"
 
+#include "sphere/i18n.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -431,14 +433,14 @@ void finished(int code) {
             return a.ms < b.ms;
         });
         int ok = (int)std::count_if(gS.probes.begin(), gS.probes.end(), [](const Probe& p) { return p.ms >= 0; });
-        if (gS.probes.empty()) gS.error = "Couldn't test the servers (is curl installed?).";
-        else if (!ok) gS.error = "None of the servers answered. Check the network connection.";
-        else gS.info = std::to_string(ok) + " of " + std::to_string(gS.probes.size()) + " servers answered.";
+        if (gS.probes.empty()) gS.error = N_("Couldn't test the servers (is curl installed?).");
+        else if (!ok) gS.error = N_("None of the servers answered. Check the network connection.");
+        else gS.info = upd::Text(N_("%1 of %2 servers answered."), {std::to_string(ok), std::to_string(gS.probes.size())});
         return;
     }
     if (op == Op::Fetch) {
         if (code != 0) {
-            gS.error = "Couldn't download the mirror list from archlinux.org.";
+            gS.error = N_("Couldn't download the mirror list from archlinux.org.");
             return;
         }
         std::string country = gS.country;
@@ -457,12 +459,13 @@ void finished(int code) {
         if (std::find(gS.countries.begin(), gS.countries.end(), country) == gS.countries.end()) gS.countries.push_back(country);
         std::sort(gS.countries.begin(), gS.countries.end());
         gS.country = country;
-        gS.info = added ? std::to_string(added) + " new mirrors in " + country + "." : "The list for " + country + " is up to date.";
+        gS.info = added ? upd::Text(N_("%1 new mirrors in %2."), {std::to_string(added), country})
+                        : upd::Text(N_("The list for %1 is up to date."), {country});
         return;
     }
     if (op == Op::Apply) {
         if (code == 126 || code == 127) {
-            gS.error = code == 126 ? "Authentication was cancelled." : "You aren't allowed to change the system's software sources.";
+            gS.error = code == 126 ? N_("Authentication was cancelled.") : N_("You aren't allowed to change the system's software sources.");
             return;
         }
         if (code != 0) {
@@ -470,7 +473,8 @@ void finished(int code) {
             std::istringstream in(out);
             for (std::string l; std::getline(in, l);)
                 if (l.rfind("E: ", 0) == 0 || l.rfind("error: ", 0) == 0 || l.rfind("install: ", 0) == 0) last = l;
-            gS.error = last.empty() ? "Couldn't save the changes (exit status " + std::to_string(code) + ")." : last;
+            gS.error = last.empty() ? upd::Text(N_("Couldn't save the changes (exit status %1)."), {std::to_string(code)})
+                                    : upd::Text::verbatim(last);
             return;
         }
         bool reloadFailed = out.find("SPHERE-RELOAD-FAILED") != std::string::npos;
@@ -488,8 +492,8 @@ void finished(int code) {
             gS.countries = countries;
             gS.country = country;
         }
-        gS.info = reloadFailed ? "Saved, but the package lists couldn't be reloaded from the new server."
-                               : "Saved. The package lists come from the new servers now.";
+        gS.info = reloadFailed ? N_("Saved, but the package lists couldn't be reloaded from the new server.")
+                               : N_("Saved. The package lists come from the new servers now.");
         if (reloadFailed) {
             gS.error = gS.info;
             gS.info.clear();
@@ -570,10 +574,10 @@ std::vector<Preset> aptPresets() {
     std::vector<Preset> p;
     bool ubuntu = gS.distro == "ubuntu";
     std::string main = ubuntu ? "http://archive.ubuntu.com/ubuntu" : "http://deb.debian.org/debian";
-    p.push_back({ubuntu ? "Main server" : "Main server (worldwide)", main});
+    p.push_back({ubuntu ? tr("Main server") : tr("Main server (worldwide)"), main});
     if (!gS.cc.empty()) {
         std::string local = ubuntu ? "http://" + gS.cc + ".archive.ubuntu.com/ubuntu" : "http://ftp." + gS.cc + ".debian.org/debian";
-        p.push_back({"Server for " + gS.countryName, local});
+        p.push_back({trf("Server for %1", gS.countryName), local});
     }
     if (!gS.primary.empty() &&
         std::none_of(p.begin(), p.end(), [](const Preset& x) { return norm(x.uri) == norm(gS.primary); }))
@@ -691,13 +695,13 @@ void fetchCountry() {
     for (std::string l; code.empty() && std::getline(it, l);)
         if (l.size() > 3 && l[0] != '#' && trim(l.substr(3)) == gS.country) code = l.substr(0, 2);
     if (code.empty()) {
-        gS.error = "archlinux.org has no list for " + gS.country + ".";
+        gS.error = upd::Text(N_("archlinux.org has no list for %1."), {gS.country});
         return;
     }
     for (char& c : code) c = (char)toupper((unsigned char)c);
     std::string url = "https://archlinux.org/mirrorlist/?country=" + code + "&protocol=https&ip_version=4&use_mirror_status=on";
     if (const char* f = getenv("SPHERE_MIRROR_FAKE_FETCH"); f && *f) url = std::string("file://") + f;   // tests
-    if (!run("curl -fsS --max-time 20 " + quote(url), Op::Fetch)) gS.error = "Couldn't start curl.";
+    if (!run("curl -fsS --max-time 20 " + quote(url), Op::Fetch)) gS.error = N_("Couldn't start curl.");
 }
 
 // ---------------------------------------------------------------- speed test
@@ -731,7 +735,7 @@ void probe() {
                       "else t=\"$u/dists/" + gS.codename + "/Release\"; fi; "
                       "( r=$(curl -s -o /dev/null -I -L --max-time 5 -w '%{http_code} %{time_starttransfer}' \"$t\"); echo \"P $u $r\" ) & "
                       "done; wait; }";
-    if (!run(cmd, Op::Probe)) gS.error = "Couldn't start the speed test.";
+    if (!run(cmd, Op::Probe)) gS.error = N_("Couldn't start the speed test.");
 }
 
 int probeMs(const std::string& url) {
@@ -797,7 +801,7 @@ void apply() {
         cmd = "pkexec sh -c " + quote(script);
     }
     if (!run(cmd, Op::Apply)) {
-        gS.error = "Couldn't start pkexec.";
+        gS.error = N_("Couldn't start pkexec.");
         for (auto& t : tmps) unlink(t.c_str());
         return;
     }

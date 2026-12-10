@@ -374,7 +374,7 @@ bool launch(const App& a, const std::string& token, std::string* error) {
     if (a.sphere) return false;
     GDesktopAppInfo* info = g_desktop_app_info_new(a.id.c_str());
     if (!info) {
-        if (error) *error = "The application is no longer installed.";
+        if (error) *error = tr("The application is no longer installed.");
         return false;
     }
     GAppLaunchContext* ctx = g_app_launch_context_new();
@@ -384,7 +384,7 @@ bool launch(const App& a, const std::string& token, std::string* error) {
     }
     GError* err = nullptr;
     gboolean ok = g_app_info_launch(G_APP_INFO(info), nullptr, ctx, &err);
-    if (!ok && error) *error = err ? err->message : "Could not start the application.";
+    if (!ok && error) *error = err ? std::string(err->message) : tr("Could not start the application.");
     if (err) g_error_free(err);
     g_object_unref(ctx);
     g_object_unref(info);

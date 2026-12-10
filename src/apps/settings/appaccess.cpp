@@ -1,5 +1,7 @@
 #include "appaccess.h"
 
+#include "sphere/i18n.h"
+
 #include <gio/gio.h>
 
 #include <chrono>
@@ -35,7 +37,7 @@ void read() {
     gCache.clear();
     gError.clear();
     if (!bus()) {
-        gError = "No session bus";
+        gError = N_("No session bus");
         return;
     }
     for (const Kind& k : kinds()) {
@@ -45,7 +47,7 @@ void read() {
             // "no entry" just means nobody asked yet; a store that isn't there is worth saying
             if (e && (g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
                       g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER)))
-                gError = "The permission store (xdg-permission-store) isn't running.";
+                gError = N_("The permission store (xdg-permission-store) isn't running.");
             if (e) g_error_free(e);
             continue;
         }
@@ -73,13 +75,13 @@ void read() {
 
 const std::vector<Kind>& kinds() {
     static const std::vector<Kind> k = {
-        {"devices", "camera", "Camera", "camera.fill"},
-        {"devices", "microphone", "Microphone", "microphone.fill"},
-        {"location", "location", "Location Services", "location.fill"},
-        {"screenshot", "screenshot", "Screenshots", "camera.viewfinder"},
-        {"background", "background", "Background Apps", "clock.fill"},
-        {"devices", "speakers", "Speakers", "speaker.wave.2.fill"},
-        {"notifications", "notification", "Notifications", "bell.fill"},
+        {"devices", "camera", N_("Camera"), "camera.fill"},
+        {"devices", "microphone", N_("Microphone"), "microphone.fill"},
+        {"location", "location", N_("Location Services"), "location.fill"},
+        {"screenshot", "screenshot", N_("Screenshots"), "camera.viewfinder"},
+        {"background", "background", N_("Background Apps"), "clock.fill"},
+        {"devices", "speakers", N_("Speakers"), "speaker.wave.2.fill"},
+        {"notifications", "notification", N_("Notifications"), "bell.fill"},
     };
     return k;
 }
@@ -131,7 +133,7 @@ void remove(const Grant& g) {
 
 std::string error() {
     grants();
-    return gError;
+    return gError.empty() ? std::string() : tr(gError);   // in the language of the moment
 }
 
 } // namespace appaccess

@@ -115,12 +115,13 @@ int Shell::run(int argc, char** argv) {
     layout_ = std::make_unique<ui::Layout>(ts_);
     icons_.setDir(noIcons ? "" : iconDir.empty() ? Icons::findDefault() : iconDir);
     dock_ = {
-        {"files", "Files", 0, "Finder"},       {"", "Apps", 11, "Launchpad"},
-        {"", "Browser", 1, "Safari"},          {"", "Mail", 2, "Mail"},
-        {"", "Maps", 9, "Maps"},               {"", "Photos", 4, "Photos"},
-        {"", "Calendar", 7, ""},               {"", "Notes", 6, "Notes"},
-        {"", "Music", 3, "Music"},             {"terminal", "Terminal", 5, "Terminal"},
-        {"settings", "System Settings", 8, "Settings"},
+        // names in English (compared below), shown through tr()
+        {"files", N_("Files"), 0, "Finder"},       {"", N_("Apps"), 11, "Launchpad"},
+        {"", N_("Browser"), 1, "Safari"},          {"", N_("Mail"), 2, "Mail"},
+        {"", N_("Maps"), 9, "Maps"},               {"", N_("Photos"), 4, "Photos"},
+        {"", N_("Calendar"), 7, ""},               {"", N_("Notes"), 6, "Notes"},
+        {"", N_("Music"), 3, "Music"},             {"terminal", N_("Terminal"), 5, "Terminal"},
+        {"settings", N_("System Settings"), 8, "Settings"},
     };
 
     wallpaperFixed_ = !wallpaper_.empty();
@@ -163,7 +164,7 @@ int Shell::run(int argc, char** argv) {
         pushAsk(diskAsk(n.substr(0, bar), bar == std::string::npos ? "" : n.substr(bar + 1)));
     }
     if (const char* t = getenv("SPHERE_TEST_AUTH"))   // tests: show the password prompt
-        showAuth({true, "SphereOS wants to make changes.", t, sysinfo::username(), "", "", ""});
+        showAuth({true, tr("SphereOS wants to make changes."), t, sysinfo::username(), "", "", ""});
     tick();
     dpy_.run([this] { tick(); });
     return 0;
@@ -1155,18 +1156,18 @@ void Shell::drawDock() {
         std::string label;
         switch (sl.kind) {
         case KPin:
-            label = dock_[sl.pin].name;
+            label = tr(dock_[sl.pin].name);
             running = !dock_[sl.pin].appId.empty() && !clientsOf(dock_[sl.pin].appId).empty();
             break;
         case KRun: {
             auto cs = clientsOf(sl.app);
-            label = cs.empty() ? sl.app : cs[0]->name;
+            label = cs.empty() ? sl.app : tr(cs[0]->name);   // the app's English name (its "hello")
             running = true;
             break;
         }
         case KForeign: label = appMenus_.info(sl.app).name; running = true; break;
-        case KDownloads: label = "Downloads"; break;
-        case KTrash: label = "Trash"; break;
+        case KDownloads: label = tr("Downloads"); break;
+        case KTrash: label = tr("Trash"); break;
         case KMin:
             for (auto& t : dpy_.toplevels())
                 if (t.id == sl.win) label = t.title;
@@ -1199,9 +1200,10 @@ void Shell::drawDock() {
                     time_t tt = time(nullptr);
                     tm lt{};
                     localtime_r(&tt, &lt);
-                    char day[8], num[8];
-                    strftime(day, sizeof day, "%a", &lt);
-                    for (char* c = day; *c; c++) *c = (char)toupper(*c);
+                    char num[8];
+                    std::string day = i18n::weekdayName(lt.tm_wday, true);   // "THU", "พฤ."
+                    if (!i18n::thai())
+                        for (char& c : day) c = (char)toupper((unsigned char)c);
                     snprintf(num, sizeof num, "%d", lt.tm_mday);
                     ts_.drawIn(r, Semibold, b * 0.17f, {body.x, body.y + b * 0.08f, b, b * 0.22f}, day, Color{0.96f, 0.23f, 0.21f, 1}, 1);
                     ts_.drawIn(r, Regular, b * 0.56f, {body.x, body.y + b * 0.26f, b, b * 0.66f}, num, Color{0.16f, 0.16f, 0.17f, 1}, 1);
@@ -1351,7 +1353,7 @@ void Shell::dockClick(const std::string& h) {
         closeLaunchpad();
         if (it.appId.empty()) {
             dockAnim_[h].bounce = 0;
-            notify(it.name, std::string(it.name) + " isn't part of SphereOS yet.", it.icon, it.file);
+            notify(tr(it.name), trf("%1 isn't part of SphereOS yet.", tr(it.name)), it.icon, it.file);
         } else if (!clientsOf(it.appId).empty()) {
             activateApp(it.appId);
         } else {
@@ -1377,7 +1379,7 @@ void Shell::openDockMenu(const std::string& h) {
         auto cs = clientsOf(appId);
         for (Client* c : cs) {
             int fd = c->fd;
-            add(c->title.empty() ? c->name : c->title, [this, fd, appId] {
+            add(c->title.empty() ? tr(c->name) : c->title, [this, fd, appId] {
                 platform::Surface* from = views_[single_ ? PWall : PDock].surf;
                 dpy_.activationToken(from, "org.sphere." + appId, [this, fd](std::string token) {
                     for (auto& x : clients_)
@@ -1386,10 +1388,10 @@ void Shell::openDockMenu(const std::string& h) {
             });
         }
         if (!cs.empty()) sep();
-        add(cs.empty() ? "Open" : "New Window", [this, appId] { startApp(appId); });
+        add(cs.empty() ? tr("Open") : tr("New Window"), [this, appId] { startApp(appId); });
         if (!cs.empty()) {
-            add("Hide", [this, appId] { for (Client* c : clientsOf(appId)) c->conn->send({"hide"}); });
-            add("Quit", [this, appId] { for (Client* c : clientsOf(appId)) c->conn->send({"quit"}); });
+            add(tr("Hide"), [this, appId] { for (Client* c : clientsOf(appId)) c->conn->send({"hide"}); });
+            add(tr("Quit"), [this, appId] { for (Client* c : clientsOf(appId)) c->conn->send({"quit"}); });
         }
     } else if (h.rfind("dock:fapp:", 0) == 0) {
         std::string app = h.substr(10);
@@ -1404,11 +1406,11 @@ void Shell::openDockMenu(const std::string& h) {
             });
         }
         if (!wins.empty()) sep();
-        add("Hide", [this, app] {
+        add(tr("Hide"), [this, app] {
             for (auto& t : dpy_.toplevels())
                 if (t.appId == app) dpy_.toplevelSetMinimized(t.id, true);
         });
-        add("Quit", [this, app] {
+        add(tr("Quit"), [this, app] {
             std::vector<uint32_t> ids;
             for (auto& t : dpy_.toplevels())
                 if (t.appId == app) ids.push_back(t.id);
@@ -1416,17 +1418,17 @@ void Shell::openDockMenu(const std::string& h) {
         });
     } else if (h.rfind("dock:min:", 0) == 0) {
         uint32_t id = (uint32_t)strtoul(h.c_str() + 9, nullptr, 10);
-        add("Show Window", [this, h] { dockClick(h); });
+        add(tr("Show Window"), [this, h] { dockClick(h); });
         sep();
-        add("Close Window", [this, id] { dpy_.toplevelClose(id); });
+        add(tr("Close Window"), [this, id] { dpy_.toplevelClose(id); });
     } else if (h == "dock:downloads") {
-        add("Open in Files", [this] { startApp("files", "downloads"); });
+        add(tr("Open in Files"), [this] { startApp("files", "downloads"); });
     } else if (h == "dock:trash") {
-        add("Open", [this] { startApp("files", "trash"); });
+        add(tr("Open"), [this] { startApp("files", "trash"); });
         sep();
-        add("Empty Trash", trashFull_ ? std::function<void()>([this] { shellAction(SEmptyTrash); }) : nullptr, !trashFull_);
+        add(tr("Empty Trash"), trashFull_ ? std::function<void()>([this] { shellAction(SEmptyTrash); }) : nullptr, !trashFull_);
     } else if (h.size() > 5 && isdigit((unsigned char)h[5])) {
-        add("Open", [this, h] { dockClick(h); });
+        add(tr("Open"), [this, h] { dockClick(h); });
     }
     dockMenuFor_ = dockMenu_.empty() ? "" : h;
 }
@@ -1494,7 +1496,7 @@ void Shell::drawControlCenter() {
             const char* sym = o.kind == sys::AlsaOutput::Headphones ? "headphones"
                             : o.kind == sys::AlsaOutput::Hdmi ? "tv" : o.kind == sys::AlsaOutput::Usb ? "hifispeaker.fill"
                             : "speaker.wave.2.fill";
-            outs.push_back({o.name, o.detail, sym, o.active});
+            outs.push_back({tr(o.name), o.detail, sym, o.active});
             sys::AlsaOutput copy = o;
             ccOutFns_.push_back([this, copy] { pickAlsaOutput(copy); });
         }
@@ -1516,7 +1518,7 @@ void Shell::drawControlCenter() {
         ccInFns_.clear();
         for (auto& i : au.alsaIn) {
             if (!i.plugged) continue;   // the mic jack with nothing in it
-            ins.push_back({i.name, "", i.kind == sys::AlsaOutput::MicJack ? "headset" : "microphone.fill", i.active});
+            ins.push_back({tr(i.name), "", i.kind == sys::AlsaOutput::MicJack ? "headset" : "microphone.fill", i.active});
             sys::AlsaInput copy = i;
             ccInFns_.push_back([this, copy] { pickAlsaInput(copy); });
         }
@@ -1546,7 +1548,7 @@ void Shell::drawControlCenter() {
         Rect head{P.x + 8, P.y + pad - 4, P.w - 16, 30};
         if (hover_ == "cc:back") r.rect(head, 8, fg(0.06f));
         symbol({head.x + 8, head.cy() - 7, 9, 14}, "chevron.left", ink2, 0);
-        ts_.drawIn(r, Semibold, 14, {head.x + 24, head.y, head.w - 30, head.h}, "Sound", ink, 0);
+        ts_.drawIn(r, Semibold, 14, {head.x + 24, head.y, head.w - 30, head.h}, tr("Sound"), ink, 0);
         hits.push_back({"cc:back", head});
         float y = P.y + pad + 22 + 8;
         // the volume (drags like the grid's slider)
@@ -1561,7 +1563,7 @@ void Shell::drawControlCenter() {
         hits.push_back({"cc:slider:1", t.inset(-2, -6)});
         y += 26 + 18;
         // a section of device rows: "Output" (cc:out:N), "Input" (cc:in:N)
-        auto section = [&](const char* title, const std::vector<Out>& list, const char* idp, const char* none) {
+        auto section = [&](const std::string& title, const std::vector<Out>& list, const char* idp, const std::string& none) {
             ts_.drawIn(r, Semibold, 11.5f, {P.x + pad, y, P.w - 2 * pad, 16}, title, ink2, 0);
             y += 18;
             if (list.empty()) {
@@ -1587,15 +1589,15 @@ void Shell::drawControlCenter() {
                 y += rowH;
             }
         };
-        section("Output", outs, "cc:out:", "No output devices");
+        section(tr("Output"), outs, "cc:out:", tr("No output devices"));
         y += 10;
-        section("Input", ins, "cc:in:", "No microphones");
+        section(tr("Input"), ins, "cc:in:", tr("No microphones"));
         y += 10;
         r.rect({P.x + pad, y, P.w - 2 * pad, 1}, 0, fg(0.12f));
         y += 7;
         Rect set{P.x + 8, y, P.w - 16, 30};
         if (hover_ == "cc:soundsettings") r.rect(set, 8, fg(0.06f));
-        ts_.drawIn(r, Regular, 13, set.inset(10, 0), "Audio Settings\u2026", ink, 0);
+        ts_.drawIn(r, Regular, 13, set.inset(10, 0), tr("Audio Settings…"), ink, 0);
         hits.push_back({"cc:soundsettings", set});
         r.setOpacity(1);
         return;
@@ -1638,8 +1640,8 @@ void Shell::drawControlCenter() {
         Rect art{np.x + 14, np.y + 14, 46, 46};
         appIcon(art, 3, "Music");
         float tx = np.x + 14, tw = np.w - 28;
-        std::string title = ccMedia_.have ? ccMedia_.title : "Not Playing";
-        std::string sub = ccMedia_.have ? ccMedia_.artist : "Music";
+        std::string title = ccMedia_.have ? ccMedia_.title : tr("Not Playing");
+        std::string sub = ccMedia_.have ? ccMedia_.artist : tr("Music");
         ts_.drawIn(r, Semibold, 12.5f, {tx, art.bottom() + 10, tw, 16}, ts_.ellipsize(Semibold, 12.5f, title, tw), ink, 0);
         ts_.drawIn(r, Regular, 11.5f, {tx, art.bottom() + 27, tw, 15}, ts_.ellipsize(Regular, 11.5f, sub, tw), ink2, 0);
         const char* syms[3] = {"backward.fill", ccMedia_.playing ? "pause.fill" : "play.fill", "forward.fill"};
@@ -1663,8 +1665,8 @@ void Shell::drawControlCenter() {
         Rect c{fo.x + p, fo.y + p, d, d};
         circle(c, "moon.fill", 123, focus);
         float tx = c.right() + 10, tw = fo.right() - p - 4 - tx;
-        ts_.drawIn(r, Semibold, 13, {tx, fo.cy() - 17, tw, 17}, ts_.ellipsize(Semibold, 13, "Focus", tw), ink, 0);
-        ts_.drawIn(r, Regular, 11.5f, {tx, fo.cy() + 1, tw, 15}, focus ? "On" : "Off", ink2, 0);
+        ts_.drawIn(r, Semibold, 13, {tx, fo.cy() - 17, tw, 17}, ts_.ellipsize(Semibold, 13, tr("Focus"), tw), ink, 0);
+        ts_.drawIn(r, Regular, 11.5f, {tx, fo.cy() + 1, tw, 15}, focus ? tr("On") : tr("Off"), ink2, 0);
     }
     auto roundModule = [&](int col, int row, const std::string& id, const std::string& sym, int fb, bool on) {
         Rect f = cell(col, row, 1, 1);
@@ -1678,7 +1680,7 @@ void Shell::drawControlCenter() {
     roundModule(3, 2, "cc:mirror", "rectangle.on.rectangle", 112, false);
 
     // ---- sliders: Display, Sound (the whole module drags)
-    auto slider = [&](int idx, int row, const char* title, float value, const std::string& sym, int fb) {
+    auto slider = [&](int idx, int row, const std::string& title, float value, const std::string& sym, int fb) {
         Rect f = cell(0, row, 4, 1);
         std::string id = "cc:slider:" + std::to_string(idx);
         module(f, 26, "");
@@ -1700,8 +1702,8 @@ void Shell::drawControlCenter() {
     };
     float bri = sys::hasBacklight() ? sys::brightness() : settings_.num("display.brightness");
     float vol = sys::audio().ok ? (sys::audio().muted ? 0.f : std::min(1.f, sys::audio().volume)) : settings_.num("sound.volume");
-    slider(0, 3, "Display", bri, "sun.max.fill", 124);
-    slider(1, 4, "Sound", vol,
+    slider(0, 3, tr("Display"), bri, "sun.max.fill", 124);
+    slider(1, 4, tr("Sound"), vol,
            vol <= 0.01f ? "speaker.slash.fill" : vol < 0.34f ? "speaker.wave.1.fill" : vol < 0.67f ? "speaker.wave.2.fill" : "speaker.wave.3.fill",
            125);
 
@@ -1728,7 +1730,7 @@ void Shell::pickAlsaOutput(const sys::AlsaOutput& o) {
         settings_.setStr("sound.output", o.pcm);   // reopened after the sound server restarts
         settings_.save();
     } else {
-        notify("Sound", err, 125, "");
+        notify(tr("Sound"), err, 125, "");
     }
     redrawAll();
 }
@@ -1740,7 +1742,7 @@ void Shell::pickAlsaInput(const sys::AlsaInput& i) {
         settings_.setStr("sound.input", i.pcm);   // reopened at login
         settings_.save();
     } else {
-        notify("Sound", err, 125, "");
+        notify(tr("Sound"), err, 125, "");
     }
     redrawAll();
 }
@@ -2002,12 +2004,12 @@ void Shell::clientMessage(Client& c, const Msg& m) {
         else openLaunchpad();
     } else if (v == "screenshot" && m.size() >= 2) {   // sphere-screenshot saved one: flash, tell
         flashTime_ = now();
-        notify("Screenshot", "Saved to Pictures \u25B8 Screenshots", 107, "");
+        notify(tr("Screenshot"), tr("Saved to Pictures ▸ Screenshots"), 107, "");
         noteOpen_ = m[1];
         redrawAll();
     } else if (v == "screenshot-copied") {   // sphere-compositor: Ctrl held, the picture is on the clipboard
         flashTime_ = now();
-        notify("Screenshot", "Copied to the clipboard", 107, "");
+        notify(tr("Screenshot"), tr("Copied to the clipboard"), 107, "");
         redrawAll();
     } else if (v == "spotlight") {   // sphere-shell --send spotlight (⌘Space)
         if (spOpen_) closeSpotlight();
@@ -2436,7 +2438,7 @@ void Shell::tick() {
         screenCastChecked_ = true;
         const char *desk = getenv("XDG_CURRENT_DESKTOP"), *test = getenv("SPHERE_TEST");   // headless tests set it
         if (!(test && *test) && desk && !strncmp(desk, "SphereOS", 8))
-            if (std::string why = screenCastProblem(); !why.empty()) notify("Screen Sharing Isn't Set Up", why, 101, "");
+            if (std::string why = screenCastProblem(); !why.empty()) notify(tr("Screen Sharing Isn't Set Up"), why, 101, "");
     }
     if (!audioRestored_ && now() > 2) {   // the output / input picked last time, if the server lost them
         audioRestored_ = true;
@@ -2468,20 +2470,19 @@ void Shell::tick() {
             redrawAll();
         }
     }
-    char buf[64];
     time_t t = time(nullptr);
     tm lt{};
     localtime_r(&t, &lt);
-    // the desktop's clock options (System Settings > Control Center > Clock)
+    // the desktop's clock options (System Settings > Control Center > Clock); the names and the
+    // order of day and month follow the language (made again every tick: a language switch shows)
     const char* I = "org.gnome.desktop.interface";
-    std::string fmt;
-    if (sys::gsBool(I, "clock-show-weekday", true)) fmt += "%a ";
-    if (sys::gsBool(I, "clock-show-date", true)) fmt += "%b %-d  ";
+    bool weekday = sys::gsBool(I, "clock-show-weekday", true), date = sys::gsBool(I, "clock-show-date", true);
+    std::string fmt = weekday && date ? tr("%a %b %-d") + "  " : date ? tr("%b %-d") + "  " : weekday ? "%a " : "";
     bool h12 = sys::gsString(I, "clock-format", "24h") == "12h", sec = sys::gsBool(I, "clock-show-seconds", false);
     fmt += h12 ? (sec ? "%-I:%M:%S %p" : "%-I:%M %p") : (sec ? "%H:%M:%S" : "%H:%M");
-    strftime(buf, sizeof buf, fmt.c_str(), &lt);
-    if (clockText_ != buf) {
-        clockText_ = buf;
+    std::string clock = i18n::strftime(fmt, lt);
+    if (clockText_ != clock) {
+        clockText_ = clock;
         if (View& v = views_[single_ ? PWall : PBar]; v.surf) v.surf->requestRedraw();
     }
     if (now() - trashChecked_ > 3) {

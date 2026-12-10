@@ -1,5 +1,6 @@
 #include "ops.h"
 #include "sphere/appindex.h"
+#include "sphere/i18n.h"
 
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
@@ -52,15 +53,17 @@ std::string freeName(const std::string& dir, const std::string& name, bool copy)
         ext = name.substr(dot);
     }
     if (copy) {
+        // the new name is in the user's language, as a Mac names copies ("x copy", Thai "x สำเนา")
+        const std::string word = " " + tr("copy");
         // copying a copy: "x copy" -> "x copy 2", not "x copy copy"
-        size_t c = stem.rfind(" copy");
+        size_t c = stem.rfind(word);
         if (c != std::string::npos) {
-            std::string tail = stem.substr(c + 5);
+            std::string tail = stem.substr(c + word.size());
             bool num = tail.empty() || (tail[0] == ' ' && tail.find_first_not_of("0123456789", 1) == std::string::npos);
             if (num) stem = stem.substr(0, c);
         }
-        std::string n = stem + " copy" + ext;
-        for (int i = 2; exists(join(dir, n)); i++) n = stem + " copy " + std::to_string(i) + ext;
+        std::string n = stem + word + ext;
+        for (int i = 2; exists(join(dir, n)); i++) n = stem + word + " " + std::to_string(i) + ext;
         return n;
     }
     std::string n = name;
@@ -69,18 +72,19 @@ std::string freeName(const std::string& dir, const std::string& name, bool copy)
 }
 
 std::string checkName(const std::string& name) {
-    if (name.empty()) return "A name can't be empty.";
-    if (name == "." || name == "..") return "The name \"" + name + "\" is reserved by the system.";
-    if (name.find('/') != std::string::npos) return "A name can't contain \"/\".";
-    if (name.size() > 255) return "The name is too long.";
+    if (name.empty()) return tr("A name can't be empty.");
+    if (name == "." || name == "..") return trf("The name “%1” is reserved by the system.", name);
+    if (name.find('/') != std::string::npos) return tr("A name can't contain “/”.");
+    if (name.size() > 255) return tr("The name is too long.");
     return "";
 }
 
 // ------------------------------------------------------------------ simple operations
 std::string makeFolder(const std::string& dir, std::string* made) {
-    std::string n = freeName(dir, "untitled folder", false);
+    // a new folder's name is in the user's language, as on a Mac; it is only a name on disk after that
+    std::string n = freeName(dir, tr("untitled folder"), false);
     std::error_code ec;
-    if (!fs::create_directory(join(dir, n), ec)) return ec ? ec.message() : "The folder couldn't be created.";
+    if (!fs::create_directory(join(dir, n), ec)) return ec ? ec.message() : tr("The folder couldn't be created.");
     if (made) *made = join(dir, n);
     return "";
 }
@@ -94,7 +98,7 @@ std::string renameTo(const std::string& path, const std::string& newName, std::s
     bool sameFile = false;
     std::error_code ec;
     if (exists(to)) sameFile = fs::equivalent(path, to, ec);
-    if (exists(to) && !sameFile) return "The name \"" + newName + "\" is already taken. Please choose a different name.";
+    if (exists(to) && !sameFile) return trf("The name “%1” is already taken. Please choose a different name.", newName);
     if (rename(path.c_str(), to.c_str()) != 0) return strerror(errno);
     return "";
 }
@@ -115,7 +119,7 @@ std::string trash(const std::vector<std::string>& paths) {
         GError* e = nullptr;
         bool ok = g_file_trash(f, nullptr, &e);
         g_object_unref(f);
-        if (!ok) return "\"" + baseName(p) + "\" can't be moved to the Trash: " + takeError(e, "unknown error");
+        if (!ok) return trf("“%1” can't be moved to the Trash: %2", baseName(p), takeError(e, tr("unknown error")));
     }
     return "";
 }
@@ -136,8 +140,8 @@ std::string trashOrigin(const std::string& trashed) {
 
 std::string putBack(const std::string& trashed) {
     std::string to = trashOrigin(trashed);
-    if (to.empty()) return "SphereOS doesn't know where \"" + baseName(trashed) + "\" came from.";
-    if (exists(to)) return "An item named \"" + baseName(to) + "\" already exists in \"" + baseName(parentOf(to)) + "\".";
+    if (to.empty()) return trf("SphereOS doesn't know where “%1” came from.", baseName(trashed));
+    if (exists(to)) return trf("An item named “%1” already exists in “%2”.", baseName(to), baseName(parentOf(to)));
     std::error_code ec;
     fs::create_directories(parentOf(to), ec);
     if (rename(trashed.c_str(), to.c_str()) != 0) {
@@ -182,14 +186,16 @@ std::string contentType(const std::string& path, bool dir) {
 }
 
 std::string kindName(const std::string& ct) {
-    if (ct == "inode/directory") return "Folder";
+    if (ct == "inode/directory") return tr("Folder");
+    // shared-mime-info's descriptions ("PNG image"), in GLib's language (the process locale)
     static std::map<std::string, std::string> cache;
-    if (auto it = cache.find(ct); it != cache.end()) return it->second;
+    if (auto it = cache.find(ct); it != cache.end()) return it->second.empty() ? tr("Document") : it->second;
     gchar* d = g_content_type_get_description(ct.c_str());
-    std::string r = d ? d : "Document";
+    std::string r = d ? d : "";
     g_free(d);
     if (!r.empty()) r[0] = (char)toupper((unsigned char)r[0]);
-    return cache[ct] = r;
+    cache[ct] = r;
+    return r.empty() ? tr("Document") : r;
 }
 
 static GAppLaunchContext* launchContext(const std::string& token) {
@@ -214,7 +220,7 @@ static std::string launchWith(GAppInfo* app, const std::string& path, const std:
     g_object_unref(ctx);
     g_list_free(list);
     if (f) g_object_unref(f);
-    return ok ? "" : takeError(e, "The application couldn't be opened.");
+    return ok ? "" : takeError(e, tr("The application couldn't be opened."));
 }
 
 std::string open(const std::string& path, const std::string& token) {
@@ -227,7 +233,7 @@ std::string open(const std::string& path, const std::string& token) {
     }
     std::string ct = contentType(path, false);
     GAppInfo* app = g_app_info_get_default_for_type(ct.c_str(), FALSE);
-    if (!app) return "There is no application set to open the document \"" + baseName(path) + "\".";
+    if (!app) return trf("There is no application set to open the document “%1”.", baseName(path));
     std::string err = launchWith(app, path, token);
     g_object_unref(app);
     return err;
@@ -257,7 +263,7 @@ std::vector<Opener> openers(const std::string& path) {
 
 std::string openWith(const std::string& path, const std::string& appId, const std::string& token) {
     GDesktopAppInfo* a = g_desktop_app_info_new(appId.c_str());
-    if (!a) return "The application isn't installed any more.";
+    if (!a) return tr("The application isn't installed any more.");
     std::string err = launchWith(G_APP_INFO(a), path, token);
     g_object_unref(a);
     return err;
@@ -289,7 +295,7 @@ static void runTransfer(std::shared_ptr<Transfer> t, std::vector<std::string> pa
             continue;
         }
         if (dir == src || dir.rfind(src + "/", 0) == 0) {
-            fail("\"" + name + "\" can't be " + (t->move ? "moved" : "copied") + " into itself.");
+            fail(t->move ? trf("“%1” can't be moved into itself.", name) : trf("“%1” can't be copied into itself.", name));
             t->finished++;
             continue;
         }
@@ -299,7 +305,7 @@ static void runTransfer(std::shared_ptr<Transfer> t, std::vector<std::string> pa
         if (t->move) {
             if (rename(src.c_str(), to.c_str()) != 0) {
                 if (errno != EXDEV) {
-                    fail("\"" + name + "\" couldn't be moved: " + strerror(errno));
+                    fail(trf("“%1” couldn't be moved: %2", name, strerror(errno)));
                     t->finished++;
                     continue;
                 }
@@ -311,7 +317,7 @@ static void runTransfer(std::shared_ptr<Transfer> t, std::vector<std::string> pa
         } else {
             fs::copy(src, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
         }
-        if (ec) fail("\"" + name + "\" couldn't be " + (t->move ? "moved" : "copied") + ": " + ec.message());
+        if (ec) fail(t->move ? trf("“%1” couldn't be moved: %2", name, ec.message()) : trf("“%1” couldn't be copied: %2", name, ec.message()));
         else {
             std::lock_guard<std::mutex> l(t->m);
             t->created.push_back(to);

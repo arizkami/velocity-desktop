@@ -24,7 +24,7 @@ Pty::~Pty() { hangup(); }
 bool Pty::spawn(const std::vector<std::string>& argv, const std::string& argv0, const std::string& cwd, int cols, int rows,
                 std::string* error) {
     if (argv.empty()) {
-        if (error) *error = "nothing to run";
+        if (error) *error = "nothing to run";   // English: main.cpp's spawnError() translates these two
         return false;
     }
     std::string prog = argv[0].find('/') == std::string::npos ? findOnPath(argv[0]) : argv[0];

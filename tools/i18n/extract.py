@@ -46,6 +46,11 @@ def literal_run(src, i):
             while j < n and src[j] != '"':
                 if src[j] == '\\':
                     c = src[j + 1]
+                    if c in 'uU':
+                        k = 4 if c == 'u' else 8
+                        s.append(chr(int(src[j + 2:j + 2 + k], 16)))
+                        j += 2 + k
+                        continue
                     if c == 'x':
                         m = re.match(r'[0-9a-fA-F]+', src[j + 2:])
                         s.append(chr(int(m.group(0), 16)))

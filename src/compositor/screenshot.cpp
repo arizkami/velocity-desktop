@@ -16,6 +16,7 @@
 // PNG (libpng, straight alpha) is written on a thread; the shell then flashes the screen and shows a
 // notification (sphere-shell --send screenshot <file>).
 #include "server.h"
+#include "../sphere/i18n.h"
 #include <cairo.h>
 #include <pango/pangocairo.h>
 #include <png.h>
@@ -58,7 +59,7 @@ void roundRect(cairo_t* cr, double x, double y, double w, double h, double r) {
     cairo_close_path(cr);
 }
 
-PangoLayout* textLayout(cairo_t* cr, const std::string& text, double px, bool bold) {
+PangoLayout* textLayout(cairo_t* cr, const std::string& text, double px, bool bold, double width = 0) {
     PangoLayout* lay = pango_cairo_create_layout(cr);
     const char* fam = getenv("SPHERE_UI_FONT");
     PangoFontDescription* f = pango_font_description_from_string(fam ? fam : "SF Pro Text, Inter, Cantarell, sans");
@@ -67,6 +68,10 @@ PangoLayout* textLayout(cairo_t* cr, const std::string& text, double px, bool bo
     pango_layout_set_font_description(lay, f);
     pango_font_description_free(f);
     pango_layout_set_text(lay, text.c_str(), -1);
+    if (width > 0) {
+        pango_layout_set_width(lay, (int)(width * PANGO_SCALE));
+        pango_layout_set_ellipsize(lay, PANGO_ELLIPSIZE_END);
+    }
     return lay;
 }
 
@@ -242,7 +247,12 @@ void savePictures(Server* s, std::vector<Picture> pics, bool clipboard) {
     if (access(shell.c_str(), X_OK) != 0) shell = "sphere-shell";
     if (clipboard) setupClipPipe(s);
     int clipFd = gClipPipe[1];
-    std::thread([pics = std::move(pics), clipboard, shell, clipFd] {
+    // the file name: "Screenshot 2026-12-10 at 14.03.22" in the user's language (here: tr() isn't for threads)
+    time_t now = time(nullptr);
+    tm lt{};
+    localtime_r(&now, &lt);
+    std::string stamp = i18n::strftime(tr("Screenshot %Y-%m-%d at %H.%M.%S"), lt);
+    std::thread([pics = std::move(pics), clipboard, shell, clipFd, stamp] {
         std::string first;
         if (clipboard) {   // the first screen only: the clipboard holds one picture
             if (pics.empty() || clipFd < 0) return;
@@ -257,11 +267,6 @@ void savePictures(Server* s, std::vector<Picture> pics, bool clipboard) {
             run("canberra-gtk-play -i screen-capture & " + quote(shell) + " --send screenshot-copied");
             return;
         }
-        time_t t = time(nullptr);
-        tm lt{};
-        localtime_r(&t, &lt);
-        char stamp[64];
-        strftime(stamp, sizeof stamp, "Screenshot %Y-%m-%d at %H.%M.%S", &lt);
         std::string dir = picturesDir();
         mkdir(dir.c_str(), 0755);
         for (size_t i = 0; i < pics.size(); i++) {
@@ -472,7 +477,7 @@ static void drawBar(Server* s, Shot* sh) {
     double k = sh->hover == pCapture ? 1.12 : 1.0;
     cairo_set_source_rgba(cr, std::min(1.0, 10 / 255.0 * k + 0.02), std::min(1.0, 132 / 255.0 * k), 1, 1);
     cairo_fill(cr);
-    PangoLayout* lay = textLayout(cr, "Capture", 13, true);
+    PangoLayout* lay = textLayout(cr, tr("Capture"), 13, true, c.width - 12);
     int tw, th;
     pango_layout_get_pixel_size(lay, &tw, &th);
     cairo_set_source_rgba(cr, 1, 1, 1, 1);
@@ -847,6 +852,7 @@ void Server::screenshot(const std::string& how) {
         if (how.empty()) destroyShot(this);
         return;
     }
+    i18n::reload();   // no "settings" message here: the language as it is set now (the bar, the file names)
     if (how == "screen") {
         // nothing to pick: a picture of every screen now
         std::vector<Picture> pics;

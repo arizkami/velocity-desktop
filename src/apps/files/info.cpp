@@ -37,8 +37,8 @@ namespace {
 
 const float kW = 300;
 enum Sec { General, More, Name, Comments, OpenWith, Preview, Sharing, SecCount };
-const char* kSecNames[SecCount] = {"General:", "More Info:", "Name & Extension:", "Comments:", "Open with:", "Preview:",
-                                   "Sharing & Permissions:"};
+const char* kSecNames[SecCount] = {N_("General:"), N_("More Info:"), N_("Name & Extension:"), N_("Comments:"),
+                                   N_("Open with:"), N_("Preview:"), N_("Sharing & Permissions:")};
 
 struct FolderSize {
     std::atomic<bool> done{false};
@@ -47,7 +47,7 @@ struct FolderSize {
 
 std::string privilege(mode_t m, int shift) {
     bool rd = m & (S_IROTH << shift), wr = m & (S_IWOTH << shift);
-    return rd && wr ? "Read & Write" : rd ? "Read only" : wr ? "Write only (Drop Box)" : "No Access";
+    return rd && wr ? tr("Read & Write") : rd ? tr("Read only") : wr ? tr("Write only (Drop Box)") : tr("No Access");
 }
 
 class Info : public FinderApp {
@@ -57,6 +57,7 @@ public:
 protected:
     bool toolbarWindow() const override { return false; }
     float titleBarH() const override { return 28; }
+    void languageChanged() override { setTitle(title()); }
 
     void started(const std::vector<std::string>&) override {
         open_[General] = open_[More] = open_[Name] = open_[OpenWith] = open_[Preview] = open_[Sharing] = true;
@@ -95,6 +96,7 @@ private:
     void commit();
     void row(ui::Node& col, const std::string& k, const std::string& v);
     void check(ui::Node& col, const std::string& label, bool on, const std::string& hit);
+    std::string title() const { return trf("%1 Info", placeName(path_)); }
 
     std::string path_;
     FileEntry e_;
@@ -112,6 +114,7 @@ private:
     int editing_ = -1;   // 0 = name, 1 = comment
     TextEdit name_, commentEdit_;
     float t0_ = 0, scroll_ = 0, maxScroll_ = 0;
+    float keyW_ = 72;   // the keys' column ("Kind:"), as wide as the widest in this language
 };
 
 void Info::load() {
@@ -129,7 +132,7 @@ void Info::load() {
     opener_ = 0;
     name_.set(e_.name, 0, e_.name.size());
     commentEdit_.set(comment_, comment_.size(), comment_.size());
-    setTitle(e_.name + " Info");
+    setTitle(title());
     if (e_.dir && !folder_) {   // a folder's size is everything inside it: count in the background
         auto f = folder_ = std::make_shared<FolderSize>();
         std::string p = path_;
@@ -166,7 +169,7 @@ void Info::commit() {
     } else if (which == 1 && commentEdit_.text != comment_) {
         if (commentEdit_.text.empty()) removexattr(path_.c_str(), "user.xdg.comment");
         else if (setxattr(path_.c_str(), "user.xdg.comment", commentEdit_.text.data(), commentEdit_.text.size(), 0) != 0)
-            note_ = "Comments can't be saved here (" + std::string(strerror(errno)) + ").";
+            note_ = trf("Comments can't be saved here (%1).", strerror(errno));
         comment_ = commentEdit_.text;
     }
     redraw();
@@ -232,7 +235,7 @@ void Info::click(const std::string& part, bool) {
         mode_t m = st_.st_mode & 07777;
         bool locked = !(m & S_IWUSR);
         mode_t nm = locked ? (m | S_IWUSR) : (m & ~(mode_t)(S_IWUSR | S_IWGRP | S_IWOTH));
-        if (chmod(path_.c_str(), nm) != 0) note_ = std::string("Can't change it: ") + strerror(errno);
+        if (chmod(path_.c_str(), nm) != 0) note_ = trf("The item couldn't be changed: %1", strerror(errno));
         stat(path_.c_str(), &st_);
     } else if (part == "openwith" && !openers_.empty()) {
         popup_ = true;
@@ -240,10 +243,10 @@ void Info::click(const std::string& part, bool) {
         GDesktopAppInfo* a = g_desktop_app_info_new(openers_[opener_].id.c_str());
         GError* err = nullptr;
         if (a && g_app_info_set_as_default_for_type(G_APP_INFO(a), e_.type.c_str(), &err)) {
-            note_ = "All " + files::kindName(e_.type) + " files now open with " + openers_[opener_].name + ".";
+            note_ = trf("All documents of the kind “%1” now open with %2.", files::kindName(e_.type), openers_[opener_].name);
             openers_ = files::openers(path_);
             opener_ = 0;
-        } else note_ = err ? err->message : "The default couldn't be changed.";
+        } else note_ = err ? std::string(err->message) : tr("The default couldn't be changed.");
         if (err) g_error_free(err);
         if (a) g_object_unref(a);
     }
@@ -254,28 +257,11 @@ void Info::click(const std::string& part, bool) {
 void Info::row(ui::Node& col, const std::string& k, const std::string& v) {
     auto& L = layout();
     ui::Node& r = L.box().row().padEdge(YGEdgeLeft, 4).gap(6).align(YGAlignFlexStart);
-    r.add(L.label(k, Medium, 11, fg(0.55f), 2).w(72).h(15));
+    r.add(L.label(k, Medium, 11, fg(0.55f), 2).w(keyW_).h(15));
     // values wrap by hand (labels are one line)
     ui::Node& vc = L.box().column().grow().shrink(1);
-    std::string rest = v;
-    float maxW = kW - 24 - 72 - 6 - 22;
-    while (!rest.empty()) {
-        size_t cut = rest.size();
-        while (cut > 0 && ts().measure(Regular, 11, rest.substr(0, cut)) > maxW) {
-            size_t sp = rest.rfind(' ', cut - 1);
-            size_t sl = rest.rfind('/', cut - 1);
-            size_t at = std::max(sp == std::string::npos ? 0 : sp, sl == std::string::npos ? 0 : sl + 1);
-            if (at == 0 || at >= cut) {   // no break point: by characters
-                do cut--; while (cut > 0 && ((unsigned char)rest[cut] & 0xC0) == 0x80);
-            } else cut = at;
-        }
-        if (cut == 0) cut = rest.size();
-        std::string line = rest.substr(0, cut);
-        while (!line.empty() && line.back() == ' ') line.pop_back();
-        vc.add(L.label(line, Regular, 11, kInk).h(15));
-        rest = rest.substr(cut);
-        while (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
-    }
+    float maxW = kW - 24 - keyW_ - 6 - 22;
+    for (auto& line : wrapText(Regular, 11, v, maxW)) vc.add(L.label(line, Regular, 11, kInk).h(15));
     r.add(vc);
     col.add(r);
 }
@@ -303,7 +289,7 @@ void Info::build(ui::Node& root, bool focused) {
     root.column().onPaint([&R](const Rect& f) { R.rect(f, 14, isDark() ? Color::rgb(38, 38, 40) : kRaised); });
     // title bar
     ui::Node& bar = L.box().h(28).padEdge(YGEdgeLeft, 76).padEdge(YGEdgeRight, 12).center().hit("title");
-    bar.add(L.label(ts().ellipsize(Semibold, 12.5f, e_.name + " Info", W.w - 100), Semibold, 12.5f,
+    bar.add(L.label(ts().ellipsize(Semibold, 12.5f, title(), W.w - 100), Semibold, 12.5f,
                     focused ? kInk : fg(0.45f), 1).grow());
     root.add(bar);
 
@@ -314,23 +300,27 @@ void Info::build(ui::Node& root, bool focused) {
     uintmax_t size = e_.size;
     bool sizing = e_.dir && folder_ && !folder_->done;
     if (e_.dir && folder_) size = folder_->bytes;
-    std::string sizeText = e_.dir ? (sizing ? "Calculating…" : humanBytes(size)) : humanBytes(size);
+    std::string sizeText = sizing ? tr("Calculating…") : humanBytes(size);
+    // the keys' column fits the widest key in this language
+    keyW_ = 72;
+    for (const char* k : {N_("Kind:"), N_("Size:"), N_("Where:"), N_("Created:"), N_("Modified:"), N_("Dimensions:"), N_("Last opened:")})
+        keyW_ = std::max(keyW_, std::min(110.f, std::ceil(ts().measure(Medium, 11, tr(k)))));
     ui::Node& head = L.box().row().h(48).gap(8).align(YGAlignCenter).margin(YGEdgeTop, 2);
     ui::Node& ic = L.box().size(36, 36);
     ic.onPaint([this](const Rect& f) { drawIcon(e_, f, true, true); });
     head.add(ic);
     ui::Node& hc = L.box().column().grow().shrink(1).gap(1);
     ui::Node& line1 = L.box().row().align(YGAlignCenter).gap(6);
-    line1.add(L.label(e_.name, Semibold, 13, kInk).grow().shrink(1).h(17));
+    line1.add(L.label(placeName(path_), Semibold, 13, kInk).grow().shrink(1).h(17));
     line1.add(L.label(sizeText, Regular, 12, fg(0.6f)).h(17));
     hc.add(line1);
-    hc.add(L.label("Modified: " + dateOf(e_.mtime), Regular, 11, fg(0.5f)).h(14));
+    hc.add(L.label(trf("Modified: %1", dateOf(e_.mtime)), Regular, 11, fg(0.5f)).h(14));
     head.add(hc);
     col.add(head);
     // tags field (not kept yet)
     ui::Node& tags = L.box().h(22).margin(YGEdgeTop, 4).margin(YGEdgeBottom, 4).padEdge(YGEdgeLeft, 7).justify(YGJustifyCenter);
     tags.onPaint([&R](const Rect& f) { R.rectBorder(f, 5, fg(0.04f), 1.f, fg(0.12f)); });
-    tags.add(L.label("Add Tags…", Regular, 11.5f, fg(0.3f)));
+    tags.add(L.label(tr("Add Tags…"), Regular, 11.5f, fg(0.3f)));
     col.add(tags);
 
     auto section = [&](int s) -> ui::Node* {
@@ -347,7 +337,7 @@ void Info::build(ui::Node& root, bool focused) {
             symbol(f, open ? "chevron.down" : "chevron.right", fg(hot ? 0.9f : 0.6f), open ? 102 : 108);
         });
         h.add(chev);
-        h.add(L.label(kSecNames[s], Semibold, 11.5f, kInk));
+        h.add(L.label(tr(kSecNames[s]), Semibold, 11.5f, kInk));
         col.add(h);
         if (!open) return nullptr;
         ui::Node& body = L.box().column().gap(3).padEdge(YGEdgeLeft, 4).padEdge(YGEdgeBottom, 8);
@@ -356,38 +346,38 @@ void Info::build(ui::Node& root, bool focused) {
     };
 
     if (ui::Node* b = section(General)) {
-        std::string kind = path_ == "/" ? "Volume" : files::kindName(e_.type);
-        row(*b, "Kind:", kind);
+        std::string kind = path_ == "/" ? tr("Volume") : files::kindName(e_.type);
+        row(*b, tr("Kind:"), kind);
         if (e_.dir) {
-            std::string s = sizing ? "Calculating…"
-                                   : std::to_string((uintmax_t)size) + " bytes (" + humanBytes((uintmax_t)st_.st_blocks * 512) +
-                                         " on disk) for " + std::to_string((uintmax_t)folder_->items) + " items";
-            if (!sizing) s = (size ? humanBytes(size) : std::string("Zero bytes")) + " on disk for " + std::to_string((uintmax_t)folder_->items) + " items";
-            row(*b, "Size:", s);
+            std::string s = sizing ? tr("Calculating…")
+                                   : trnf(N_("%2 on disk for %1 item"), N_("%2 on disk for %1 items"),
+                                          (long long)folder_->items, humanBytes(size));
+            row(*b, tr("Size:"), s);
         } else {
             char bytes[64];
             snprintf(bytes, sizeof bytes, "%'ju", (uintmax_t)e_.size);
-            row(*b, "Size:", std::string(bytes) + " bytes (" + humanBytes((uintmax_t)st_.st_blocks * 512) + " on disk)");
+            std::string onDisk = humanBytes((uintmax_t)st_.st_blocks * 512);
+            row(*b, tr("Size:"), e_.size == 1 ? trf("%1 byte (%2 on disk)", bytes, onDisk) : trf("%1 bytes (%2 on disk)", bytes, onDisk));
         }
-        row(*b, "Where:", path_ == "/" ? "/" : tilde(files::parentOf(path_)));
-        row(*b, "Created:", created_ ? longDate(created_) : "--");
-        row(*b, "Modified:", longDate(e_.mtime));
-        ui::Node& checks = L.box().row().gap(16).padEdge(YGEdgeLeft, 82).margin(YGEdgeTop, 4);
-        check(checks, "Stationery pad", false, "");
+        row(*b, tr("Where:"), path_ == "/" ? "/" : tilde(files::parentOf(path_)));
+        row(*b, tr("Created:"), created_ ? longDate(created_) : "--");
+        row(*b, tr("Modified:"), longDate(e_.mtime));
+        ui::Node& checks = L.box().row().gap(16).padEdge(YGEdgeLeft, keyW_ + 10).margin(YGEdgeTop, 4);
+        check(checks, tr("Stationery pad"), false, "");
         bool owner = st_.st_uid == getuid();
-        check(checks, "Locked", !(st_.st_mode & S_IWUSR), owner ? "locked" : "");
+        check(checks, tr("Locked"), !(st_.st_mode & S_IWUSR), owner ? "locked" : "");
         b->add(checks);
     }
     if (ui::Node* b = section(More)) {
-        if (imgW_ > 0) row(*b, "Dimensions:", std::to_string(imgW_) + " × " + std::to_string(imgH_));
-        row(*b, "Last opened:", longDate(st_.st_atime));
+        if (imgW_ > 0) row(*b, tr("Dimensions:"), std::to_string(imgW_) + " × " + std::to_string(imgH_));
+        row(*b, tr("Last opened:"), longDate(st_.st_atime));
     }
     if (ui::Node* b = section(Name)) {
         ui::Node& f = L.box().h(22).hit("name");
         bool active = editing_ == 0;
         f.onPaint([this, active](const Rect& r) { drawField(name_, r, 12, 0, t0_, active); });
         b->add(f);
-        check(*b, "Hide extension", false, "");
+        check(*b, tr("Hide extension"), false, "");
     }
     if (ui::Node* b = section(Comments)) {
         ui::Node& f = L.box().h(22).hit("comment");
@@ -399,19 +389,23 @@ void Info::build(ui::Node& root, bool focused) {
         bool hot = hover() == "openwith";
         ui::Node& pop = L.box().row().h(24).pad(8, 0).gap(6).align(YGAlignCenter).hit("openwith");
         pop.onPaint([&R, hot](const Rect& f) { R.rect(f, 6, fg(hot ? 0.18f : 0.12f)); });
-        std::string nm = opener_ < (int)openers_.size() ? openers_[opener_].name + (openers_[opener_].isDefault ? " (default)" : "") : "";
+        std::string nm = opener_ >= (int)openers_.size() ? ""
+                         : openers_[opener_].isDefault ? trf("%1 (default)", openers_[opener_].name)
+                                                       : openers_[opener_].name;
         pop.add(L.label(nm, Regular, 12, kInk).grow().shrink(1));
         ui::Node& ud = L.box().size(8, 12);
         ud.onPaint([this](const Rect& f) { symbol(f, "chevron.up.chevron.down", fg(0.7f), 104); });
         pop.add(ud);
         b->add(pop);
-        b->add(L.label("Use this application to open all documents", Regular, 11, fg(0.55f)).h(14).margin(YGEdgeTop, 3));
-        b->add(L.label("like this one.", Regular, 11, fg(0.55f)).h(14));
+        ui::Node& hint = L.box().column().margin(YGEdgeTop, 3);
+        for (auto& line : wrapText(Regular, 11, tr("Use this application to open all documents like this one."), kW - 24 - 8))
+            hint.add(L.label(line, Regular, 11, fg(0.55f)).h(14));
+        b->add(hint);
         bool chot = hover() == "changeall";
         bool can = opener_ < (int)openers_.size() && !openers_[opener_].isDefault;
         ui::Node& ch = L.box().row().h(22).pad(12, 0).center().hit(can ? "changeall" : "").alignSelf(YGAlignFlexStart);
         ch.onPaint([&R, chot, can](const Rect& f) { R.rect(f, 6, fg(!can ? 0.05f : chot ? 0.2f : 0.12f)); });
-        ch.add(L.label("Change All…", Regular, 12, can ? kInk : fg(0.35f)));
+        ch.add(L.label(tr("Change All…"), Regular, 12, can ? kInk : fg(0.35f)));
         b->add(ch.margin(YGEdgeTop, 4));
     }
     if (ui::Node* b = section(Preview)) {
@@ -423,24 +417,24 @@ void Info::build(ui::Node& root, bool focused) {
     }
     if (ui::Node* b = section(Sharing)) {
         bool rd = access(path_.c_str(), R_OK) == 0, wr = access(path_.c_str(), W_OK) == 0;
-        b->add(L.label(rd && wr ? "You can read and write" : rd ? "You can only read" : "You have no access",
+        b->add(L.label(rd && wr ? tr("You can read and write") : rd ? tr("You can only read") : tr("You have no access"),
                        Regular, 11.5f, fg(0.7f)).h(16));
         // the table: Name | Privilege
         ui::Node& table = L.box().column().margin(YGEdgeTop, 4);
         table.onPaint([&R](const Rect& f) { R.rectBorder(f, 6, fg(0.035f), 1.f, fg(0.12f)); });
         ui::Node& th = L.box().row().h(20).pad(8, 0).align(YGAlignCenter);
         th.onPaint([&R](const Rect& f) { R.rect({f.x, f.bottom() - 1, f.w, 1}, 0, fg(0.1f)); });
-        th.add(L.label("Name", Medium, 11, fg(0.55f)).grow());
-        th.add(L.label("Privilege", Medium, 11, fg(0.55f)).w(110));
+        th.add(L.label(tr("Name"), Medium, 11, fg(0.55f)).grow());
+        th.add(L.label(tr("Privilege"), Medium, 11, fg(0.55f)).w(110));
         table.add(th);
         passwd* pw = getpwuid(st_.st_uid);
         group* gr = getgrgid(st_.st_gid);
         std::string owner = pw ? pw->pw_name : std::to_string(st_.st_uid);
-        if (st_.st_uid == getuid()) owner += " (Me)";
+        if (st_.st_uid == getuid()) owner = trf("%1 (Me)", owner);
         std::pair<std::string, std::string> rows[] = {
             {owner, privilege(st_.st_mode, 6)},
             {gr ? gr->gr_name : std::to_string(st_.st_gid), privilege(st_.st_mode, 3)},
-            {"everyone", privilege(st_.st_mode, 0)}};
+            {tr("everyone"), privilege(st_.st_mode, 0)}};
         int i = 0;
         for (auto& [n, p] : rows) {
             ui::Node& tr = L.box().row().h(21).pad(8, 0).align(YGAlignCenter);
@@ -453,7 +447,7 @@ void Info::build(ui::Node& root, bool focused) {
             who.add(person);
             who.add(L.label(n, Regular, 11.5f, kInk).shrink(1));
             tr.add(who);
-            tr.add(L.label(p, Regular, 11.5f, kInk).w(110));
+            tr.add(L.label(ts().ellipsize(Regular, 11.5f, p, 110), Regular, 11.5f, kInk).w(110));
             table.add(tr);
         }
         b->add(table);
@@ -487,7 +481,8 @@ void Info::build(ui::Node& root, bool focused) {
                 if (sel) symbol({f.x + 7, f.cy() - 5.5f, 12, 11}, "checkmark", hot ? Color::white() : kInk, 0);
             });
             it.add(L.box().w(24));
-            it.add(L.label(openers_[i].name + (openers_[i].isDefault ? " (default)" : ""), Regular, 13, hot ? Color::white() : kInk).shrink(1));
+            it.add(L.label(openers_[i].isDefault ? trf("%1 (default)", openers_[i].name) : openers_[i].name, Regular, 13,
+                           hot ? Color::white() : kInk).shrink(1));
             menu.add(it);
         }
         root.add(menu);

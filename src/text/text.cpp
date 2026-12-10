@@ -603,9 +603,18 @@ void TextSystem::drawIn(gfx::Renderer& r, Font f, float size, const Rect& box, s
 std::string TextSystem::ellipsize(Font f, float size, const std::string& s, float maxW) {
     if (measure(f, size, s) <= maxW) return s;
     std::string out = s;
+    // a Thai vowel or tone mark above / below goes with the letter before it (never "กิ" -> "ก")
+    auto popChar = [&out] {
+        size_t i = out.size();
+        while (i > 0 && (out[i - 1] & 0xC0) == 0x80) i--;   // continuation bytes
+        if (i > 0) i--;                                       // lead / ASCII byte
+        size_t k = i;
+        uint32_t cp = nextCodepoint(out, k);
+        out.resize(i);
+        return cp == 0x0E31 || (cp >= 0x0E34 && cp <= 0x0E3A) || (cp >= 0x0E47 && cp <= 0x0E4E);
+    };
     while (!out.empty()) {
-        while (!out.empty() && (out.back() & 0xC0) == 0x80) out.pop_back();   // continuation bytes
-        if (!out.empty()) out.pop_back();                                       // lead / ASCII byte
+        while (popChar() && !out.empty()) {}
         while (!out.empty() && out.back() == ' ') out.pop_back();
         if (measure(f, size, out + "…") <= maxW) return out + "…";
     }

@@ -11,7 +11,7 @@
 namespace appaccess {
 
 struct Kind {
-    const char *table, *id, *label, *symbol;   // "devices", "camera", "Camera", "camera.fill"
+    const char *table, *id, *label, *symbol;   // "devices", "camera", "Camera", "camera.fill" (label: English, tr() it to show)
 };
 const std::vector<Kind>& kinds();
 

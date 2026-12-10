@@ -1,0 +1,173 @@
+# SphereOS: th (system). Glossary: docs/i18n.md
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: src/apps/settings/appaccess.cpp:83
+#: src/sphere/system.cpp:1393
+msgid "Speakers"
+msgstr "ลำโพง"
+
+#: src/apps/settings/main.cpp:598
+#: src/apps/settings/main.cpp:663
+#: src/sphere/system.cpp:215
+msgid "Not Connected"
+msgstr "ไม่ได้เชื่อมต่อ"
+
+#: src/sphere/appindex.cpp:23
+msgid "All"
+msgstr "ทั้งหมด"
+
+#: src/sphere/appindex.cpp:23
+msgid "Productivity"
+msgstr "ประสิทธิภาพการทำงาน"
+
+#: src/sphere/appindex.cpp:23
+msgid "Creativity"
+msgstr "ความคิดสร้างสรรค์"
+
+#: src/sphere/appindex.cpp:23
+msgid "Utilities"
+msgstr "ยูทิลิตี้"
+
+#: src/sphere/appindex.cpp:23
+msgid "Developer"
+msgstr "นักพัฒนา"
+
+#: src/sphere/appindex.cpp:24
+msgid "Entertainment"
+msgstr "ความบันเทิง"
+
+#: src/sphere/appindex.cpp:24
+msgid "Social"
+msgstr "โซเชียล"
+
+#: src/sphere/appindex.cpp:24
+msgid "Games"
+msgstr "เกม"
+
+#: src/sphere/appindex.cpp:24
+#: src/sphere/system.cpp:208
+msgid "Other"
+msgstr "อื่นๆ"
+
+#: src/sphere/appindex.cpp:377
+msgid "The application is no longer installed."
+msgstr "ไม่ได้ติดตั้งแอปพลิเคชันนี้แล้ว"
+
+#: src/sphere/appindex.cpp:387
+msgid "Could not start the application."
+msgstr "ไม่สามารถเริ่มแอปพลิเคชันได้"
+
+#: src/sphere/system.cpp:200
+msgid "Ethernet"
+msgstr "อีเธอร์เน็ต"
+
+#: src/sphere/system.cpp:203
+msgid "Mobile"
+msgstr "เซลลูลาร์"
+
+#: src/sphere/system.cpp:204
+msgid "Bridge"
+msgstr "บริดจ์"
+
+#: src/sphere/system.cpp:205
+msgid "Tunnel"
+msgstr "ทันเนล"
+
+#: src/sphere/system.cpp:207
+msgid "Loopback"
+msgstr "ลูปแบ็ก"
+
+#: src/sphere/system.cpp:214
+msgid "Connecting"
+msgstr "กำลังเชื่อมต่อ"
+
+#: src/sphere/system.cpp:216
+msgid "Unavailable"
+msgstr "ไม่พร้อมใช้งาน"
+
+#: src/sphere/system.cpp:217
+msgid "Failed"
+msgstr "ล้มเหลว"
+
+#: src/sphere/system.cpp:218
+msgid "Unmanaged"
+msgstr "ไม่ได้จัดการ"
+
+#: src/sphere/system.cpp:343
+msgid "No Wi-Fi device"
+msgstr "ไม่มีอุปกรณ์ Wi-Fi"
+
+#: src/sphere/system.cpp:986
+msgid "Display %1 is not connected."
+msgstr "จอภาพ %1 ไม่ได้เชื่อมต่ออยู่"
+
+#: src/sphere/system.cpp:994
+msgid "The display doesn’t offer %1."
+msgstr "จอภาพไม่รองรับ %1"
+
+#: src/sphere/system.cpp:1057
+msgid "%1 isn’t installed."
+msgstr "ไม่ได้ติดตั้ง %1"
+
+#: src/sphere/system.cpp:1058
+msgid "The screen: %1"
+msgstr "หน้าจอ: %1"
+
+#: src/sphere/system.cpp:1058
+msgid "The screen refused the setting."
+msgstr "หน้าจอไม่ยอมรับการตั้งค่านี้"
+
+#: src/sphere/system.cpp:1081
+msgid "Changing displays needs GNOME’s Mutter (DisplayConfig)."
+msgstr "การเปลี่ยนการตั้งค่าจอภาพต้องใช้ Mutter ของ GNOME (DisplayConfig)"
+
+#: src/sphere/system.cpp:1111
+msgid "Display %1 is not active."
+msgstr "จอภาพ %1 ไม่ได้ใช้งานอยู่"
+
+#: src/sphere/system.cpp:1361
+msgid "Built-in Microphone"
+msgstr "ไมโครโฟนในตัว"
+
+#: src/sphere/system.cpp:1370
+msgid "External Microphone"
+msgstr "ไมโครโฟนภายนอก"
+
+#: src/sphere/system.cpp:1393
+msgid "Headphones"
+msgstr "หูฟัง"
+
+#: src/sphere/system.cpp:1602
+#: src/sphere/system.cpp:1652
+msgid "No sound server (PipeWire or PulseAudio) is running"
+msgstr "ไม่มีเซิร์ฟเวอร์เสียง (PipeWire หรือ PulseAudio) ทำงานอยู่"
+
+#: src/sphere/system.cpp:1623
+#: src/sphere/system.cpp:1673
+msgid "Couldn’t open %1 (%2). Another app may be using it."
+msgstr "ไม่สามารถเปิด %1 (%2) ได้ แอปอื่นอาจกำลังใช้งานอยู่"
+
+#: src/sphere/system.cpp:1763
+msgid "Invalid name"
+msgstr "ชื่อไม่ถูกต้อง"
+
+#: src/sphere/system.cpp:1912
+msgid "Printing"
+msgstr "กำลังพิมพ์"
+
+#: src/sphere/system.cpp:1913
+msgid "Paused"
+msgstr "หยุดชั่วคราว"
+
+#: src/sphere/system.cpp:1913
+msgid "Ready"
+msgstr "พร้อม"
+
+
+msgid "Unknown CPU"
+msgstr "ไม่ทราบ CPU"
+
+msgid "%1 (%2 threads)"
+msgstr "%1 (%2 เธรด)"

@@ -1,4 +1,5 @@
 #include "sphere/sysinfo.h"
+#include "sphere/i18n.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -25,8 +26,8 @@ std::string cpuModel() {
             if (model.empty()) model = trim(line.substr(line.find(':') + 1));
         }
     }
-    if (model.empty()) return "Unknown CPU";
-    return model + " (" + std::to_string(cores) + " threads)";
+    if (model.empty()) return tr("Unknown CPU");
+    return trf("%1 (%2 threads)", model, cores);
 }
 
 std::string memoryTotal() {
@@ -41,7 +42,7 @@ std::string memoryTotal() {
         }
         f.ignore(256, '\n');
     }
-    return "Unknown";
+    return tr("Unknown");
 }
 
 std::string kernel() {

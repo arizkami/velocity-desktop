@@ -1,5 +1,6 @@
 #include "procs.h"
 #include "sphere/appindex.h"
+#include "sphere/i18n.h"
 
 #include <algorithm>
 #include <cmath>
@@ -221,7 +222,7 @@ void Monitor::sample(bool withIo, bool withSockets) {
         if (p.app < 0) continue;
         auto par = byPid.find(p.ppid);
         if (par != byPid.end() && out[par->second].app == p.app) continue;
-        p.name = all[p.app].name;
+        p.name = all[p.app].displayName();   // in the user-interface language
     }
 
     // the kernel's threads, as one row
@@ -370,7 +371,7 @@ void Monitor::readNet() {
 
 std::string bytes(long long b) {
     if (b < 0) return "—";
-    if (b < 1024) return std::to_string(b) + " bytes";
+    if (b < 1024) return trn("%1 byte", "%1 bytes", b);
     const char* units[] = {"KB", "MB", "GB", "TB", "PB"};
     double v = (double)b / 1024;
     int u = 0;
@@ -383,7 +384,10 @@ std::string bytes(long long b) {
     return buf;
 }
 
-std::string rate(double bps) { return bps < 1 ? "0 bytes/s" : bytes((long long)std::llround(bps)) + "/s"; }
+std::string rate(double bps) {
+    long long b = bps < 1 ? 0 : std::llround(bps);
+    return b < 1024 ? trn("%1 byte/s", "%1 bytes/s", b) : bytes(b) + "/s";
+}
 
 std::string count(unsigned long long n) {
     std::string s = std::to_string(n), out;

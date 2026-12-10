@@ -27,7 +27,8 @@ using namespace text;
 namespace {
 
 enum Tab { TCpu, TMemory, TDisk, TNetwork, TabCount };
-const char* const kTabNames[] = {"CPU", "Memory", "Disk", "Network"};
+// English (N_): shown through tr()
+const char* const kTabNames[] = {"CPU", N_("Memory"), N_("Disk"), N_("Network")};
 
 enum Col { CName, CCpu, CCpuTime, CThreads, CPid, CUser, CMem, CPrivate, CSwap, CWritten, CRead, CSockets };
 struct Column {
@@ -37,22 +38,25 @@ struct Column {
     int align;   // 0 left, 2 right
 };
 std::vector<Column> columnsFor(int tab) {
-    const Column name{CName, "Process Name", 0, 0}, pid{CPid, "PID", 64, 2}, user{CUser, "User", 104, 0},
-        thr{CThreads, "Threads", 64, 2};
+    // titles in English (N_), shown through tr()
+    const Column name{CName, N_("Process Name"), 0, 0}, pid{CPid, "PID", 64, 2}, user{CUser, N_("User"), 104, 0},
+        thr{CThreads, N_("Threads"), 64, 2};
     switch (tab) {
-    case TMemory: return {name, {CMem, "Memory", 88, 2}, {CPrivate, "Private Memory", 112, 2}, {CSwap, "Swap", 80, 2}, thr, pid, user};
-    case TDisk: return {name, {CWritten, "Bytes Written", 112, 2}, {CRead, "Bytes Read", 112, 2}, pid, user};
-    case TNetwork: return {name, {CSockets, "Sockets", 72, 2}, thr, pid, user};
-    default: return {name, {CCpu, "% CPU", 70, 2}, {CCpuTime, "CPU Time", 92, 2}, thr, pid, user};
+    case TMemory:
+        return {name, {CMem, N_("Memory"), 88, 2}, {CPrivate, N_("Private Memory"), 112, 2}, {CSwap, N_("Swap"), 80, 2}, thr, pid, user};
+    case TDisk: return {name, {CWritten, N_("Bytes Written"), 112, 2}, {CRead, N_("Bytes Read"), 112, 2}, pid, user};
+    case TNetwork: return {name, {CSockets, N_("Sockets"), 72, 2}, thr, pid, user};
+    default: return {name, {CCpu, "% CPU", 70, 2}, {CCpuTime, N_("CPU Time"), 92, 2}, thr, pid, user};
     }
 }
 Col defaultSort(int tab) { return tab == TMemory ? CMem : tab == TDisk ? CWritten : tab == TNetwork ? CSockets : CCpu; }
 
 enum View { VAll, VTree, VMine, VSystem, VOthers, VActive, ViewCount };
-const char* const kViewNames[] = {"All Processes", "All Processes, Hierarchically", "My Processes",
-                                  "System Processes", "Other User Processes", "Active Processes"};
+// English (N_): shown through tr()
+const char* const kViewNames[] = {N_("All Processes"), N_("All Processes, Hierarchically"), N_("My Processes"),
+                                  N_("System Processes"), N_("Other User Processes"), N_("Active Processes")};
 const int kEvery[] = {1, 2, 5};
-const char* const kEveryNames[] = {"Very Often (1 sec)", "Often (2 sec)", "Normally (5 sec)"};
+const char* const kEveryNames[] = {N_("Update Very Often (1 sec)"), N_("Update Often (2 sec)"), N_("Update Normally (5 sec)")};
 
 enum Act {
     ActQuitProcess = 1, ActInspect, ActFind,
@@ -79,17 +83,19 @@ std::string utf8(uint32_t c) {
     return s;
 }
 
-const char* stateName(char s) {
+const std::string& stateName(char s) {
     switch (s) {
-    case 'R': return "Running";
-    case 'S': return "Sleeping";
-    case 'D': return "Waiting for the disk";
-    case 'Z': return "Zombie (ended, not yet collected)";
-    case 'T': case 't': return "Stopped";
-    case 'I': return "Idle";
-    default: return "Unknown";
+    case 'R': return tr("Running");
+    case 'S': return tr("Sleeping");
+    case 'D': return tr("Waiting for the disk");
+    case 'Z': return tr("Zombie (ended, not yet collected)");
+    case 'T': case 't': return tr("Stopped");
+    case 'I': return tr("Idle");
+    default: return tr("Unknown");
     }
 }
+
+bool thaiMark(uint32_t c) { return c == 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E); }
 
 long long bootTime() {
     static long long bt = -1;
@@ -118,7 +124,7 @@ protected:
         mon_.sample(tab_ == TDisk, tab_ == TNetwork);
         nextSample_ = now() + 0.5f;   // the first real numbers (CPU needs two samples)
         rebuild();
-        setTitle("Activity Monitor");
+        setTitle(tr("Activity Monitor"));
     }
     void tick() override {
         if (now() >= nextSample_) {
@@ -185,7 +191,8 @@ private:
     struct CItem { std::string label; int act = 0; bool disabled = false, sep = false, checked = false; };
     struct { bool open = false; float x = 0, y = 0; std::vector<CItem> items; } menu_;
     struct { bool open = false; std::string title, msg; std::vector<std::pair<std::string, int>> buttons; } alert_;
-    void alert(const std::string& title, const std::string& msg, std::vector<std::pair<std::string, int>> buttons = {{"OK", 0}}) {
+    void alert(const std::string& title, const std::string& msg, std::vector<std::pair<std::string, int>> buttons = {}) {
+        if (buttons.empty()) buttons = {{tr("OK"), 0}};
         alert_ = {true, title, msg, std::move(buttons)};
         menu_.open = false;
         redraw();
@@ -323,16 +330,17 @@ void ActivityMonitor::quitProcess() {
     const am::Proc* p = selected();
     if (!p) return;
     if (p->kernel || p->pid == 1) {
-        alert("“" + p->name + "” can't be quit.", "It is part of the system: quitting it would stop the computer.");
+        alert(trf("“%1” can't be quit.", p->name), tr("It is part of the system: quitting it would stop the computer."));
         return;
     }
     pendingPid_ = p->pid;
     pendingName_ = p->name;
-    std::string msg = "Do you really want to quit “" + p->name + "”?";
-    if (p->pid == getpid()) msg += " (That is Activity Monitor itself.)";
+    std::string msg = trf("Do you really want to quit “%1”?", p->name);
+    if (p->pid == getpid()) msg += " " + tr("(That is Activity Monitor itself.)");
     else if (p->comm == "sphere-shell" || p->comm == "sphere-composit")
-        msg += " The desktop needs it: the screen may go blank until it starts again.";
-    alert("Are you sure you want to quit this process?", msg, {{"Cancel", 0}, {"Force Quit", ActForceNow}, {"Quit", ActQuitNow}});
+        msg += " " + tr("The desktop needs it: the screen may go blank until it starts again.");
+    alert(tr("Are you sure you want to quit this process?"), msg,
+          {{tr("Cancel"), 0}, {tr("Force Quit"), ActForceNow}, {tr("Quit"), ActQuitNow}});
 }
 
 void ActivityMonitor::signalProcess(int pid, int sig, bool admin) {
@@ -343,7 +351,7 @@ void ActivityMonitor::signalProcess(int pid, int sig, bool admin) {
         const char* argv[] = {"pkexec", "kill", "-s", sig == SIGKILL ? "KILL" : "TERM", spid.c_str(), nullptr};
         GError* err = nullptr;
         if (!g_spawn_async(nullptr, (gchar**)argv, nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, &err)) {
-            alert("The process couldn't be quit.", err && err->message ? err->message : "pkexec could not be started.");
+            alert(tr("The process couldn't be quit."), err && err->message ? std::string(err->message) : trf("%1 could not be started.", "pkexec"));
             if (err) g_error_free(err);
             return;
         }
@@ -356,14 +364,14 @@ void ActivityMonitor::signalProcess(int pid, int sig, bool admin) {
     }
     if (errno == EPERM) {
         const am::Proc* p = mon_.find(pid);
-        std::string owner = p ? p->user : "another user";
-        alert("“" + pendingName_ + "” belongs to " + owner + ".",
-              "Quitting another user's process needs an administrator's password.",
-              {{"Cancel", 0}, {sig == SIGKILL ? "Force Quit as Administrator" : "Quit as Administrator",
-                               sig == SIGKILL ? ActAdminForce : ActAdminQuit}});
+        std::string owner = p ? p->user : tr("another user");
+        alert(trf("“%1” belongs to %2.", pendingName_, owner),
+              tr("Quitting another user's process needs an administrator's password."),
+              {{tr("Cancel"), 0}, {sig == SIGKILL ? tr("Force Quit as Administrator") : tr("Quit as Administrator"),
+                                   sig == SIGKILL ? ActAdminForce : ActAdminQuit}});
         return;
     }
-    alert("The process couldn't be quit.", strerror(errno));
+    alert(tr("The process couldn't be quit."), strerror(errno));
 }
 
 // ======================================================================= input
@@ -412,8 +420,8 @@ void ActivityMonitor::click(const std::string& part, bool dbl) {
             select(r);
             if (r >= 0) {
                 const am::Proc* p = selected();
-                openMenu(mouseX(), mouseY(), {{"Inspect", ActInspect}, {"", 0, false, true},
-                                              {"Quit Process…", ActQuitProcess, !p || p->kernel}});
+                openMenu(mouseX(), mouseY(), {{tr("Inspect"), ActInspect}, {"", 0, false, true},
+                                              {tr("Quit Process…"), ActQuitProcess, !p || p->kernel}});
             }
         }
         return;
@@ -442,9 +450,9 @@ void ActivityMonitor::click(const std::string& part, bool dbl) {
         action(ActInspect);
     } else if (part == "view") {
         std::vector<CItem> items;
-        for (int v = 0; v < ViewCount; v++) items.push_back({kViewNames[v], ActView + v, false, false, view_ == v});
+        for (int v = 0; v < ViewCount; v++) items.push_back({tr(kViewNames[v]), ActView + v, false, false, view_ == v});
         items.push_back({"", 0, false, true});
-        for (int k = 0; k < 3; k++) items.push_back({std::string("Update ") + kEveryNames[k], ActEvery + k, false, false, every_ == k});
+        for (int k = 0; k < 3; k++) items.push_back({tr(kEveryNames[k]), ActEvery + k, false, false, every_ == k});
         openMenu(mouseX() - 60, mouseY() + 18, items);
     } else if (part == "search") {
         if (!searching_) action(ActFind);
@@ -541,15 +549,15 @@ std::vector<Menu> ActivityMonitor::menus() {
         return m;
     };
     std::vector<MenuEntry> view;
-    view.push_back(item("Quit Process", "⌥⌘Q", ActQuitProcess, !p || p->kernel));
-    view.push_back(item("Inspect Process", "⌘I", ActInspect, !p));
+    view.push_back(item(tr("Quit Process"), "⌥⌘Q", ActQuitProcess, !p || p->kernel));
+    view.push_back(item(tr("Inspect Process"), "⌘I", ActInspect, !p));
     view.push_back(sep);
-    for (int t = 0; t < TabCount; t++) view.push_back(item(kTabNames[t], "⌘" + std::to_string(t + 1), ActTab + t, false, tab_ == t));
+    for (int t = 0; t < TabCount; t++) view.push_back(item(tr(kTabNames[t]), "⌘" + std::to_string(t + 1), ActTab + t, false, tab_ == t));
     view.push_back(sep);
-    for (int v = 0; v < ViewCount; v++) view.push_back(item(kViewNames[v], "", ActView + v, false, view_ == v));
+    for (int v = 0; v < ViewCount; v++) view.push_back(item(tr(kViewNames[v]), "", ActView + v, false, view_ == v));
     view.push_back(sep);
-    for (int k = 0; k < 3; k++) view.push_back(item(std::string("Update ") + kEveryNames[k], "", ActEvery + k, false, every_ == k));
-    return {{"Edit", {item("Find", "⌘F", ActFind)}}, {"View", view}};
+    for (int k = 0; k < 3; k++) view.push_back(item(tr(kEveryNames[k]), "", ActEvery + k, false, every_ == k));
+    return {{tr("Edit"), {item(tr("Find"), "⌘F", ActFind)}}, {trc("menu", "View"), view}};
 }
 
 void ActivityMonitor::action(int id) {
@@ -750,39 +758,41 @@ void ActivityMonitor::buildPanel(ui::Node& content) {
     const auto& m = mon_;
     switch (tab_) {
     case TCpu:
-        stats({{"System:", am::percent(m.system, 2), kRed}, {"User:", am::percent(m.user, 2), kBlue},
-               {"Idle:", am::percent(m.idle, 2), kInk}});
-        graphBox("CPU LOAD", TCpu);
-        stats({{"Threads:", am::count((unsigned long long)m.threads), kInk},
-               {"Processes:", am::count((unsigned long long)m.processes), kInk},
-               {"Cores:", std::to_string(m.cores()), kInk}});
+        stats({{tr("System:"), am::percent(m.system, 2), kRed}, {tr("User:"), am::percent(m.user, 2), kBlue},
+               {tr("Idle:"), am::percent(m.idle, 2), kInk}});
+        graphBox(tr("CPU LOAD"), TCpu);
+        stats({{tr("Threads:"), am::count((unsigned long long)m.threads), kInk},
+               {tr("Processes:"), am::count((unsigned long long)m.processes), kInk},
+               {tr("Cores:"), std::to_string(m.cores()), kInk}});
         break;
     case TMemory: {
         const am::Memory& me = m.mem;
         Color lc = me.level() == 2 ? kRed : me.level() == 1 ? kYellow : kGreen;
-        stats({{"Physical Memory:", am::bytes(me.total), kInk}, {"Memory Used:", am::bytes(me.used), kInk},
-               {"Cached Files:", am::bytes(me.cached), kInk}, {"Swap Used:", am::bytes(me.swapUsed), kInk}});
-        graphBox(me.pressure >= 0 ? "MEMORY PRESSURE  " + am::percent(me.pressure) : "MEMORY PRESSURE", TMemory);
-        stats({{"App Memory:", am::bytes(me.app), kInk}, {"Wired Memory:", am::bytes(me.wired), kInk},
-               {"Compressed:", am::bytes(me.compressed), kInk},
-               {"Pressure:", me.level() == 2 ? "Critical" : me.level() == 1 ? "Warning" : "Normal", lc}});
+        stats({{tr("Physical Memory:"), am::bytes(me.total), kInk}, {tr("Memory Used:"), am::bytes(me.used), kInk},
+               {tr("Cached Files:"), am::bytes(me.cached), kInk}, {tr("Swap Used:"), am::bytes(me.swapUsed), kInk}});
+        graphBox(me.pressure >= 0 ? trf("MEMORY PRESSURE  %1", am::percent(me.pressure)) : tr("MEMORY PRESSURE"), TMemory);
+        stats({{tr("App Memory:"), am::bytes(me.app), kInk}, {tr("Wired Memory:"), am::bytes(me.wired), kInk},
+               {tr("Compressed:"), am::bytes(me.compressed), kInk},
+               {tr("Pressure:"), me.level() == 2 ? tr("Critical") : me.level() == 1 ? tr("Warning") : tr("Normal"), lc}});
         break;
     }
     case TDisk:
-        stats({{"Reads in:", am::count(m.disk.a), kInk}, {"Writes out:", am::count(m.disk.b), kInk},
-               {"Reads in/sec:", am::count(m.diskRate.a), kBlue}, {"Writes out/sec:", am::count(m.diskRate.b), kRed}});
-        graphBox("DATA READ / WRITTEN", TDisk);
-        stats({{"Data read:", am::bytes((long long)m.disk.bytesA), kInk}, {"Data written:", am::bytes((long long)m.disk.bytesB), kInk},
-               {"Data read/sec:", am::rate((double)m.diskRate.bytesA), kBlue},
-               {"Data written/sec:", am::rate((double)m.diskRate.bytesB), kRed}});
+        stats({{tr("Reads in:"), am::count(m.disk.a), kInk}, {tr("Writes out:"), am::count(m.disk.b), kInk},
+               {tr("Reads in/sec:"), am::count(m.diskRate.a), kBlue}, {tr("Writes out/sec:"), am::count(m.diskRate.b), kRed}});
+        graphBox(tr("DATA READ / WRITTEN"), TDisk);
+        stats({{tr("Data read:"), am::bytes((long long)m.disk.bytesA), kInk},
+               {tr("Data written:"), am::bytes((long long)m.disk.bytesB), kInk},
+               {tr("Data read/sec:"), am::rate((double)m.diskRate.bytesA), kBlue},
+               {tr("Data written/sec:"), am::rate((double)m.diskRate.bytesB), kRed}});
         break;
     default:
-        stats({{"Packets in:", am::count(m.net.a), kInk}, {"Packets out:", am::count(m.net.b), kInk},
-               {"Packets in/sec:", am::count(m.netRate.a), kBlue}, {"Packets out/sec:", am::count(m.netRate.b), kRed}});
-        graphBox("DATA RECEIVED / SENT", TNetwork);
-        stats({{"Data received:", am::bytes((long long)m.net.bytesA), kInk}, {"Data sent:", am::bytes((long long)m.net.bytesB), kInk},
-               {"Data received/sec:", am::rate((double)m.netRate.bytesA), kBlue},
-               {"Data sent/sec:", am::rate((double)m.netRate.bytesB), kRed}});
+        stats({{tr("Packets in:"), am::count(m.net.a), kInk}, {tr("Packets out:"), am::count(m.net.b), kInk},
+               {tr("Packets in/sec:"), am::count(m.netRate.a), kBlue}, {tr("Packets out/sec:"), am::count(m.netRate.b), kRed}});
+        graphBox(tr("DATA RECEIVED / SENT"), TNetwork);
+        stats({{tr("Data received:"), am::bytes((long long)m.net.bytesA), kInk},
+               {tr("Data sent:"), am::bytes((long long)m.net.bytesB), kInk},
+               {tr("Data received/sec:"), am::rate((double)m.netRate.bytesA), kBlue},
+               {tr("Data sent/sec:"), am::rate((double)m.netRate.bytesB), kRed}});
         break;
     }
     content.add(panel);
@@ -808,7 +818,7 @@ void ActivityMonitor::build(ui::Node& root, bool focused) {
     });
     if (rows_.empty()) {
         ui::Node& empty = L.box().absolute(0, 0).wPct(100).hPct(100).padEdge(YGEdgeTop, topPad_).center();
-        empty.add(L.label(query_.empty() ? "No Processes" : "No Results", Medium, 13, fg(0.35f)));
+        empty.add(L.label(query_.empty() ? tr("No Processes") : tr("No Results"), Medium, 13, fg(0.35f)));
         area.add(empty);
     }
     stack.add(area);
@@ -823,8 +833,8 @@ void ActivityMonitor::build(ui::Node& root, bool focused) {
     {
         // fixed widths left and right of the tabs: they stay put whatever the view or the search
         ui::Node& t = L.box().column().w(150).justify(YGJustifyCenter);
-        t.add(L.label("Activity Monitor", Bold, 14, kInk));
-        t.add(L.label(ts().ellipsize(Regular, 11, kViewNames[view_], 150), Regular, 11, kInk2));
+        t.add(L.label(tr("Activity Monitor"), Bold, 14, kInk));   // labels ellipsize to the 150
+        t.add(L.label(tr(kViewNames[view_]), Regular, 11, kInk2));
         tb.add(t);
     }
     // stop / inspect / view options
@@ -856,13 +866,14 @@ void ActivityMonitor::build(ui::Node& root, bool focused) {
         for (int t = 0; t < TabCount; t++) {
             std::string hid = "tab:" + std::to_string(t);
             bool on = tab_ == t, hot = hover() == hid;
-            float w = ts().measure(Medium, 12.5f, kTabNames[t]) + 26;
+            const std::string& name = tr(kTabNames[t]);
+            float w = ts().measure(Medium, 12.5f, name) + 26;
             ui::Node& b = L.box().size(w, 30).center().hit(hid);
             b.onPaint([&R, on, hot](const Rect& f) {
                 if (on) R.rect(f, 15, fg(0.16f));
                 else if (hot) R.rect(f, 15, fg(0.08f));
             });
-            b.add(L.label(kTabNames[t], on ? Semibold : Medium, 12.5f, on ? kInk : fg(0.75f)));
+            b.add(L.label(name, on ? Semibold : Medium, 12.5f, on ? kInk : fg(0.75f)));
             seg.add(b);
         }
         tb.add(seg);
@@ -878,7 +889,7 @@ void ActivityMonitor::build(ui::Node& root, bool focused) {
             symbol({f.x + 10, f.cy() - 6.5f, 13, 13}, "magnifyingglass", fg(0.6f), 103);
         });
         sf.add(L.box().w(16));
-        ui::Node& q = L.label(query_.empty() ? "Search" : query_, Regular, 13, query_.empty() ? fg(0.35f) : kInk).grow().shrink(1);
+        ui::Node& q = L.label(query_.empty() ? tr("Search") : query_, Regular, 13, query_.empty() ? fg(0.35f) : kInk).grow().shrink(1);
         if (active)
             q.onPaintAfter([this, &R](const Rect& f) {
                 float xc = f.x + (query_.empty() ? 0 : ts().measure(Regular, 13, query_));
@@ -911,7 +922,7 @@ void ActivityMonitor::build(ui::Node& root, bool focused) {
                               .hit("sort:" + std::to_string(c));
             if (cols[c].align == 2) h.justify(YGJustifyFlexEnd);
             if (cols[c].id == CName) h.padEdge(YGEdgeLeft, 22);
-            h.add(L.label(cols[c].title, on ? Semibold : Medium, 11.5f, on ? kInk : kInk2));
+            h.add(L.label(tr(cols[c].title), on ? Semibold : Medium, 11.5f, on ? kInk : kInk2).shrink(1));
             if (on) {
                 ui::Node& ch = L.box().size(9, 9);
                 ch.onPaint([this, desc](const Rect& f) { symbol(f, desc ? "chevron.down" : "chevron.up", kInk2, desc ? 102 : 104); });
@@ -937,10 +948,27 @@ std::vector<std::string> ActivityMonitor::wrap(const std::string& s, Font f, flo
     while (q <= s.size()) {
         size_t sp = s.find(' ', q);
         std::string word = s.substr(q, sp == std::string::npos ? std::string::npos : sp - q);
-        // a word wider than a line (a long path) goes in pieces
+        // a word wider than a line (a long path, Thai, which has no spaces between words) goes in pieces,
+        // cut between whole characters, a Thai vowel or tone mark staying with its letter
+        auto prevCut = [&word](size_t cut) {
+            while (cut > 0) {
+                cut--;
+                while (cut > 0 && ((unsigned char)word[cut] & 0xC0) == 0x80) cut--;
+                size_t k = cut;
+                if (!thaiMark(text::nextCodepoint(word, k))) break;
+            }
+            return cut;
+        };
         while (ts().measure(f, size, word) > maxW && word.size() > 1) {
-            size_t cut = word.size() - 1;
-            while (cut > 1 && ts().measure(f, size, word.substr(0, cut)) > maxW) cut--;
+            size_t cut = prevCut(word.size());
+            while (cut > 0 && ts().measure(f, size, word.substr(0, cut)) > maxW) cut = prevCut(cut);
+            if (cut == 0) {   // not even one letter fits: one anyway
+                size_t k = 0;
+                text::nextCodepoint(word, k);
+                for (size_t j = k; k < word.size() && thaiMark(text::nextCodepoint(word, j)); j = k) k = j;
+                cut = k;
+            }
+            if (cut >= word.size()) break;
             if (!cur.empty()) {
                 lines.push_back(cur);
                 cur.clear();
@@ -982,8 +1010,8 @@ void ActivityMonitor::buildInfo(ui::Node& root) {
         });
         head.add(ic);
         ui::Node& t = L.box().column().shrink(1);
-        t.add(L.label(p ? copy.name : "Process " + std::to_string(infoPid_), Bold, 15, kInk));
-        t.add(L.label(p ? "Process ID " + std::to_string(copy.pid) : "This process has ended.", Regular, 11.5f, kInk2));
+        t.add(L.label(p ? copy.name : trf("Process %1", infoPid_), Bold, 15, kInk));
+        t.add(L.label(p ? trf("Process ID %1", copy.pid) : tr("This process has ended."), Regular, 11.5f, kInk2));
         head.add(t);
         card.add(head);
     }
@@ -1004,25 +1032,25 @@ void ActivityMonitor::buildInfo(ui::Node& root) {
         std::string started = "—";
         if (!copy.kernel) {
             time_t t = (time_t)(bootTime() + (long long)(copy.start / (unsigned long long)std::max(1L, hz)));
-            char buf[64];
-            strftime(buf, sizeof buf, "%b %e, %Y at %H:%M:%S", localtime(&t));
-            started = buf;
+            std::tm tm{};
+            localtime_r(&t, &tm);
+            started = i18n::strftime(tr("%b %e, %Y at %H:%M:%S"), tm);
         }
-        line("Parent Process:", parent);
-        line("User:", copy.user + " (" + std::to_string(copy.uid) + ")");
-        line("State:", stateName(copy.state));
-        line("Started:", started);
+        line(tr("Parent Process:"), parent);
+        line(tr("User:"), copy.user + " (" + std::to_string(copy.uid) + ")");
+        line(tr("State:"), stateName(copy.state));
+        line(tr("Started:"), started);
         card.add(L.box().h(6));
         line("% CPU:", am::percent(copy.cpu));
-        line("CPU Time:", am::cpuTime(copy.ticks, hz));
-        line("Threads:", std::to_string(copy.threads));
+        line(tr("CPU Time:"), am::cpuTime(copy.ticks, hz));
+        line(tr("Threads:"), std::to_string(copy.threads));
         if (!copy.kernel) {
-            line("Memory:", am::bytes(copy.rss));
-            line("Private Memory:", am::bytes(copy.anon));
-            line("Swap:", am::bytes(copy.swap));
+            line(tr("Memory:"), am::bytes(copy.rss));
+            line(tr("Private Memory:"), am::bytes(copy.anon));
+            line(tr("Swap:"), am::bytes(copy.swap));
             card.add(L.box().h(6));
-            line("Executable:", copy.exe.empty() ? "(not readable: another user's)" : copy.exe);
-            line("Command:", copy.cmdline);
+            line(tr("Executable:"), copy.exe.empty() ? tr("(not readable: another user's)") : copy.exe);
+            line(tr("Command:"), copy.cmdline);
         }
     }
     ui::Node& btns = L.box().row().gap(8).justify(YGJustifyFlexEnd).margin(YGEdgeTop, 14);
@@ -1035,8 +1063,8 @@ void ActivityMonitor::buildInfo(ui::Node& root) {
         b.add(L.label(label, Medium, 13, !en ? fg(0.35f) : def ? Color::white() : kInk));
         btns.add(b);
     };
-    button("Quit Process…", "info:quit", false, p && !p->kernel && p->pid != 1);
-    button("Close", "info:close", true, true);
+    button(tr("Quit Process…"), "info:quit", false, p && !p->kernel && p->pid != 1);
+    button(tr("Close"), "info:close", true, true);
     card.add(btns);
     dim.add(card);
     root.add(dim);

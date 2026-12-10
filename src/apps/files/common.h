@@ -21,7 +21,15 @@ FileEntry entryFor(const std::string& path);   // one file, read from disk
 
 std::string dateOf(long long t);                 // "Today at 11:12", "Dec 3, 2026 at 16:03"
 std::string longDate(long long t);               // "Thursday, December 10, 2026 at 11:12"
-std::string humanBytes(uintmax_t b);             // "443.6 KB"
+std::string humanBytes(uintmax_t b);             // "443.6 KB", "12 bytes", "Zero bytes"
+// What a folder is called on screen: the well-known places in the user's language ("Documents",
+// "Trash", "Applications"), anything else by its name on disk. Never use it as a path.
+std::string placeName(const std::string& path);
+// a plural pattern with more than the count: %1 is n, %2... the rest (mark the patterns with N_)
+template <class... A>
+std::string trnf(std::string_view one, std::string_view many, long long n, const A&... a) {
+    return trf(n == 1 ? one : many, n, a...);
+}
 std::string lower(std::string s);
 std::string utf8(uint32_t c);
 std::string tilde(const std::string& path);      // $HOME -> ~
@@ -52,6 +60,9 @@ protected:
     void drawIcon(const FileEntry& e, const Rect& f, bool big, bool thumbs = true);
     // draws the text field `t` in `f` (caret blinks from t0)
     void drawField(const TextEdit& t, const Rect& f, float size, int align, float t0, bool active);
+    // `s` broken into lines no wider than maxW: at spaces (and after '/'), else between letters
+    // (Thai has no spaces between words), never before a Thai vowel or tone mark
+    std::vector<std::string> wrapText(text::Font f, float size, const std::string& s, float maxW);
 };
 
 int runQuickLook(int argc, char** argv);   // sphere-files --quicklook [--follow] PATH...

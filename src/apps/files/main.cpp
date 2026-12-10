@@ -35,26 +35,28 @@ using namespace finder;
 namespace {
 
 struct Place {
-    std::string name, path;
+    std::string name, path;   // name: English (translated where it is drawn), unless raw
     const char* sym = "";
     int icon = 0;
     bool header = false;
+    bool raw = false;         // a disk's own name: shown as it is
+    std::string label() const { return raw ? name : tr(name); }
 };
 
 std::vector<Place> places() {
     std::string home = sysinfo::homeDir();
     std::vector<Place> p = {
-        {"Favorites", "", "", 0, true},
-        {"Applications", kAppsPlace, "list.bullet", 115},
-        {"Desktop", home + "/Desktop", "desktopcomputer", 112},
-        {"Documents", home + "/Documents", "document", 113},
-        {"Downloads", home + "/Downloads", "arrow.down.circle", 114},
-        {"Pictures", home + "/Pictures", "photo", 113},
-        {"Music", home + "/Music", "music.note", 113},
-        {"Videos", home + "/Videos", "film", 113},
-        {"Home", home, "house", 111},
-        {"Locations", "", "", 0, true},
-        {"Sphere HD", "/", "internaldrive", 116},
+        {N_("Favorites"), "", "", 0, true},
+        {N_("Applications"), kAppsPlace, "list.bullet", 115},
+        {N_("Desktop"), home + "/Desktop", "desktopcomputer", 112},
+        {N_("Documents"), home + "/Documents", "document", 113},
+        {N_("Downloads"), home + "/Downloads", "arrow.down.circle", 114},
+        {N_("Pictures"), home + "/Pictures", "photo", 113},
+        {N_("Music"), home + "/Music", "music.note", 113},
+        {N_("Videos"), home + "/Videos", "film", 113},
+        {N_("Home"), home, "house", 111},
+        {N_("Locations"), "", "", 0, true},
+        {"Sphere HD", "/", "internaldrive", 116, false, true},
     };
     // USB sticks, other partitions, phones...
     static GVolumeMonitor* vm = g_volume_monitor_get();
@@ -65,13 +67,13 @@ std::vector<Place> places() {
         GFile* root = g_mount_get_root(m);
         gchar* path = g_file_get_path(root);
         gchar* name = g_mount_get_name(m);
-        if (path && std::string(path) != "/") p.push_back({name ? name : path, path, "externaldrive", 116});
+        if (path && std::string(path) != "/") p.push_back({name ? name : path, path, "externaldrive", 116, false, true});
         g_free(path);
         g_free(name);
         g_object_unref(root);
     }
     g_list_free_full(mounts, g_object_unref);
-    p.push_back({"Trash", files::trashFiles(), "trash", 117});
+    p.push_back({N_("Trash"), files::trashFiles(), "trash", 117});
     return p;
 }
 
@@ -82,6 +84,7 @@ struct Filter {
 };
 struct Chooser {
     bool on = false, save = false, multiple = false, directory = false, answered = false;
+    bool saveFiles = false;   // the portal's SaveFiles: a folder to save the app's files in
     std::string title, accept, folder, name;
     std::vector<Filter> filters;
     int filter = 0;
@@ -116,7 +119,6 @@ protected:
                 if (dot != std::string::npos && dot > 0) nameEdit_.set(gChooser.name, 0, dot);
             }
             navigate(p, false);
-            setTitle(gChooser.title.empty() ? (gChooser.save ? "Save" : "Open") : gChooser.title);
             return;
         }
         if (p == "downloads") p = home + "/Downloads";
@@ -140,6 +142,10 @@ protected:
 
     std::vector<Menu> menus() override;
     void action(int id) override;
+    void languageChanged() override {
+        menu_.open = false;   // its items were made in the other language
+        updateTitle();
+    }
     bool key(const platform::InputEvent& e) override;
     void click(const std::string& part, bool dbl) override;
     void scroll(const std::string&, float dy) override { scroll_ = std::clamp(scroll_ + dy * 2.5f, 0.f, maxScroll_); }
@@ -156,6 +162,7 @@ private:
     void navigate(const std::string& path, bool pushHistory = true);
     void reload();   // read the folder again, keeping the selection
     void watch();
+    void updateTitle();
     void goBack();
     void goForward();
     bool isApps() const { return cwd_ == kAppsPlace; }
@@ -181,7 +188,8 @@ private:
     void paste();
     void duplicate();
     void getInfo();
-    void alert(const std::string& title, const std::string& msg, std::vector<std::pair<std::string, int>> buttons = {{"OK", 0}});
+    // buttons: English (N_), translated where they are drawn
+    void alert(const std::string& title, const std::string& msg, std::vector<std::pair<std::string, int>> buttons = {{N_("OK"), 0}});
     void contextMenu(int item, float x, float y);
     void setSort(int k);
 
@@ -231,7 +239,8 @@ private:
     void buildSaveBar(ui::Node& content);
     int sortKey_ = 0;   // name, date, size, kind
     bool sortDesc_ = false;
-    std::string freeSpace_;
+    uintmax_t freeBytes_ = 0;
+    bool hasFree_ = false;
 
     int renaming_ = -1;
     TextEdit edit_;
@@ -274,9 +283,16 @@ void Files::navigate(const std::string& path, bool pushHistory) {
     side_ = -1;
     for (size_t i = 0; i < pl.size(); i++)
         if (!pl[i].header && pl[i].path == path) side_ = (int)i;
-    std::string title = isApps() ? "Applications" : isTrash() ? "Trash" : cwd_ == "/" ? "Sphere HD" : files::baseName(cwd_);
-    setTitle(title.empty() ? cwd_ : title);
+    updateTitle();
     redraw();
+}
+
+void Files::updateTitle() {
+    if (gChooser.on) setTitle(!gChooser.title.empty() ? gChooser.title
+                              : gChooser.saveFiles   ? tr("Choose a Folder")
+                              : gChooser.save        ? tr("Save")
+                                                     : tr("Open"));
+    else setTitle(placeName(cwd_));
 }
 
 void Files::reload() {
@@ -295,7 +311,7 @@ void Files::reload() {
             fe.type = "application/x-desktop";
             if (q.empty() || all[i].search.find(q) != std::string::npos) entries_.push_back(fe);
         }
-        freeSpace_.clear();
+        hasFree_ = false;
     } else {
         std::error_code ec;
         for (auto it = fs::directory_iterator(cwd_, fs::directory_options::skip_permission_denied, ec);
@@ -316,7 +332,8 @@ void Files::reload() {
             if (entries_.size() >= 5000) break;
         }
         auto sp = fs::space(cwd_, ec);
-        freeSpace_ = ec ? "" : humanBytes(sp.available) + " available";
+        hasFree_ = !ec;
+        freeBytes_ = ec ? 0 : sp.available;
     }
     auto byName = [](const FileEntry& a, const FileEntry& b) {
         return std::lexicographical_compare(a.name.begin(), a.name.end(), b.name.begin(), b.name.end(),
@@ -424,7 +441,7 @@ void Files::choose() {
     if (gChooser.save) {
         std::string n = nameEdit_.text;
         if (std::string bad = files::checkName(n); !bad.empty()) {
-            alert("The name \"" + n + "\" can't be used.", bad);
+            alert(trf("The name “%1” can't be used.", n), bad);
             return;
         }
         std::string to = files::join(cwd_, n);
@@ -434,9 +451,9 @@ void Files::choose() {
             return;
         }
         if (fs::exists(to, ec)) {
-            alert("\"" + n + "\" already exists. Do you want to replace it?",
-                  "A file with the same name already exists in \"" + files::baseName(cwd_) + "\". Replacing it will overwrite its current contents.",
-                  {{"Cancel", 0}, {"Replace", ActChooseReplace}});
+            alert(trf("“%1” already exists. Do you want to replace it?", n),
+                  trf("A file with the same name already exists in “%1”. Replacing it will overwrite its current contents.", placeName(cwd_)),
+                  {{N_("Cancel"), 0}, {N_("Replace"), ActChooseReplace}});
             return;
         }
         answer({to});
@@ -472,7 +489,7 @@ void Files::buildSaveBar(ui::Node& content) {
     auto& R = r();
     ui::Node& bar = L.box().row().h(44).align(YGAlignCenter).justify(YGJustifyCenter).gap(8);
     bar.onPaint([&R](const Rect& f) { R.rect({f.x + 8, f.bottom() - 1, f.w - 16, 1}, 0, kLine); });
-    bar.add(L.label("Save As:", Medium, 13, kInk2));
+    bar.add(L.label(tr("Save As:"), Medium, 13, kInk2));
     ui::Node& field = L.box().size(280, 24).hit("pk:name");
     bool active = !searching_ && renaming_ < 0;
     field.onPaint([this, active](const Rect& f) { drawField(nameEdit_, f, 13, 0, caretT0_, active); });
@@ -516,10 +533,14 @@ void Files::buildPanelBar(ui::Node& content) {
         b.add(L.label(label, Medium, 13, !en ? fg(0.35f) : primary ? Color::white() : kInk));
         bar.add(b);
     };
-    std::string ok = !gChooser.accept.empty() ? gChooser.accept : gChooser.save ? "Save" : gChooser.directory ? "Choose" : "Open";
+    std::string ok = gChooser.saveFiles         ? tr("Save")
+                     : !gChooser.accept.empty() ? gChooser.accept
+                     : gChooser.save            ? tr("Save")
+                     : gChooser.directory ? tr("Choose")
+                                          : tr("Open");
     // strip GTK mnemonics ("_Open")
     ok.erase(std::remove(ok.begin(), ok.end(), '_'), ok.end());
-    button("Cancel", "pk:cancel", false, true);
+    button(tr("Cancel"), "pk:cancel", false, true);
     button(ok, "pk:ok", true, can);
     content.add(bar);
 }
@@ -634,7 +655,7 @@ void Files::tick() {
         } else if (t->move) {
             dirty_ = true;   // moved out of here (the file monitor says so too, a little later)
         }
-        if (!t->error.empty()) alert(t->move ? "The items couldn't be moved" : "The items couldn't be copied", t->error);
+        if (!t->error.empty()) alert(t->move ? tr("The items couldn't be moved.") : tr("The items couldn't be copied."), t->error);
         redraw();
     }
     if (renaming_ >= 0 || searching_) {   // caret blink
@@ -721,20 +742,20 @@ void Files::openEntry(int i) {
             apps::App a = all[e.app];
             withToken([this, a](std::string token) {
                 std::string err;
-                if (!apps::launch(a, token, &err)) alert("\"" + a.name + "\" can't be opened.", err);
+                if (!apps::launch(a, token, &err)) alert(trf("“%1” can't be opened.", a.name), err);
                 else apps::noteLaunched(a.id);
             });
         }
         return;
     }
     if (isTrash()) {
-        alert("\"" + e.name + "\" is in the Trash.", "To use this item, first drag it out of the Trash (or use Put Back).");
+        alert(trf("“%1” is in the Trash.", e.name), tr("To use this item, first drag it out of the Trash (or use Put Back)."));
         return;
     }
     std::string path = e.path;
     withToken([this, path](std::string token) {
         std::string err = files::open(path, token);
-        if (!err.empty()) alert("The document \"" + files::baseName(path) + "\" couldn't be opened.", err);
+        if (!err.empty()) alert(trf("The document “%1” couldn't be opened.", files::baseName(path)), err);
     });
 }
 
@@ -772,7 +793,7 @@ void Files::commitRename() {
     std::string newPath;
     std::string err = files::renameTo(entries_[i].path, to, &newPath);
     if (!err.empty()) {
-        alert("\"" + entries_[i].name + "\" can't be renamed.", err);
+        alert(trf("“%1” can't be renamed.", entries_[i].name), err);
         return;
     }
     reload();
@@ -784,7 +805,7 @@ void Files::newFolder() {
     std::string made;
     std::string err = files::makeFolder(cwd_, &made);
     if (!err.empty()) {
-        alert("The folder couldn't be created.", err);
+        alert(tr("The folder couldn't be created."), err);
         return;
     }
     reload();
@@ -797,7 +818,7 @@ void Files::trashSelection() {
     if (paths.empty() || isApps()) return;
     if (isTrash()) return;
     std::string err = files::trash(paths);
-    if (!err.empty()) alert("The items couldn't be moved to the Trash.", err);
+    if (!err.empty()) alert(tr("The items couldn't be moved to the Trash."), err);
     sel_.clear();
     reload();
 }
@@ -806,7 +827,7 @@ void Files::putBack() {
     std::string err;
     for (auto& p : selectedPaths())
         if (std::string e = files::putBack(p); !e.empty() && err.empty()) err = e;
-    if (!err.empty()) alert("The item couldn't be put back.", err);
+    if (!err.empty()) alert(tr("The item couldn't be put back."), err);
     reload();
 }
 
@@ -851,35 +872,41 @@ void Files::getInfo() {
         }
     }
     const FileEntry* e = s.empty() ? nullptr : &entries_[s[0]];
-    std::string name, msg;
+    std::string name;
+    std::vector<std::string> lines;
     if (!e) {   // the folder itself
-        name = isApps() ? "Applications" : files::baseName(cwd_);
-        msg = "Kind: Folder\nContains: " + std::to_string(entries_.size()) + " items\nWhere: " + tilde(cwd_);
-        if (!freeSpace_.empty()) msg += "\nAvailable: " + freeSpace_.substr(0, freeSpace_.find(" available"));
+        name = placeName(cwd_);
+        lines.push_back(trf("Kind: %1", tr("Folder")));
+        lines.push_back(trf("Contains: %1", trn("%1 item", "%1 items", (long long)entries_.size())));
+        lines.push_back(trf("Where: %1", tilde(cwd_)));
+        if (hasFree_) lines.push_back(trf("Available: %1", humanBytes(freeBytes_)));
     } else if (e->app >= 0) {
         const auto& a = apps::all()[e->app];
         name = a.name;
-        msg = "Kind: Application\nID: " + a.id;
-        if (!a.comment.empty()) msg += "\n" + a.comment;
+        lines.push_back(trf("Kind: %1", tr("Application")));
+        lines.push_back(trf("ID: %1", a.id));
+        if (!a.comment.empty()) lines.push_back(a.comment);
     } else {
         name = e->name;
-        msg = "Kind: " + files::kindName(e->type);
+        lines.push_back(trf("Kind: %1", files::kindName(e->type)));
         if (e->dir) {
             std::error_code ec;
             size_t n = 0;
             for (auto it = fs::directory_iterator(e->path, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) n++;
-            msg += "\nContains: " + std::to_string(n) + (n == 1 ? " item" : " items");
+            lines.push_back(trf("Contains: %1", trn("%1 item", "%1 items", (long long)n)));
         } else {
-            msg += "\nSize: " + humanBytes(e->size) + " (" + std::to_string(e->size) + " bytes)";
+            lines.push_back(trf("Size: %1", humanBytes(e->size) + " (" + trn("%1 byte", "%1 bytes", (long long)e->size) + ")"));
         }
-        msg += "\nWhere: " + tilde(files::parentOf(e->path));
+        lines.push_back(trf("Where: %1", tilde(files::parentOf(e->path))));
         if (isTrash()) {
             std::string o = files::trashOrigin(e->path);
-            if (!o.empty()) msg += "\nOriginally in: " + tilde(files::parentOf(o));
+            if (!o.empty()) lines.push_back(trf("Originally in: %1", tilde(files::parentOf(o))));
         }
-        msg += "\nModified: " + dateOf(e->mtime);
-        if (s.size() > 1) msg += "\n(and " + std::to_string(s.size() - 1) + " more selected)";
+        lines.push_back(trf("Modified: %1", dateOf(e->mtime)));
+        if (s.size() > 1) lines.push_back(trf("(and %1 more selected)", s.size() - 1));
     }
+    std::string msg;
+    for (auto& l : lines) msg += (msg.empty() ? "" : "\n") + l;
     alert(name, msg);
 }
 
@@ -909,59 +936,59 @@ void Files::contextMenu(int item, float x, float y) {
     std::vector<std::string> clip;
     bool cut = false;
     bool canPaste = files::clipGet(clip, cut) && !isApps() && !isTrash();
-    std::string pasteLabel = clip.size() == 1 ? "Paste Item" : "Paste " + std::to_string(clip.size()) + " Items";
+    std::string pasteLabel = clip.size() == 1 ? tr("Paste Item") : trf("Paste %1 Items", clip.size());
     if (item >= 0) {
         if (!sel_.count(item)) selectOnly(item);
         const FileEntry& e = entries_[item];
         size_t n = sel_.size();
-        it.push_back({"Open", ActOpen, isTrash()});
+        std::string shortName = ts().ellipsize(Regular, 13, e.name, 220);   // long names
+        it.push_back({tr("Open"), ActOpen, isTrash()});
         openers_.clear();
         if (n == 1 && !e.dir && e.app < 0 && !isTrash()) {
             openers_ = files::openers(e.path);
             if (!openers_.empty()) {
-                it.push_back({"Open With", 0, false, false, true});
+                it.push_back({tr("Open With"), 0, false, false, true});
                 for (size_t k = 0; k < openers_.size(); k++)
-                    it.push_back({"   " + openers_[k].name + (openers_[k].isDefault ? " (default)" : ""), ActOpenWith + (int)k});
+                    it.push_back({"   " + (openers_[k].isDefault ? trf("%1 (default)", openers_[k].name) : openers_[k].name),
+                                  ActOpenWith + (int)k});
             }
         }
         sep();
-        if (isTrash()) it.push_back({"Put Back", ActPutBack});
-        else if (e.app < 0) it.push_back({"Move to Trash", ActTrash});
+        if (isTrash()) it.push_back({tr("Put Back"), ActPutBack});
+        else if (e.app < 0) it.push_back({tr("Move to Trash"), ActTrash});
         sep();
-        it.push_back({"Get Info", ActInfo});
-        if (e.app < 0) it.push_back({n == 1 ? "Quick Look \"" + e.name + "\"" : "Quick Look " + std::to_string(n) + " Items", ActQuickLook});
+        it.push_back({tr("Get Info"), ActInfo});
+        if (e.app < 0) it.push_back({n == 1 ? trf("Quick Look “%1”", shortName) : trf("Quick Look %1 Items", n), ActQuickLook});
         if (e.app < 0 && !isTrash()) {
-            it.push_back({"Rename", ActRename, n != 1});
-            it.push_back({"Duplicate", ActDuplicate});
+            it.push_back({tr("Rename"), ActRename, n != 1});
+            it.push_back({tr("Duplicate"), ActDuplicate});
             sep();
-            it.push_back({n == 1 ? "Copy \"" + e.name + "\"" : "Copy " + std::to_string(n) + " Items", ActCopy});
-            it.push_back({n == 1 ? "Cut \"" + e.name + "\"" : "Cut " + std::to_string(n) + " Items", ActCut});
+            it.push_back({n == 1 ? trf("Copy “%1”", shortName) : trf("Copy %1 Items", n), ActCopy});
+            it.push_back({n == 1 ? trf("Cut “%1”", shortName) : trf("Cut %1 Items", n), ActCut});
         }
         if (e.dir && n == 1) {
             sep();
-            it.push_back({"New Terminal at Folder", ActTerminalHere});
+            it.push_back({tr("New Terminal at Folder"), ActTerminalHere});
         }
-        for (auto& c : it)   // long names
-            if (c.label.size() > 48) c.label = c.label.substr(0, 45) + "…\"";
     } else {
         sel_.clear();
-        if (!isApps() && !isTrash()) it.push_back({"New Folder", ActNewFolder});
-        if (isTrash()) it.push_back({"Empty Trash", ActEmptyTrash, entries_.empty()});
+        if (!isApps() && !isTrash()) it.push_back({tr("New Folder"), ActNewFolder});
+        if (isTrash()) it.push_back({tr("Empty Trash"), ActEmptyTrash, entries_.empty()});
         sep();
-        it.push_back({"Get Info", ActInfo});
+        it.push_back({tr("Get Info"), ActInfo});
         sep();
-        it.push_back({canPaste ? pasteLabel : "Paste", ActPaste, !canPaste});
+        it.push_back({canPaste ? pasteLabel : tr("Paste"), ActPaste, !canPaste});
         sep();
-        it.push_back({"as Icons", ActIcons, false, false, false, !listView_});
-        it.push_back({"as List", ActList, false, false, false, listView_});
-        it.push_back({"Sort By", 0, false, false, true});
-        it.push_back({"   Name", ActSortName, false, false, false, sortKey_ == 0});
-        it.push_back({"   Date Modified", ActSortDate, false, false, false, sortKey_ == 1});
-        it.push_back({"   Size", ActSortSize, false, false, false, sortKey_ == 2});
-        it.push_back({"   Kind", ActSortKind, false, false, false, sortKey_ == 3});
+        it.push_back({tr("as Icons"), ActIcons, false, false, false, !listView_});
+        it.push_back({tr("as List"), ActList, false, false, false, listView_});
+        it.push_back({tr("Sort By"), 0, false, false, true});
+        it.push_back({"   " + tr("Name"), ActSortName, false, false, false, sortKey_ == 0});
+        it.push_back({"   " + tr("Date Modified"), ActSortDate, false, false, false, sortKey_ == 1});
+        it.push_back({"   " + tr("Size"), ActSortSize, false, false, false, sortKey_ == 2});
+        it.push_back({"   " + tr("Kind"), ActSortKind, false, false, false, sortKey_ == 3});
         sep();
-        it.push_back({"Show Hidden Files", ActHidden, isApps(), false, false, showHidden_});
-        if (!isApps()) it.push_back({"New Terminal at Folder", ActTerminalHere});
+        it.push_back({tr("Show Hidden Files"), ActHidden, isApps(), false, false, showHidden_});
+        if (!isApps()) it.push_back({tr("New Terminal at Folder"), ActTerminalHere});
     }
     // no separators at the ends or twice in a row
     std::vector<CItem> clean;
@@ -988,30 +1015,31 @@ std::vector<Menu> Files::menus() {
         m.checked = checked;
         return m;
     };
+    std::string pasteLabel = !canPaste ? tr("Paste") : clip.size() == 1 ? tr("Paste Item") : trf("Paste %1 Items", clip.size());
     return {
-        {"File", {item("New Finder Window", "⌘N", ActNewWindow), item("New Folder", "⇧⌘N", ActNewFolder, !canFile),
-                  item("Open", "⌘O", ActOpen, n == 0), item("New Terminal at Folder", "", ActTerminalHere, isApps()), sep,
-                  item("Get Info", "⌘I", ActInfo), item("Quick Look", "Space", ActQuickLook, n == 0), item("Rename", "↩", ActRename, n != 1 || !canFile),
-                  item("Duplicate", "⌘D", ActDuplicate, n == 0 || !canFile), sep,
-                  isTrash() ? item("Put Back", "", ActPutBack, n == 0) : item("Move to Trash", "⌘⌫", ActTrash, n == 0 || !canFile),
-                  item("Empty Trash…", "⇧⌘⌫", ActEmptyTrash, files::trashCount() == 0), sep,
-                  item("Close Window", "⌘W", ActClose)}},
-        {"Edit", {item("Undo", "⌘Z", 0, true), item("Redo", "⇧⌘Z", 0, true), sep,
-                  item("Cut", "⌘X", ActCut, n == 0 || !canFile), item("Copy", "⌘C", ActCopy, n == 0 || isApps()),
-                  item(canPaste ? (clip.size() == 1 ? "Paste Item" : "Paste " + std::to_string(clip.size()) + " Items") : "Paste",
-                       "⌘V", ActPaste, !canPaste),
-                  item("Select All", "⌘A", ActSelectAll), sep, item("Find", "⌘F", ActFind)}},
-        {"View", {item("as Icons", "⌘1", ActIcons, false, !listView_), item("as List", "⌘2", ActList, false, listView_), sep,
-                  item("Sort by Name", "", ActSortName, false, sortKey_ == 0),
-                  item("Sort by Date Modified", "", ActSortDate, false, sortKey_ == 1),
-                  item("Sort by Size", "", ActSortSize, false, sortKey_ == 2),
-                  item("Sort by Kind", "", ActSortKind, false, sortKey_ == 3), sep,
-                  item("Show Hidden Files", "⇧⌘.", ActHidden, isApps(), showHidden_)}},
-        {"Go", {item("Back", "⌘[", ActBack, back_.empty()), item("Forward", "⌘]", ActForward, fwd_.empty()),
-                item("Enclosing Folder", "⌘↑", ActUp, cwd_ == "/" || isApps()), sep,
-                item("Applications", "⇧⌘A", ActApps), item("Desktop", "⇧⌘D", ActDesktop),
-                item("Documents", "⇧⌘O", ActDocuments), item("Downloads", "⌥⌘L", ActDownloads),
-                item("Home", "⇧⌘H", ActHome), item("Pictures", "", ActPictures), item("Trash", "", ActGoTrash)}},
+        {tr("File"), {item(tr("New Finder Window"), "⌘N", ActNewWindow), item(tr("New Folder"), "⇧⌘N", ActNewFolder, !canFile),
+                  item(tr("Open"), "⌘O", ActOpen, n == 0), item(tr("New Terminal at Folder"), "", ActTerminalHere, isApps()), sep,
+                  item(tr("Get Info"), "⌘I", ActInfo), item(tr("Quick Look"), "Space", ActQuickLook, n == 0),
+                  item(tr("Rename"), "↩", ActRename, n != 1 || !canFile),
+                  item(tr("Duplicate"), "⌘D", ActDuplicate, n == 0 || !canFile), sep,
+                  isTrash() ? item(tr("Put Back"), "", ActPutBack, n == 0) : item(tr("Move to Trash"), "⌘⌫", ActTrash, n == 0 || !canFile),
+                  item(tr("Empty Trash…"), "⇧⌘⌫", ActEmptyTrash, files::trashCount() == 0), sep,
+                  item(tr("Close Window"), "⌘W", ActClose)}},
+        {tr("Edit"), {item(tr("Undo"), "⌘Z", 0, true), item(tr("Redo"), "⇧⌘Z", 0, true), sep,
+                  item(tr("Cut"), "⌘X", ActCut, n == 0 || !canFile), item(tr("Copy"), "⌘C", ActCopy, n == 0 || isApps()),
+                  item(pasteLabel, "⌘V", ActPaste, !canPaste),
+                  item(tr("Select All"), "⌘A", ActSelectAll), sep, item(tr("Find"), "⌘F", ActFind)}},
+        {trc("menu", "View"), {item(tr("as Icons"), "⌘1", ActIcons, false, !listView_), item(tr("as List"), "⌘2", ActList, false, listView_), sep,
+                  item(tr("Sort by Name"), "", ActSortName, false, sortKey_ == 0),
+                  item(tr("Sort by Date Modified"), "", ActSortDate, false, sortKey_ == 1),
+                  item(tr("Sort by Size"), "", ActSortSize, false, sortKey_ == 2),
+                  item(tr("Sort by Kind"), "", ActSortKind, false, sortKey_ == 3), sep,
+                  item(tr("Show Hidden Files"), "⇧⌘.", ActHidden, isApps(), showHidden_)}},
+        {tr("Go"), {item(tr("Back"), "⌘[", ActBack, back_.empty()), item(tr("Forward"), "⌘]", ActForward, fwd_.empty()),
+                item(tr("Enclosing Folder"), "⌘↑", ActUp, cwd_ == "/" || isApps()), sep,
+                item(tr("Applications"), "⇧⌘A", ActApps), item(tr("Desktop"), "⇧⌘D", ActDesktop),
+                item(tr("Documents"), "⇧⌘O", ActDocuments), item(tr("Downloads"), "⌥⌘L", ActDownloads),
+                item(tr("Home"), "⇧⌘H", ActHome), item(tr("Pictures"), "", ActPictures), item(tr("Trash"), "", ActGoTrash)}},
     };
 }
 
@@ -1033,7 +1061,7 @@ void Files::action(int id) {
             std::string path = s[0], app = openers_[id - ActOpenWith].id;
             withToken([this, path, app](std::string token) {
                 std::string err = files::openWith(path, app, token);
-                if (!err.empty()) alert("The document couldn't be opened.", err);
+                if (!err.empty()) alert(tr("The document couldn't be opened."), err);
             });
         }
         return;
@@ -1074,12 +1102,13 @@ void Files::action(int id) {
     case ActTrash: trashSelection(); break;
     case ActPutBack: putBack(); break;
     case ActEmptyTrash:
-        if (files::trashCount())
-            alert("Are you sure you want to permanently erase the items in the Trash?", "You can't undo this action.",
-                  {{"Cancel", 0}, {"Empty Trash", ActEmptyTrashNow}});
+        if (size_t n = files::trashCount())
+            alert(trn("Are you sure you want to permanently erase the item in the Trash?",
+                      "Are you sure you want to permanently erase the %1 items in the Trash?", (long long)n),
+                  tr("You can't undo this action."), {{N_("Cancel"), 0}, {N_("Empty Trash"), ActEmptyTrashNow}});
         break;
     case ActEmptyTrashNow:
-        if (std::string err = files::emptyTrash(); !err.empty()) alert("Some items couldn't be erased.", err);
+        if (std::string err = files::emptyTrash(); !err.empty()) alert(tr("Some items couldn't be erased."), err);
         reload();
         break;
     case ActInfo: getInfo(); break;
@@ -1539,7 +1568,7 @@ void Files::drop(float x, float y, uint32_t action, const std::string&, const st
         for (auto& p : paths)
             if (!files::inTrash(p)) go.push_back(p);
         if (go.empty()) return;
-        if (std::string e = files::trash(go); !e.empty()) alert("The items couldn't be moved to the Trash.", e);
+        if (std::string e = files::trash(go); !e.empty()) alert(tr("The items couldn't be moved to the Trash."), e);
         dirty_ = true;
         return;
     }
@@ -1549,7 +1578,8 @@ void Files::drop(float x, float y, uint32_t action, const std::string&, const st
     // a folder can't go into itself (transfer() says so too, but only after starting)
     for (auto& p : paths)
         if (t.dest == p || t.dest.rfind(p + "/", 0) == 0) {
-            alert(std::string("\"") + files::baseName(p) + "\" can't be " + (move ? "moved" : "copied") + " into itself.", "");
+            alert(move ? trf("“%1” can't be moved into itself.", files::baseName(p))
+                       : trf("“%1” can't be copied into itself.", files::baseName(p)), "");
             return;
         }
     transfers_.push_back(files::transfer(paths, t.dest, move));
@@ -1578,7 +1608,7 @@ void Files::build(ui::Node& root, bool focused) {
         const Place& p = pl[i];
         if (p.header) {
             ui::Node& hd = L.box().h(19).padEdge(YGEdgeLeft, 8).justify(YGJustifyCenter).margin(YGEdgeTop, i ? 13 : 2);
-            hd.add(L.label(p.name, Semibold, 11, fg(0.38f)));
+            hd.add(L.label(p.label(), Semibold, 11, fg(0.38f)));
             side.add(hd);
             continue;
         }
@@ -1596,7 +1626,8 @@ void Files::build(ui::Node& root, bool focused) {
         std::string sym = p.sym;
         ic.onPaint([this, icon, sym](const Rect& f) { symbol(f.inset(1.5f, 2), sym, Color::rgb(56, 151, 255), icon); });
         row.add(ic);
-        row.add(L.label(p.name, Regular, 13, sel ? Color::rgb(56, 151, 255) : kInk).shrink(1));
+        row.add(L.label(ts().ellipsize(Regular, 13, p.label(), sideW - 2 * kSideInset - 12 - 12 - 18 - 8), Regular, 13,
+                        sel ? Color::rgb(56, 151, 255) : kInk).shrink(1));
         side.add(row);
     }
     sideOuter.add(side);
@@ -1624,8 +1655,7 @@ void Files::build(ui::Node& root, bool focused) {
             R.captureBackdrop();   // the capsules refract the files under them
         });
     }
-    std::string title = isApps() ? "Applications" : isTrash() ? "Trash" : cwd_ == "/" ? "Sphere HD" : files::baseName(cwd_);
-    if (title.empty()) title = cwd_;
+    std::string title = placeName(cwd_);
     ui::Node& tb = L.box().row().h(toolbarH).padEdge(YGEdgeLeft, 6).padEdge(YGEdgeRight, 12).gap(10).align(YGAlignCenter).hit("title");
     struct Btn { std::string part; int glyph; std::string sym; };
     auto capsuleOf = [&](std::vector<Btn> btns, std::vector<bool> enabled, int on = -1) {
@@ -1664,7 +1694,7 @@ void Files::build(ui::Node& root, bool focused) {
             symbol({f.x + 10, f.cy() - 6.5f, 13, 13}, "magnifyingglass", fg(0.6f), 103);
         });
         sf.add(L.box().w(16));
-        std::string shown = query_.text.empty() ? "Search" : query_.text;
+        std::string shown = query_.text.empty() ? tr("Search") : query_.text;
         ui::Node& q = L.label(shown, Regular, 13, query_.text.empty() ? fg(0.35f) : kInk).grow().shrink(1);
         if (active)
             q.onPaintAfter([this, &R](const Rect& f) {
@@ -1691,14 +1721,14 @@ void Files::build(ui::Node& root, bool focused) {
     // ---- Trash: Empty, like Finder's bar
     if (isTrash()) {
         ui::Node& bar = L.box().row().h(34).pad(14, 0).align(YGAlignCenter);
-        bar.add(L.label("Trash", Semibold, 12.5f, kInk2).grow());
+        bar.add(L.label(tr("Trash"), Semibold, 12.5f, kInk2).grow());
         bool any = !entries_.empty(), hot = hover() == "empty";
         ui::Node& b = L.box().row().h(26).pad(14, 0).center().hit(any ? "empty" : "");
         b.onPaint([&R, hot, any](const Rect& f) {
             if (any) glassControl(R, f, f.h / 2, hot);
             else R.rect(f, f.h / 2, fg(0.05f));
         });
-        b.add(L.label("Empty", Medium, 12.5f, any ? kInk : fg(0.3f)));
+        b.add(L.label(tr("Empty"), Medium, 12.5f, any ? kInk : fg(0.3f)));
         bar.add(b);
         overlay.add(bar);
     }
@@ -1770,10 +1800,12 @@ void Files::build(ui::Node& root, bool focused) {
             Color c2 = sel && on ? Color::white(0.85f) : kInk2;
             if ((int)i == renaming_) row.add(nameField((int)i, 13, 0, 0).grow().shrink(1));
             else row.add(L.label(fe.name, Regular, 13, sel && on ? Color::white() : enabled(fe) ? kInk : fg(0.3f)).grow().shrink(1));
-            std::string kind = fe.app >= 0 ? "Application" : files::kindName(fe.type);
-            row.add(L.label(fe.app >= 0 ? "--" : dateOf(fe.mtime), Regular, 12, c2).w(colDate));
-            row.add(L.label(fe.dir || fe.app >= 0 ? "--" : humanBytes(fe.size), Regular, 12, c2, 2).w(colSize));
-            row.add(L.label(kind, Regular, 12, c2).w(colKind).margin(YGEdgeLeft, 14));
+            std::string kind = fe.app >= 0 ? tr("Application") : files::kindName(fe.type);
+            std::string date = fe.app >= 0 ? "--" : dateOf(fe.mtime);
+            std::string size = fe.dir || fe.app >= 0 ? "--" : humanBytes(fe.size);
+            row.add(L.label(ts().ellipsize(Regular, 12, date, colDate), Regular, 12, c2).w(colDate));
+            row.add(L.label(ts().ellipsize(Regular, 12, size, colSize), Regular, 12, c2, 2).w(colSize));
+            row.add(L.label(ts().ellipsize(Regular, 12, kind, colKind), Regular, 12, c2).w(colKind).margin(YGEdgeLeft, 14));
             inner->add(row);
         }
     }
@@ -1781,7 +1813,7 @@ void Files::build(ui::Node& root, bool focused) {
     area.add(*inner);
     if (entries_.empty()) {
         ui::Node& empty = L.box().absolute(0, 0).wPct(100).hPct(100).padEdge(YGEdgeTop, topPad_).center();
-        std::string msg = !query_.text.empty() ? "No Results" : isTrash() ? "Trash is empty" : "This folder is empty";
+        std::string msg = !query_.text.empty() ? tr("No Results") : isTrash() ? tr("The Trash is empty") : tr("This folder is empty");
         empty.add(L.label(msg, Medium, 13, fg(0.35f)));
         area.add(empty);
     }
@@ -1797,13 +1829,14 @@ void Files::build(ui::Node& root, bool focused) {
     if (listView_) {
         ui::Node& head = L.box().row().h(headH).padEdge(YGEdgeLeft, 18).padEdge(YGEdgeRight, 18).gap(8).align(YGAlignCenter);
         head.add(L.box().w(17));
-        auto col = [&](const char* name, int k, float w, int align) {
+        auto col = [&](const std::string& name, int k, float w, int align) {
             bool on = sortKey_ == k;
             ui::Node& c = L.box().row().h(28).align(YGAlignCenter).gap(4).hit("sort:" + std::to_string(k));
             if (w > 0) c.w(w);
             else c.grow().shrink(1);
             if (align == 2) c.justify(YGJustifyFlexEnd);
-            c.add(L.label(name, on ? Semibold : Medium, 11.5f, on ? kInk : kInk2));
+            c.add(L.label(w > 0 ? ts().ellipsize(on ? Semibold : Medium, 11.5f, name, w - (on ? 13 : 0)) : name,
+                          on ? Semibold : Medium, 11.5f, on ? kInk : kInk2));
             if (on) {
                 ui::Node& ch = L.box().size(9, 9);
                 bool desc = sortDesc_;
@@ -1812,10 +1845,10 @@ void Files::build(ui::Node& root, bool focused) {
             }
             return &c;
         };
-        head.add(*col("Name", 0, 0, 0));
-        head.add(*col("Date Modified", 1, colDate, 0));
-        head.add(*col("Size", 2, colSize, 2));
-        head.add(col("Kind", 3, colKind, 0)->margin(YGEdgeLeft, 14));
+        head.add(*col(tr("Name"), 0, 0, 0));
+        head.add(*col(tr("Date Modified"), 1, colDate, 0));
+        head.add(*col(tr("Size"), 2, colSize, 2));
+        head.add(col(tr("Kind"), 3, colKind, 0)->margin(YGEdgeLeft, 14));
         overlay.add(head);
     }
     stack.add(area);
@@ -1832,12 +1865,13 @@ void Files::build(ui::Node& root, bool focused) {
             n += t->count;
             move = move && t->move;
         }
-        st = std::string(move ? "Moving " : "Copying ") + std::to_string(n) + (n == 1 ? " item" : " items") + "…";
+        st = move ? trn("Moving %1 item…", "Moving %1 items…", n) : trn("Copying %1 item…", "Copying %1 items…", n);
     } else {
-        size_t n = entries_.size();
-        st = sel_.empty() ? std::to_string(n) + (n == 1 ? " item" : " items")
-                          : std::to_string(sel_.size()) + " of " + std::to_string(n) + " selected";
-        if (!freeSpace_.empty()) st += ", " + freeSpace_;
+        long long n = (long long)entries_.size();
+        std::string avail = humanBytes(freeBytes_);
+        if (sel_.empty()) st = hasFree_ ? trnf(N_("%1 item, %2 available"), N_("%1 items, %2 available"), n, avail)
+                                        : trn("%1 item", "%1 items", n);
+        else st = hasFree_ ? trf("%1 of %2 selected, %3 available", sel_.size(), n, avail) : trf("%1 of %2 selected", sel_.size(), n);
     }
     status.add(L.label(st, Regular, 11.5f, kInk2));
     if (gChooser.on) buildPanelBar(content);
@@ -1901,31 +1935,8 @@ void Files::buildAlert(ui::Node& root) {
     card.onPaint([&R](const Rect& f) {
         popoverGlass(R, f, 22);
     });
-    // wrap the title by hand: labels are one line
-    auto wrap = [&](const std::string& s, Font f, float size, float maxW) {
-        std::vector<std::string> lines;
-        for (size_t p = 0; p <= s.size();) {
-            size_t nl = s.find('\n', p);
-            std::string para = s.substr(p, nl == std::string::npos ? std::string::npos : nl - p);
-            std::string cur;
-            size_t q = 0;
-            while (q <= para.size()) {
-                size_t sp = para.find(' ', q);
-                std::string word = para.substr(q, sp == std::string::npos ? std::string::npos : sp - q);
-                std::string trial = cur.empty() ? word : cur + " " + word;
-                if (!cur.empty() && ts().measure(f, size, trial) > maxW) {
-                    lines.push_back(cur);
-                    cur = word;
-                } else cur = trial;
-                if (sp == std::string::npos) break;
-                q = sp + 1;
-            }
-            lines.push_back(cur);
-            if (nl == std::string::npos) break;
-            p = nl + 1;
-        }
-        return lines;
-    };
+    // wrap the text by hand: labels are one line
+    auto wrap = [&](const std::string& t, Font f, float size, float maxW) { return wrapText(f, size, t, maxW); };
     for (auto& l : wrap(alert_.title, Bold, 13.5f, 300)) card.add(L.label(l, Bold, 13.5f, kInk).h(18));
     card.add(L.box().h(2));
     for (auto& l : wrap(alert_.msg, Regular, 12, 300)) card.add(L.label(l, Regular, 12, fg(0.75f)).h(16));
@@ -1937,7 +1948,7 @@ void Files::buildAlert(ui::Node& root) {
         b.onPaint([&R, def, hot](const Rect& f) {
             R.rect(f, 8, def ? (hot ? Color::rgb(30, 120, 255) : kAccent) : fg(hot ? 0.22f : 0.14f));
         });
-        b.add(L.label(alert_.buttons[i].first, Medium, 13, def ? Color::white() : kInk));
+        b.add(L.label(tr(alert_.buttons[i].first), Medium, 13, def ? Color::white() : kInk));
         btns.add(b);
     }
     card.add(btns);
@@ -1953,7 +1964,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && !strcmp(argv[1], "--portal")) return finder::runPortal(argc, argv);
     std::vector<char*> rest = {argv[0]};
     if (argc > 2 && !strcmp(argv[1], "--choose")) {
-        // sphere-files --choose open|save [--multiple] [--directory] [--title T] [--accept L] [--folder DIR]
+        // sphere-files --choose open|save [--multiple] [--directory] [--save-files] [--title T] [--accept L] [--folder DIR]
         //              [--name N] [--filter "Name<TAB>0<TAB>*.png<TAB>1<TAB>image/png"]... [--current-filter I]
         gChooser.on = true;
         gChooser.save = !strcmp(argv[2], "save");
@@ -1962,6 +1973,7 @@ int main(int argc, char** argv) {
             std::string a = argv[i];
             if (a == "--multiple") gChooser.multiple = true;
             else if (a == "--directory") gChooser.directory = true;
+            else if (a == "--save-files") gChooser.saveFiles = true;
             else if (a == "--title") gChooser.title = next();
             else if (a == "--accept") gChooser.accept = next();
             else if (a == "--folder") gChooser.folder = next();

@@ -33,13 +33,11 @@ std::string dateOf(long long t) {
     tm a{}, b{};
     localtime_r(&tt, &a);
     localtime_r(&nowt, &b);
-    char buf[64], hm[16];
-    strftime(hm, sizeof hm, "%H:%M", &a);
+    std::string hm = i18n::strftime("%H:%M", a);
     long days = (long)(b.tm_year - a.tm_year) * 366 + (b.tm_yday - a.tm_yday);
-    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(buf, sizeof buf, "Today at %s", hm);
-    else if (days == 1) snprintf(buf, sizeof buf, "Yesterday at %s", hm);
-    else strftime(buf, sizeof buf, "%b %-d, %Y at %H:%M", &a);
-    return buf;
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return trf("Today at %1", hm);
+    if (days == 1) return trf("Yesterday at %1", hm);
+    return i18n::strftime(tr("%b %-d, %Y at %H:%M"), a);
 }
 
 std::string longDate(long long t) {
@@ -47,19 +45,36 @@ std::string longDate(long long t) {
     time_t tt = (time_t)t;
     tm a{};
     localtime_r(&tt, &a);
-    char buf[96];
-    strftime(buf, sizeof buf, "%A, %B %-d, %Y at %H:%M", &a);
-    return buf;
+    return i18n::strftime(tr("%A, %B %-d, %Y at %H:%M"), a);
 }
 
 std::string humanBytes(uintmax_t b) {
+    if (b == 0) return tr("Zero bytes");
+    if (b < 1000) return trn("%1 byte", "%1 bytes", (long long)b);
     char buf[32];
     double v = (double)b;
     const char* units[] = {"bytes", "KB", "MB", "GB", "TB"};
     int u = 0;
     while (v >= 1000 && u < 4) { v /= 1000; u++; }
-    snprintf(buf, sizeof buf, u == 0 ? "%.0f %s" : "%.1f %s", v, units[u]);
+    snprintf(buf, sizeof buf, "%.1f %s", v, units[u]);
     return buf;
+}
+
+std::string placeName(const std::string& path) {
+    static const std::string home = sysinfo::homeDir();
+    if (path == kAppsPlace) return tr("Applications");
+    if (path == files::trashFiles()) return tr("Trash");
+    if (path == "/") return "Sphere HD";   // the disk's name, as "Macintosh HD"
+    if (files::parentOf(path) == home) {
+        // the folders on disk keep their English names; the sidebar and titles say them in the user's language
+        static const char* const known[] = {N_("Desktop"), N_("Documents"), N_("Downloads"), N_("Music"),
+                                            N_("Pictures"), N_("Videos")};
+        std::string n = files::baseName(path);
+        for (const char* k : known)
+            if (n == k) return tr(k);
+    }
+    std::string n = files::baseName(path);
+    return n.empty() ? path : n;
 }
 
 std::string lower(std::string s) {
@@ -245,6 +260,76 @@ void FinderApp::drawField(const TextEdit& t, const Rect& f, float size, int alig
         if (std::fmod(now() - t0, 1.f) < 0.55f) R.rect({xc, f.y + 3, 1.5f, f.h - 6}, 0, kInk);
     }
     R.popClip();
+}
+
+namespace {
+
+uint32_t decode(const std::string& s, size_t i, size_t* next) {
+    unsigned char c = (unsigned char)s[i];
+    int n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
+    if (i + n > s.size()) n = 1;
+    uint32_t cp = n == 1 ? c : n == 2 ? (c & 0x1F) : n == 3 ? (c & 0x0F) : (c & 0x07);
+    for (int k = 1; k < n; k++) cp = (cp << 6) | ((unsigned char)s[i + k] & 0x3F);
+    *next = i + n;
+    return cp;
+}
+
+bool isThai(uint32_t c) { return c >= 0x0E00 && c <= 0x0E7F; }
+
+// may a line end between a and b?
+bool canBreak(uint32_t a, uint32_t b) {
+    if (!isThai(a) && !isThai(b)) return false;   // other scripts break at spaces
+    // vowels, tone marks and ๆ belong to the letter before them
+    if (b == 0x0E30 || b == 0x0E31 || (b >= 0x0E32 && b <= 0x0E3A) || (b >= 0x0E45 && b <= 0x0E4E)) return false;
+    if (a >= 0x0E40 && a <= 0x0E44) return false;   // เ แ โ ใ ไ come before their letter
+    if (a == 0x201C || a == '(' || a == '"') return false;   // opening quotes stay with what they open
+    if (b == 0x201D || b == ')' || b == '"' || b == '.' || b == ',' || b == ':' || b == ';' || b == '?' || b == '!' ||
+        b == 0x2026)
+        return false;
+    return true;
+}
+
+} // namespace
+
+std::vector<std::string> FinderApp::wrapText(text::Font f, float size, const std::string& s, float maxW) {
+    std::vector<std::string> lines;
+    for (size_t p = 0; p <= s.size();) {
+        size_t nl = s.find('\n', p);
+        std::string rest = s.substr(p, nl == std::string::npos ? std::string::npos : nl - p);
+        if (rest.empty()) lines.push_back("");
+        while (!rest.empty()) {
+            if (ts().measure(f, size, rest) <= maxW) {
+                lines.push_back(rest);
+                break;
+            }
+            // the longest start that fits, and the last places in it where a line may end
+            size_t fit = 0, atSpace = 0, atSlash = 0, atLetter = 0;
+            uint32_t prev = 0;
+            for (size_t i = 0; i < rest.size();) {
+                size_t j;
+                uint32_t c = decode(rest, i, &j);
+                if (i > 0 && c == ' ') atSpace = i;
+                else if (i > 0 && prev == '/') atSlash = i;
+                else if (i > 0 && canBreak(prev, c)) atLetter = i;
+                if (ts().measure(f, size, std::string_view(rest).substr(0, j)) > maxW) break;
+                fit = j;
+                prev = c;
+                i = j;
+            }
+            size_t cut = fit, word = std::max(atSpace, atSlash);
+            if (word && (word * 2 > fit || !atLetter)) cut = word;   // a word boundary, unless it is too early
+            else if (atLetter) cut = atLetter;
+            if (cut == 0) decode(rest, 0, &cut);   // not even one letter fits: one anyway
+            std::string line = rest.substr(0, cut);
+            while (!line.empty() && line.back() == ' ') line.pop_back();
+            lines.push_back(line);
+            rest = rest.substr(cut);
+            while (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        }
+        if (nl == std::string::npos) break;
+        p = nl + 1;
+    }
+    return lines;
 }
 
 } // namespace finder

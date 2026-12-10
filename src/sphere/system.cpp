@@ -1,4 +1,5 @@
 #include "sphere/system.h"
+#include "sphere/i18n.h"
 #include "sphere/sysinfo.h"
 
 #include <gio/gio.h>
@@ -193,26 +194,28 @@ static const char* NM = "org.freedesktop.NetworkManager";
 static const char* NMP = "/org/freedesktop/NetworkManager";
 static std::string gWifiDevPath;
 
+// English (compared by System Settings: d.kind == "Wi-Fi"); shown through tr()
 static const char* nmKind(uint32_t t) {
     switch (t) {
-    case 1: return "Ethernet";
+    case 1: return N_("Ethernet");
     case 2: return "Wi-Fi";
-    case 5: return "Bluetooth";
-    case 8: return "Mobile";
-    case 13: return "Bridge";
-    case 16: return "Tunnel";
+    case 5: return N_("Bluetooth");
+    case 8: return N_("Mobile");
+    case 13: return N_("Bridge");
+    case 16: return N_("Tunnel");
     case 29: return "WireGuard";
-    case 32: return "Loopback";
-    default: return "Other";
+    case 32: return N_("Loopback");
+    default: return N_("Other");
     }
 }
+// English (kept in NetDev::state); shown through tr()
 static const char* nmState(uint32_t s) {
-    if (s == 100) return "Connected";
-    if (s >= 40 && s < 100) return "Connecting";
-    if (s == 30) return "Not Connected";
-    if (s == 20) return "Unavailable";
-    if (s == 120) return "Failed";
-    return "Unmanaged";
+    if (s == 100) return N_("Connected");
+    if (s >= 40 && s < 100) return N_("Connecting");
+    if (s == 30) return N_("Not Connected");
+    if (s == 20) return N_("Unavailable");
+    if (s == 120) return N_("Failed");
+    return N_("Unmanaged");
 }
 
 // SSIDs that have a saved NetworkManager profile -> profile path
@@ -337,7 +340,7 @@ void wifiScan() {
 }
 
 void wifiConnect(const std::string& ssid, const std::string& password, Done done) {
-    if (gWifiDevPath.empty()) { if (done) done(false, "No Wi-Fi device"); return; }
+    if (gWifiDevPath.empty()) { if (done) done(false, tr("No Wi-Fi device")); return; }
     auto known = nmKnownWifi();
     auto finish = [done](bool ok, const std::string& err, GVariant*) {
         refreshNetwork();
@@ -980,7 +983,7 @@ bool displaysLive() { return !gHaveMutter && gSessionDisplays && !gMonitors.empt
 static bool saveSessionDisplay(const DisplayChange& c, bool verify, std::string* error) {
     const Monitor* m = nullptr;
     for (auto& mo : gMonitors) if (mo.connector == c.connector) m = &mo;
-    if (!m) { if (error) *error = "Display " + c.connector + " is not connected."; return false; }
+    if (!m) { if (error) *error = trf("Display %1 is not connected.", c.connector); return false; }
     OutputConf oc;
     oc.mode = m->mode;
     oc.scale = m->scale;
@@ -988,7 +991,7 @@ static bool saveSessionDisplay(const DisplayChange& c, bool verify, std::string*
     if (!c.mode.empty()) {
         bool ok = false;
         for (auto& md : m->modes) ok |= md.id == c.mode;
-        if (!ok) { if (error) *error = "The display doesn't offer " + c.mode + "."; return false; }
+        if (!ok) { if (error) *error = trf("The display doesn’t offer %1.", c.mode); return false; }
         oc.mode = c.mode;
     }
     auto syn = gSynthModes.find(oc.mode);
@@ -1051,7 +1054,8 @@ static bool saveSessionDisplay(const DisplayChange& c, bool verify, std::string*
         if (!ok && error) {
             std::string e = errOut ? errOut : "";
             auto p = e.rfind("[displays] ");
-            *error = !ran ? "sphere-displays isn't installed." : p != std::string::npos ? "The screen " + e.substr(p + 11) : "The screen refused the setting.";
+            *error = !ran ? trf("%1 isn’t installed.", "sphere-displays")
+                     : p != std::string::npos ? trf("The screen: %1", e.substr(p + 11)) : tr("The screen refused the setting.");
             while (!error->empty() && error->back() == '\n') error->pop_back();
         }
         g_free(errOut);
@@ -1074,7 +1078,7 @@ bool canConfigureDisplays() {
 bool applyDisplay(const DisplayChange& c, bool verify, std::string* error) {
     refreshMonitors();   // fresh serial, or Mutter refuses the config
     if (displaysApplyAtLogin() || displaysLive()) return saveSessionDisplay(c, verify, error);
-    if (!gHaveMutter) { if (error) *error = "Changing displays needs GNOME's Mutter (DisplayConfig)."; return false; }
+    if (!gHaveMutter) { if (error) *error = tr("Changing displays needs GNOME’s Mutter (DisplayConfig)."); return false; }
     // one logical monitor per active monitor (mirroring is not handled here)
     struct LM { const Monitor* m; std::string mode; int w, h; double scale; unsigned tr; bool primary; int x, y; };
     std::vector<LM> lms;
@@ -1104,7 +1108,7 @@ bool applyDisplay(const DisplayChange& c, bool verify, std::string* error) {
             }
         lms.push_back(l);
     }
-    if (!found) { if (error) *error = "Display " + c.connector + " is not active."; return false; }
+    if (!found) { if (error) *error = trf("Display %1 is not active.", c.connector); return false; }
     // re-pack left to right in the old order so monitors stay adjacent after a size change
     std::sort(lms.begin(), lms.end(), [](const LM& a, const LM& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
     int x = 0;
@@ -1354,7 +1358,7 @@ std::vector<AlsaOutput> readAlsa(bool capture) {
                 if (pid.find("DMIC16k") != std::string::npos) continue;   // the same microphones at 16 kHz
                 if (pid.find("DMIC") != std::string::npos) {
                     o.kind = AlsaOutput::BuiltInMic;
-                    o.name = "Built-in Microphone";
+                    o.name = N_("Built-in Microphone");   // English (also the sound server's name); shown through tr()
                 } else if (driver == "USB-Audio") {
                     o.kind = AlsaOutput::Usb;
                     o.name = cardName;
@@ -1363,7 +1367,7 @@ std::vector<AlsaOutput> readAlsa(bool capture) {
                     continue;
                 } else if (pid.find("Analog") != std::string::npos || pid.find("ALC") != std::string::npos) {
                     o.kind = AlsaOutput::MicJack;
-                    o.name = "External Microphone";   // the mic / headset jack
+                    o.name = N_("External Microphone");   // the mic / headset jack
                     if (mic >= 0) o.plugged = mic > 0;
                 } else {
                     o.name = pname.empty() ? pid : pname;
@@ -1386,7 +1390,7 @@ std::vector<AlsaOutput> readAlsa(bool capture) {
             } else if (pid.find("Analog") != std::string::npos || pid.find("ALC") != std::string::npos ||
                        pid.find("Speaker") != std::string::npos || pid.find("Headphone") != std::string::npos) {
                 o.kind = headphones > 0 ? AlsaOutput::Headphones : AlsaOutput::Speaker;
-                o.name = headphones > 0 ? "Headphones" : "Speakers";
+                o.name = headphones > 0 ? N_("Headphones") : N_("Speakers");   // English; shown through tr()
             } else {
                 o.name = pname.empty() ? pid : pname;
                 o.detail = cardName;
@@ -1595,7 +1599,7 @@ static void closeOurDevices(bool capture, const std::string& keep) {
 
 bool setAlsaOutput(const AlsaOutput& o, std::string* error) {
     if (!gPulse.connect()) {
-        if (error) *error = "No sound server (PipeWire or PulseAudio) is running";
+        if (error) *error = tr("No sound server (PipeWire or PulseAudio) is running");
         return false;
     }
     if (!o.sink.empty()) {   // the server has it open already
@@ -1616,7 +1620,7 @@ bool setAlsaOutput(const AlsaOutput& o, std::string* error) {
     gPulse.wait(pa_context_load_module(gPulse.ctx, "module-alsa-sink", args.c_str(), loadedCb, &q));
     pa_threaded_mainloop_unlock(gPulse.ml);
     if (idx == PA_INVALID_INDEX) {
-        if (error) *error = "Couldn't open " + o.name + " (" + o.pcm + "). Another app may be using it.";
+        if (error) *error = trf("Couldn’t open %1 (%2). Another app may be using it.", tr(o.name), o.pcm);
         return false;
     }
     // the new sink shows up a moment later
@@ -1645,7 +1649,7 @@ void setDefaultInput(const std::string& n) { pulseDefault(false, n); }
 
 bool setAlsaInput(const AlsaInput& in, std::string* error) {
     if (!gPulse.connect()) {
-        if (error) *error = "No sound server (PipeWire or PulseAudio) is running";
+        if (error) *error = tr("No sound server (PipeWire or PulseAudio) is running");
         return false;
     }
     if (!in.sink.empty()) {   // the server has it open already
@@ -1666,7 +1670,7 @@ bool setAlsaInput(const AlsaInput& in, std::string* error) {
     gPulse.wait(pa_context_load_module(gPulse.ctx, "module-alsa-source", args.c_str(), loadedCb, &q));
     pa_threaded_mainloop_unlock(gPulse.ml);
     if (idx == PA_INVALID_INDEX) {
-        if (error) *error = "Couldn't open " + in.name + " (" + in.pcm + "). Another app may be using it.";
+        if (error) *error = trf("Couldn’t open %1 (%2). Another app may be using it.", tr(in.name), in.pcm);
         return false;
     }
     for (int k = 0; k < 20; k++) {   // the new source shows up a moment later
@@ -1756,7 +1760,7 @@ void setHostname(const std::string& name, Done done) {
         else if ((c == ' ' || c == '-' || c == '_') && !host.empty() && host.back() != '-') host += '-';
     }
     while (!host.empty() && host.back() == '-') host.pop_back();
-    if (host.empty()) { if (done) done(false, "Invalid name"); return; }
+    if (host.empty()) { if (done) done(false, tr("Invalid name")); return; }
     callAsync(sysbus(), "org.freedesktop.hostname1", "/org/freedesktop/hostname1", "org.freedesktop.hostname1", "SetPrettyHostname",
               g_variant_new("(sb)", name.c_str(), TRUE), [host, done](bool ok, const std::string& e, GVariant*) {
                   if (!ok) { if (done) done(false, e); return; }
@@ -1903,9 +1907,10 @@ static void refreshPrinters() {
         size_t e = all.find('\n', pos);
         std::string line = all.substr(pos + 8, e - pos - 8);
         std::string name = line.substr(0, line.find(' '));
-        std::string state = line.find("idle") != std::string::npos ? "Idle"
-                          : line.find("printing") != std::string::npos ? "Printing"
-                          : line.find("disabled") != std::string::npos ? "Paused" : "Ready";
+        // English (kept in Printer::state); shown through tr()
+        std::string state = line.find("idle") != std::string::npos ? N_("Idle")
+                          : line.find("printing") != std::string::npos ? N_("Printing")
+                          : line.find("disabled") != std::string::npos ? N_("Paused") : N_("Ready");
         gPrinters.push_back({name, state, name == defName});
         pos = e == std::string::npos ? all.size() : e;
     }
